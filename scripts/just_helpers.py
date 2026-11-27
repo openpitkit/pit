@@ -1031,7 +1031,7 @@ def command_cpp_format(args: argparse.Namespace) -> None:
 
 
 def command_md_format(args: argparse.Namespace) -> None:
-    tracked = run(
+    tracked = subprocess.run(
         [
             "git",
             "ls-files",
@@ -1041,8 +1041,10 @@ def command_md_format(args: argparse.Namespace) -> None:
             ":!:RELEASE_NOTES.md",
             ":!:bindings/js/",
         ],
-        capture=True,
-    ).stdout
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout.decode("utf-8")
     files = [Path(path) for path in tracked.split("\0") if path]
     if not files:
         return
