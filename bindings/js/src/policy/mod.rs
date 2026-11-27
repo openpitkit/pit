@@ -533,17 +533,6 @@ fn abandoned_frame_error() -> JsValue {
     internal_error(report.as_deref().unwrap_or(UNAVAILABLE_PANIC_REPORT))
 }
 
-// The engine's reserved review-rollback report must stay equal to
-// new_review_rollback_reject in the core.
-fn has_review_rollback_reject(rejects: &Rejects) -> bool {
-    rejects.iter().any(|reject| {
-        reject.policy == "Engine"
-            && reject.scope == RejectScope::Order
-            && reject.code == RejectCode::SystemUnavailable
-            && reject.reason == "review rollback failed"
-    })
-}
-
 /// Why an operation that ran JS callbacks must report a failure.
 ///
 /// The two variants are decided structurally, not by inspecting the thrown
@@ -694,7 +683,7 @@ impl CallbackErrorScope {
             Some(CallbackFailure::Thrown {
                 mutation_origin: true,
                 ..
-            }) if has_review_rollback_reject(rejects) => None,
+            }) if openpit_interop::has_review_rollback_reject(rejects) => None,
             failure => failure,
         }
     }

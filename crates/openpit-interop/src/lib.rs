@@ -32,8 +32,10 @@
 pub mod request;
 pub use request::{AccountAdjustment, ExecutionReport, Order, RequestWithPayload};
 
+mod review_rollback;
 mod sync_mode;
 
+pub use review_rollback::has_review_rollback_reject;
 pub use sync_mode::{
     EngineHandle, EngineHandleWeak, EngineLocking, InteropEngineTrait, StorageLockingPolicyFactory,
     SyncMode,

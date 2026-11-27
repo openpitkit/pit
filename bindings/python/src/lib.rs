@@ -174,7 +174,7 @@ impl PythonCallbackScope {
     fn finish_execute(mut self, rejects: &Rejects) -> Option<PyErr> {
         self.active = false;
         match PY_CALLBACK_ERRORS.with(|frames| frames.borrow_mut().pop().flatten()) {
-            Some((_, true)) if has_review_rollback_reject(rejects) => None,
+            Some((_, true)) if openpit_interop::has_review_rollback_reject(rejects) => None,
             failure => failure.map(|(error, _)| error),
         }
     }
@@ -188,17 +188,6 @@ impl Drop for PythonCallbackScope {
             let _popped = PY_CALLBACK_ERRORS.with(|frames| frames.borrow_mut().pop());
         }
     }
-}
-
-// The engine's reserved review-rollback report must stay equal to
-// new_review_rollback_reject in the core.
-fn has_review_rollback_reject(rejects: &Rejects) -> bool {
-    rejects.iter().any(|reject| {
-        reject.policy == "Engine"
-            && reject.scope == RejectScope::Order
-            && reject.code == RejectCode::SystemUnavailable
-            && reject.reason == "review rollback failed"
-    })
 }
 
 struct DetachedFromGil<DetachedValue>(DetachedValue);
