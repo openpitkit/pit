@@ -18,7 +18,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::useless_conversion)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::thread_local;
@@ -109,16 +109,16 @@ create_exception!(openpit, AccountBlockError, PyException);
 create_exception!(openpit, PolicyConfigureError, PyException);
 
 thread_local! {
-    /// Operation-scoped stack of the exceptions raised by Python callbacks.
+    /// The innermost operation's Python callback failure and mutation-origin
+    /// tag.
     ///
     /// The core traits report a policy failure as a sentinel reject and cannot
     /// carry a `PyErr`, so the exception is parked here until the operation
-    /// that invoked the callback can re-raise it. One frame per binding
-    /// operation keeps that ownership exact: a nested engine or market-data
-    /// call made from inside a callback owns its own frame, so it can neither
-    /// consume nor overwrite the exception of the operation that encloses it.
-    // Each entry pairs the original exception with its mutation-origin tag.
-    static PY_CALLBACK_ERRORS: RefCell<Vec<Option<(PyErr, bool)>>> = const { RefCell::new(Vec::new()) };
+    /// that invoked the callback can re-raise it. Each scope saves the
+    /// enclosing state and restores it before releasing any exception to
+    /// Python.
+    /// Outer None means no operation; Some(None) means no failure yet.
+    static PY_CALLBACK_ERRORS: Cell<Option<Option<(PyErr, bool)>>> = const { Cell::new(None) };
 }
 
 /// Records the first non-mutation callback exception of this operation.
@@ -132,38 +132,42 @@ fn set_python_callback_error(error: PyErr) {
 }
 
 fn set_python_callback_failure(error: PyErr, mutation_origin: bool) {
-    // The exception that is not kept, displaced or new, is dropped only after
-    // the borrow ends: its finalizer may run Python code that re-enters the
-    // SDK and opens a callback scope.
-    let _unkept = PY_CALLBACK_ERRORS.with(|frames| {
-        let mut frames = frames.borrow_mut();
-        let Some(frame) = frames.last_mut() else {
-            return Some((error, mutation_origin));
+    PY_CALLBACK_ERRORS.with(|slot| {
+        let mut state = slot.take();
+        let unkept = match state.as_mut() {
+            Some(frame)
+                if frame.is_none() || matches!(frame, Some((_, true))) && !mutation_origin =>
+            {
+                frame.replace((error, mutation_origin))
+            }
+            _ => Some((error, mutation_origin)),
         };
-        if frame.is_none() || matches!(frame, Some((_, true))) && !mutation_origin {
-            frame.replace((error, mutation_origin))
-        } else {
-            Some((error, mutation_origin))
-        }
+        // A finalizer may re-enter, so publish the kept state before dropping.
+        slot.set(state);
+        drop(unkept);
     });
 }
 
 /// RAII boundary around one binding operation that may invoke Python callbacks.
 struct PythonCallbackScope {
+    enclosing: Option<Option<(PyErr, bool)>>,
     active: bool,
 }
 
 impl PythonCallbackScope {
     fn enter() -> Self {
-        PY_CALLBACK_ERRORS.with(|frames| frames.borrow_mut().push(None));
-        Self { active: true }
+        let enclosing = PY_CALLBACK_ERRORS.with(|slot| slot.replace(Some(None)));
+        Self {
+            enclosing,
+            active: true,
+        }
     }
 
     /// Ends the operation and returns the exception it owns, if any.
     fn finish(mut self) -> Option<PyErr> {
         self.active = false;
         PY_CALLBACK_ERRORS
-            .with(|frames| frames.borrow_mut().pop().flatten())
+            .with(|slot| slot.replace(self.enclosing.take()).flatten())
             .map(|(error, _)| error)
     }
 
@@ -173,7 +177,7 @@ impl PythonCallbackScope {
     /// carry the engine's reserved review-rollback report.
     fn finish_execute(mut self, rejects: &Rejects) -> Option<PyErr> {
         self.active = false;
-        match PY_CALLBACK_ERRORS.with(|frames| frames.borrow_mut().pop().flatten()) {
+        match PY_CALLBACK_ERRORS.with(|slot| slot.replace(self.enclosing.take()).flatten()) {
             Some((_, true)) if openpit_interop::has_review_rollback_reject(rejects) => None,
             failure => failure.map(|(error, _)| error),
         }
@@ -183,9 +187,8 @@ impl PythonCallbackScope {
 impl Drop for PythonCallbackScope {
     fn drop(&mut self) {
         if self.active {
-            // The popped exception is dropped only after the borrow ends, as
-            // in set_python_callback_failure.
-            let _popped = PY_CALLBACK_ERRORS.with(|frames| frames.borrow_mut().pop());
+            // Restore the enclosing operation before a finalizer can re-enter.
+            let _failure = PY_CALLBACK_ERRORS.with(|slot| slot.replace(self.enclosing.take()));
         }
     }
 }
@@ -4696,6 +4699,24 @@ struct PyReadyEngineBuilder {
 }
 
 impl PyReadyEngineBuilder {
+    /// Runs `build` against the borrowed storage builder.
+    ///
+    /// The Send bound excludes Bound and Python captures, keeping Python
+    /// parsing outside the builder state borrow.
+    fn with_storage_builder<Output>(
+        &self,
+        build: impl FnOnce(
+                &StorageBuilder<openpit_interop::StorageLockingPolicyFactory>,
+            ) -> PyResult<Output>
+            + Send,
+    ) -> PyResult<Output> {
+        let state = self.state.borrow();
+        let state = state
+            .as_ref()
+            .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
+        build(state.storage_builder())
+    }
+
     fn new(sync_policy: PySyncPolicy) -> Self {
         PyReadyEngineBuilder {
             state: RefCell::new(Some(PyBuilderState::Synced(
@@ -4862,21 +4883,19 @@ impl PyReadyEngineBuilder {
         name: Option<String>,
         mode: Option<&str>,
     ) -> PyResult<PyRef<'py, Self>> {
-        let policy = {
-            let state = slf.state.borrow();
-            let storage_builder = state
-                .as_ref()
-                .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?
-                .storage_builder();
+        let barriers = parse_rate_limit_barriers(
+            broker_barriers,
+            asset_barriers,
+            account_barriers,
+            account_asset_barriers,
+        )?;
+        let policy = slf.with_storage_builder(|storage_builder| {
             make_rate_limit_policy(
                 storage_builder,
                 PolicyGroupId::new(policy_group_id),
-                broker_barriers,
-                asset_barriers,
-                account_barriers,
-                account_asset_barriers,
-            )?
-        };
+                barriers,
+            )
+        })?;
         slf.add_configurable_rate_limit(policy, parse_policy_instance(name, mode)?)?;
         Ok(slf)
     }
@@ -4940,19 +4959,16 @@ impl PyReadyEngineBuilder {
         name: Option<String>,
         mode: Option<&str>,
     ) -> PyResult<PyRef<'py, Self>> {
-        let policy = {
-            let state = slf.state.borrow();
-            let storage_builder = state
-                .as_ref()
-                .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?
-                .storage_builder();
+        let (brokers, accounts) =
+            parse_pnl_killswitch_barriers(&broker_barriers, &account_barriers)?;
+        let policy = slf.with_storage_builder(|storage_builder| {
             make_pnl_killswitch_policy(
                 storage_builder,
                 PolicyGroupId::new(policy_group_id),
-                broker_barriers,
-                account_barriers,
-            )?
-        };
+                brokers,
+                accounts,
+            )
+        })?;
         slf.add_configurable_pnl_killswitch(policy, parse_policy_instance(name, mode)?)?;
         Ok(slf)
     }
@@ -4989,12 +5005,7 @@ impl PyReadyEngineBuilder {
             .iter()
             .map(parse_spot_funds_override_entity)
             .collect::<PyResult<Vec<_>>>()?;
-        let policy = {
-            let state = slf.state.borrow();
-            let state_ref = state
-                .as_ref()
-                .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
-            let storage_builder = state_ref.storage_builder();
+        let policy = slf.with_storage_builder(|storage_builder| {
             make_spot_funds_policy(
                 storage_builder,
                 PolicyGroupId::new(policy_group_id),
@@ -5003,8 +5014,8 @@ impl PyReadyEngineBuilder {
                 global_slippage_bps,
                 pricing_source,
                 overrides,
-            )?
-        };
+            )
+        })?;
         slf.add_configurable_spot_funds(policy, parse_policy_instance(name, mode)?)?;
         Ok(slf)
     }
@@ -5023,22 +5034,29 @@ impl PyReadyEngineBuilder {
     ) -> PyResult<PyRef<'py, Self>> {
         let engine_sync = slf.sync_policy;
         let md_handle = market_data.map(|svc| (svc.inner.clone(), svc.mode));
-        let policy = {
-            let state = slf.state.borrow();
-            let state_ref = state
-                .as_ref()
-                .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
-            let storage_builder = state_ref.storage_builder();
+        let global = global_barriers
+            .iter()
+            .map(parse_spot_funds_pnl_bounds_barrier)
+            .collect::<PyResult<Vec<_>>>()?;
+        let account_group = account_group_barriers
+            .iter()
+            .map(parse_spot_funds_pnl_account_group_barrier)
+            .collect::<PyResult<Vec<_>>>()?;
+        let account = account_barriers
+            .iter()
+            .map(parse_spot_funds_pnl_account_barrier)
+            .collect::<PyResult<Vec<_>>>()?;
+        let policy = slf.with_storage_builder(|storage_builder| {
             make_spot_funds_pnl_bounds_killswitch_policy(
                 storage_builder,
                 PolicyGroupId::new(policy_group_id),
                 engine_sync,
                 md_handle,
-                global_barriers,
-                account_group_barriers,
-                account_barriers,
-            )?
-        };
+                global,
+                account_group,
+                account,
+            )
+        })?;
         slf.add_configurable_spot_funds(policy, parse_policy_instance(name, mode)?)?;
         Ok(slf)
     }
@@ -5403,17 +5421,9 @@ fn parse_rate_limit_barriers(
 fn make_rate_limit_policy(
     storage_builder: &StorageBuilder<openpit_interop::StorageLockingPolicyFactory>,
     policy_group_id: PolicyGroupId,
-    broker_barriers: Vec<Bound<'_, PyAny>>,
-    asset_barriers: Vec<Bound<'_, PyAny>>,
-    account_barriers: Vec<Bound<'_, PyAny>>,
-    account_asset_barriers: Vec<Bound<'_, PyAny>>,
+    barriers: ParsedRateLimitBarriers,
 ) -> PyResult<RateLimitPolicy<openpit_interop::StorageLockingPolicyFactory>> {
-    let (broker_barrier, asset, account, account_asset) = parse_rate_limit_barriers(
-        broker_barriers,
-        asset_barriers,
-        account_barriers,
-        account_asset_barriers,
-    )?;
+    let (broker_barrier, asset, account, account_asset) = barriers;
     let settings = RateLimitSettings::new(broker_barrier, asset, account, account_asset)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(RateLimitPolicy::new(settings, storage_builder).with_policy_group_id(policy_group_id))
@@ -5533,10 +5543,9 @@ fn parse_pnl_killswitch_barriers<'py>(
 fn make_pnl_killswitch_policy(
     storage_builder: &StorageBuilder<openpit_interop::StorageLockingPolicyFactory>,
     policy_group_id: PolicyGroupId,
-    broker_barriers: Vec<Bound<'_, PyAny>>,
-    account_barriers: Vec<Bound<'_, PyAny>>,
+    brokers: Vec<PnlBoundsBrokerBarrier>,
+    accounts: Vec<PnlBoundsAccountAssetBarrier>,
 ) -> PyResult<PnlBoundsKillSwitchPolicy<openpit_interop::StorageLockingPolicyFactory>> {
-    let (brokers, accounts) = parse_pnl_killswitch_barriers(&broker_barriers, &account_barriers)?;
     let settings = PnlBoundsKillSwitchSettings::new(brokers, accounts)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(PnlBoundsKillSwitchPolicy::new(settings, storage_builder)
@@ -5849,23 +5858,10 @@ fn make_spot_funds_pnl_bounds_killswitch_policy(
     policy_group_id: PolicyGroupId,
     engine_sync: SyncMode,
     market_data: Option<(EngineHandle<MarketDataService<EngineLocking>>, SyncMode)>,
-    global_barriers: Vec<Bound<'_, PyAny>>,
-    account_group_barriers: Vec<Bound<'_, PyAny>>,
-    account_barriers: Vec<Bound<'_, PyAny>>,
+    global: Vec<SpotFundsPnlBoundsBarrier>,
+    account_group: Vec<SpotFundsPnlBoundsAccountGroupBarrier>,
+    account: Vec<SpotFundsPnlBoundsAccountBarrier>,
 ) -> PyResult<SpotFundsPolicy<EngineLocking, EngineLocking>> {
-    let global = global_barriers
-        .iter()
-        .map(parse_spot_funds_pnl_bounds_barrier)
-        .collect::<PyResult<Vec<_>>>()?;
-    let account_group = account_group_barriers
-        .iter()
-        .map(parse_spot_funds_pnl_account_group_barrier)
-        .collect::<PyResult<Vec<_>>>()?;
-    let account = account_barriers
-        .iter()
-        .map(parse_spot_funds_pnl_account_barrier)
-        .collect::<PyResult<Vec<_>>>()?;
-
     let market_orders: Option<SpotFundsMarketData<EngineLocking>> = match market_data {
         Some((handle, md_mode)) => {
             if matches!(engine_sync, SyncMode::Full | SyncMode::Account)
@@ -10646,19 +10642,15 @@ class AdjustmentCheck:
             let pnl_barrier_obj = policies_module
                 .getattr("PnlBoundsBrokerBarrier")?
                 .call((), Some(&pnl_barrier_kwargs))?;
-            let pnl_policy = {
-                let state = builder.state.borrow();
-                let storage_builder = state
-                    .as_ref()
-                    .expect("builder must be available")
-                    .storage_builder();
+            let (brokers, accounts) = parse_pnl_killswitch_barriers(&[pnl_barrier_obj], &[])?;
+            let pnl_policy = builder.with_storage_builder(|storage_builder| {
                 make_pnl_killswitch_policy(
                     storage_builder,
                     DEFAULT_POLICY_GROUP_ID,
-                    vec![pnl_barrier_obj],
-                    vec![],
-                )?
-            };
+                    brokers,
+                    accounts,
+                )
+            })?;
             builder
                 .add_configurable_pnl_killswitch(pnl_policy, openpit::PolicyInstance::default())?;
 
@@ -10672,21 +10664,10 @@ class AdjustmentCheck:
             let rl_barrier_obj = policies_module
                 .getattr("RateLimitBrokerBarrier")?
                 .call1((rate_limit,))?;
-            let rl_policy = {
-                let state = builder.state.borrow();
-                let storage_builder = state
-                    .as_ref()
-                    .expect("builder must be available")
-                    .storage_builder();
-                make_rate_limit_policy(
-                    storage_builder,
-                    DEFAULT_POLICY_GROUP_ID,
-                    vec![rl_barrier_obj],
-                    vec![],
-                    vec![],
-                    vec![],
-                )?
-            };
+            let barriers = parse_rate_limit_barriers(vec![rl_barrier_obj], vec![], vec![], vec![])?;
+            let rl_policy = builder.with_storage_builder(|storage_builder| {
+                make_rate_limit_policy(storage_builder, DEFAULT_POLICY_GROUP_ID, barriers)
+            })?;
             builder.add_configurable_rate_limit(rl_policy, openpit::PolicyInstance::default())?;
 
             let size_limit = PyOrderSizeLimit {
