@@ -12,8 +12,8 @@ Policy rejects are expected outcomes. They are returned in result objects:
 
 Each reject contains a stable code, reason, details, policy name, scope,
 effective mode, and an optional `user_data` token. Reviews appear in
-`StartResult.reviews` and `ExecuteResult.reviews`. Evaluation failures
-always appear as rejects.
+`StartResult.reviews` and `ExecuteResult.reviews`. Evaluation failures always
+appear as rejects.
 
 ```python
 result = engine.execute_pre_trade(order=order)
@@ -32,10 +32,9 @@ Common cases include:
 - `RuntimeError` for lifecycle misuse, such as executing a request twice.
 - `RejectError` for callback-level failures surfaced by the binding.
 
-Return `PolicyReject` or `PolicyDecision.reject(...)` for normal risk
-decisions. The optional `PolicyReject(..., mode=None)` argument defaults
-to `Reject`. The builder's instance mode can turn an ordinary policy reject
-into a review mark.
+Return `PolicyReject` or `PolicyDecision.reject(...)` for normal risk decisions.
+The optional `PolicyReject(..., mode=None)` argument defaults to `Reject`. The
+builder's instance mode can turn an ordinary policy reject into a review mark.
 
 ## `AccountBlockError`
 
@@ -44,10 +43,10 @@ Raised by the fallible admin account-blocking methods on `engine.accounts()`:
 `replace_group_block_reason`.
 
 `AccountBlockError` carries a human-readable error message indicating the
-failure reason (e.g., "account is not blocked", "account group is not
-blocked", "the reserved default account group is not a valid target"). The
-offending account or group identifier is not embedded in the message; read it
-from the error's structured fields instead.
+failure reason (e.g., "account is not blocked", "account group is not blocked",
+"the reserved default account group is not a valid target"). The offending
+account or group identifier is not embedded in the message; read it from the
+error's structured fields instead.
 
 ```python
 try:
@@ -61,5 +60,5 @@ except AccountBlockError as e:
 When a pre-trade order is submitted for an account that is currently blocked
 (directly or through its group), the engine rejects it with reject code
 `RejectCode.ACCOUNT_BLOCKED`. This reject is returned through the normal
-`StartResult.rejects` / `ExecuteResult.rejects` channel - it is not raised as
-an exception.
+`StartResult.rejects` / `ExecuteResult.rejects` channel - it is not raised as an
+exception.

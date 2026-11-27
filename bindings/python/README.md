@@ -3,16 +3,25 @@
 <!-- markdownlint-disable MD033 -->
 
 <!-- markdownlint-disable MD013 -->
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![Python versions](https://img.shields.io/pypi/pyversions/openpit)](https://pypi.org/project/openpit/) [![PyPI](https://img.shields.io/pypi/v/openpit)](https://pypi.org/project/openpit/) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![Python versions](https://img.shields.io/pypi/pyversions/openpit)](https://pypi.org/project/openpit/)
+[![PyPI](https://img.shields.io/pypi/v/openpit)](https://pypi.org/project/openpit/)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
 <!-- markdownlint-enable MD013 -->
 
-`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven
-risk checks into trading systems from Python.
+`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven risk
+checks into trading systems from Python.
 
-For an overview and links to all resources, see the project website [openpit.dev](https://openpit.dev/).
-For the Python API guide and reference, see [openpit.readthedocs.io](https://openpit.readthedocs.io/en/stable/).
-For full project documentation, see [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
-For conceptual and architectural pages, see [the project wiki](https://wiki.openpit.dev/).
+For an overview and links to all resources, see the project website
+[openpit.dev](https://openpit.dev/). For the Python API guide and reference, see
+[openpit.readthedocs.io](https://openpit.readthedocs.io/en/stable/). For full
+project documentation, see
+[the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
+For conceptual and architectural pages, see
+[the project wiki](https://wiki.openpit.dev/).
 
 Contact: [info@openpit.dev](mailto:info@openpit.dev).
 
@@ -21,12 +30,11 @@ Contact: [info@openpit.dev](mailto:info@openpit.dev).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
-Breaking API changes can appear in minor releases before `1.0`. Pick
-version constraints that tolerate API evolution during the pre-stable
-phase.
+Breaking API changes can appear in minor releases before `1.0`. Pick version
+constraints that tolerate API evolution during the pre-stable phase.
 
 ## Getting Started
 
@@ -34,7 +42,8 @@ Visit the [PyPI package](https://pypi.org/project/openpit/).
 
 ## Examples
 
-Runnable end-to-end examples live in [`examples/python/`](https://github.com/openpitkit/pit/tree/main/examples/python):
+Runnable end-to-end examples live in
+[`examples/python/`](https://github.com/openpitkit/pit/tree/main/examples/python):
 
 - [`spot_funds`](https://github.com/openpitkit/pit/tree/main/examples/python/spot_funds)
   \- simplest SpotFunds policy integration (limit-only).
@@ -179,20 +188,19 @@ else:
         print(f"{reject.policy} [{reject.code}]: {reject.reason}")
 ```
 
-The explicit two-stage flow, drop copy, and post-trade reports are described
-on the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/)
-page.
+The explicit two-stage flow, drop copy, and post-trade reports are described on
+the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/) page.
 
 ## What Is Inside
 
-- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account
-  solvency gate over spendable funds.
+- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency gate
+  over spendable funds.
 - [Order Validation](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
   \- structural integrity checks on every order.
-- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  \- throttle order flow per broker, asset, or account.
-- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-  \- fat-finger caps on quantity and notional.
+- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy) \- throttle
+  order flow per broker, asset, or account.
+- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy) \-
+  fat-finger caps on quantity and notional.
 - [P&L Kill Switch](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
   \- halt an account when realized P&L breaches bounds.
 - [Review Rules](https://wiki.openpit.dev/Review-Rules/) - reject or flag for
@@ -203,16 +211,16 @@ page.
   [Account Groups](https://wiki.openpit.dev/Account-Groups/),
   [Account Adjustments](https://wiki.openpit.dev/Account-Adjustments/), and
   [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/).
-- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) -
-  record already executed orders without pre-trade enforcement.
+- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) - record
+  already executed orders without pre-trade enforcement.
 - [Market Data](https://wiki.openpit.dev/Market-Data/).
 - [Dynamic Reconfiguration](https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/)
   of a live policy.
 - [Threading Contract](https://wiki.openpit.dev/Threading-Contract/) - the GIL
   is held across callbacks, so Python policies run on the calling thread.
 - [Rejects and errors](https://wiki.openpit.dev/Errors/) with
-  [stable reject codes](https://wiki.openpit.dev/Reject-Codes/); the full
-  Python exception guide is on
+  [stable reject codes](https://wiki.openpit.dev/Reject-Codes/); the full Python
+  exception guide is on
   [readthedocs](https://openpit.readthedocs.io/en/stable/guides/errors.html).
 
 ## Local Testing

@@ -16,8 +16,8 @@ The example imports `@openpit/engine`, a self-contained WASM package - there is
 no native add-on to compile and no `await` in the common path.
 
 Build the local package first, following the
-[JS examples prerequisites](../README.md#prerequisites). Those instructions
-use Rust and npm directly; [Just](https://just.systems/) is optional.
+[JS examples prerequisites](../README.md#prerequisites). Those instructions use
+Rust and npm directly; [Just](https://just.systems/) is optional.
 
 ### With [Just](https://just.systems/)
 
@@ -41,8 +41,8 @@ npx tsx rate_pnl_killswitch/main.ts      # run the scenario
 npm test                                 # run every example's smoke test
 ```
 
-Or from this directory (`examples/js/rate_pnl_killswitch/`) once
-`npm install` has run in `examples/js/`:
+Or from this directory (`examples/js/rate_pnl_killswitch/`) once `npm install`
+has run in `examples/js/`:
 
 ```sh
 npm start    # run the scenario (tsx main.ts)
@@ -58,9 +58,9 @@ produce 99 small-loss reports plus one large-loss report; cumulative P&L reaches
 
 ## See also
 
-- [RateLimitPolicy](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  and [PnlBoundsKillSwitchPolicy][pnl-policy] -
-  the policy references for the two kill switches combined here.
+- [RateLimitPolicy](https://wiki.openpit.dev/Policies/#ratelimitpolicy) and
+  [PnlBoundsKillSwitchPolicy][pnl-policy] - the policy references for the two
+  kill switches combined here.
 - [`../spot_funds`](../spot_funds) - the smallest single-policy integration, a
   good starting point before this multi-policy supervisor.
 

@@ -2,7 +2,11 @@
 
 <!-- markdownlint-disable MD013 -->
 
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![npm](https://img.shields.io/npm/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine) [![node](https://img.shields.io/node/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![npm](https://img.shields.io/npm/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine)
+[![node](https://img.shields.io/node/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
 
 <!-- markdownlint-enable MD013 -->
 
@@ -12,11 +16,10 @@ It is a WebAssembly build of the OpenPit engine that runs the same way in Node,
 browsers, Deno, Bun, and edge runtimes (Cloudflare Workers) behind a single
 import, with no native add-on to compile and no `await` in the common path.
 
-For an overview and links to all resources, see
-the project website [openpit.dev](https://openpit.dev/).
-For the generated API reference, see
-[the JS API docs](https://docs.openpit.dev/js-api/).
-For full project documentation, see
+For an overview and links to all resources, see the project website
+[openpit.dev](https://openpit.dev/). For the generated API reference, see
+[the JS API docs](https://docs.openpit.dev/js-api/). For full project
+documentation, see
 [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
 For conceptual and architectural pages, see
 [the project wiki](https://github.com/openpitkit/pit/wiki).
@@ -28,12 +31,11 @@ Contact: [info@openpit.dev](mailto:info@openpit.dev).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
-Breaking API changes can appear in minor releases before `1.0`. Pick
-version constraints that tolerate API evolution during the pre-stable
-phase.
+Breaking API changes can appear in minor releases before `1.0`. Pick version
+constraints that tolerate API evolution during the pre-stable phase.
 
 ## Install
 
@@ -44,8 +46,8 @@ npm install @openpit/engine
 The package ships two platform builds behind one import. Both instantiate the
 wasm synchronously at load, so there is no `await` in the common path:
 
-- **Node** reads the sibling `.wasm` from disk (smallest footprint, fastest
-  cold start).
+- **Node** reads the sibling `.wasm` from disk (smallest footprint, fastest cold
+  start).
 - **Browser / edge** uses base64-inlined wasm - no `fetch`, no `fs`, no extra
   asset to host. It works on any CDN with zero configuration.
 
@@ -72,8 +74,8 @@ End users should install the published
 [npm package](https://www.npmjs.com/package/@openpit/engine); a source build is
 needed only for local development on the binding itself. It requires Rust,
 Node.js >=18, the `wasm32-unknown-unknown` target, and `wasm-bindgen-cli` at the
-exact version pinned in `bindings/js/Cargo.toml` (currently `0.2.122`). From
-the repository root, on POSIX:
+exact version pinned in `bindings/js/Cargo.toml` (currently `0.2.122`). From the
+repository root, on POSIX:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -84,19 +86,19 @@ npm ci
 npm run build
 ```
 
-In PowerShell, use `$env:PATH = "$PWD/target/wasm-tools/bin;$env:PATH"` in
-place of `export`. The local build uses `wasm-opt` when available; release
-publishing requires it (`OPENPIT_WASM_OPT=require`).
+In PowerShell, use `$env:PATH = "$PWD/target/wasm-tools/bin;$env:PATH"` in place
+of `export`. The local build uses `wasm-opt` when available; release publishing
+requires it (`OPENPIT_WASM_OPT=require`).
 
-[Just](https://just.systems/) is optional. `just install` at the repository
-root provisions the complete repository toolchain, including other bindings;
+[Just](https://just.systems/) is optional. `just install` at the repository root
+provisions the complete repository toolchain, including other bindings;
 `just build-js` builds this package once its prerequisites are installed.
 
 ## Quick Start
 
-Money and quantities cross the boundary as lossless decimal strings (or
-`bigint` for 64-bit ids), never as floating-point `number`; assets are
-validated strings. The full input contract is on
+Money and quantities cross the boundary as lossless decimal strings (or `bigint`
+for 64-bit ids), never as floating-point `number`; assets are validated strings.
+The full input contract is on
 [Domain Types](https://wiki.openpit.dev/Domain-Types/).
 
 <!-- Test mirror: bindings/js/tests/examples.readme.test.ts -->
@@ -148,21 +150,20 @@ if (result.reviews.length > 0) {
 }
 ```
 
-The explicit two-stage flow, drop copy, and post-trade reports are described
-on the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/)
-page.
+The explicit two-stage flow, drop copy, and post-trade reports are described on
+the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/) page.
 
 ## What Is Inside
 
-- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account
-  solvency gate over spendable funds.
+- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency gate
+  over spendable funds.
 - [Order Validation](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
   \- structural integrity checks on every order.
-- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  \- throttle order flow per broker, asset, account, or account-asset,
-  rejecting or flagging for review per rule.
-- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-  \- fat-finger caps on quantity and notional.
+- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy) \- throttle
+  order flow per broker, asset, account, or account-asset, rejecting or flagging
+  for review per rule.
+- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy) \-
+  fat-finger caps on quantity and notional.
 - [P&L Kill Switch](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
   \- halt an account when realized P&L breaches bounds.
 - [Review Rules](https://wiki.openpit.dev/Review-Rules/) - reject or flag for
@@ -173,8 +174,8 @@ page.
   [Account Groups](https://wiki.openpit.dev/Account-Groups/),
   [Account Adjustments](https://wiki.openpit.dev/Account-Adjustments/), and
   [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/).
-- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) -
-  record already executed orders without pre-trade enforcement.
+- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) - record
+  already executed orders without pre-trade enforcement.
 - [Market Data](https://wiki.openpit.dev/Market-Data/).
 - [Dynamic Reconfiguration](https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/)
   of a live policy.
@@ -210,8 +211,7 @@ Workers usage is zero-config.
 
 ## License
 
-Apache-2.0. See
-[`LICENSE`](https://github.com/openpitkit/pit/blob/main/LICENSE) and
-[`OWNERS`](https://github.com/openpitkit/pit/blob/main/OWNERS). Licenses of the
-third-party crates compiled into the WebAssembly module are in
+Apache-2.0. See [`LICENSE`](https://github.com/openpitkit/pit/blob/main/LICENSE)
+and [`OWNERS`](https://github.com/openpitkit/pit/blob/main/OWNERS). Licenses of
+the third-party crates compiled into the WebAssembly module are in
 [`THIRD-PARTY-LICENSES`](https://github.com/openpitkit/pit/blob/main/THIRD-PARTY-LICENSES).

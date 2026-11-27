@@ -1,8 +1,8 @@
 # Contributing to OpenPit
 
 OpenPit welcomes focused, practical contributions that improve the SDK,
-bindings, documentation, examples, or project tooling. No project membership
-or prior approval is required to submit a pull request.
+bindings, documentation, examples, or project tooling. No project membership or
+prior approval is required to submit a pull request.
 
 ## Community Channels
 
@@ -12,8 +12,8 @@ or prior approval is required to submit a pull request.
   bugs and scoped feature requests.
 - If you want a small first task, start with
   [good first issues](https://github.com/openpitkit/pit/labels/good%20first%20issue).
-- Report security vulnerabilities privately. Follow
-  [SECURITY.md](SECURITY.md) instead of opening a public issue.
+- Report security vulnerabilities privately. Follow [SECURITY.md](SECURITY.md)
+  instead of opening a public issue.
 
 For anything non-trivial, open an issue or discussion before investing in an
 implementation. This helps avoid duplicate work and keeps the design aligned
@@ -36,8 +36,8 @@ maintainer prefixes such as `wt/` are not required for external contributions.
 Follow the [Local Build and Test](README.md#local-build-and-test) instructions
 to install the required toolchains and create the repository-local Python
 environment. Just is optional. The root README and the
-[examples guide](examples/README.md) include direct build and test commands
-for each language. For a Rust-only change, for example, from the repository root:
+[examples guide](examples/README.md) include direct build and test commands for
+each language. For a Rust-only change, for example, from the repository root:
 
 ```bash
 cargo build --workspace --locked
@@ -47,8 +47,8 @@ cargo test --workspace --locked
 ```
 
 For other languages, run the binding's documented tests and its native lint
-tools (`ruff`/`black`, `go vet`/`golangci-lint`, or the npm lint scripts).
-Run the shared [invariant checks](checks/README.md#how-to-run) as well.
+tools (`ruff`/`black`, `go vet`/`golangci-lint`, or the npm lint scripts). Run
+the shared [invariant checks](checks/README.md#how-to-run) as well.
 
 With optional [Just](https://just.systems/), a typical debug build and complete
 debug gate are:
@@ -69,8 +69,9 @@ just check-js
 ```
 
 Use `just check-full` for cross-cutting or release-critical changes that need
-both debug and release validation. For Markdown-only changes, run
-`markdownlint-cli2` on every changed Markdown file.
+both debug and release validation. For Markdown-only changes, run `just lint-md`
+(`just fmt-md` rewraps the prose) and `markdownlint-cli2` on every changed
+Markdown file.
 
 The check recipes may format files and regenerate API artifacts. Review those
 changes and include generated files only when they belong to the contribution.
@@ -79,9 +80,9 @@ changes and include generated files only when they belong to the contribution.
 
 OpenPit requires neither a Contributor License Agreement nor Developer
 Certificate of Origin sign-off. Contributions intentionally submitted to the
-project are accepted under the repository's
-[Apache License 2.0](LICENSE) on an inbound-equals-outbound basis unless the
-contributor explicitly states otherwise.
+project are accepted under the repository's [Apache License 2.0](LICENSE) on an
+inbound-equals-outbound basis unless the contributor explicitly states
+otherwise.
 
 ## Pull Request Checklist
 

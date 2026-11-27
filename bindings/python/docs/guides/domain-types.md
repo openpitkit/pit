@@ -1,8 +1,8 @@
 # Domain types
 
 OpenPit uses typed value objects instead of raw numbers for financial fields.
-The goal is to make units visible at the Python boundary and to reject accidental
-cross-type arithmetic.
+The goal is to make units visible at the Python boundary and to reject
+accidental cross-type arithmetic.
 
 ## Numeric value objects
 
@@ -56,5 +56,5 @@ Use exactly one account-id source model per runtime:
 - `AccountId.from_int(...)` for numeric IDs assigned by the caller.
 - `AccountId.from_string(...)` when only string IDs are available.
 
-Do not mix both models in one runtime state. A hashed string-derived ID can equal
-a direct numeric ID.
+Do not mix both models in one runtime state. A hashed string-derived ID can
+equal a direct numeric ID.

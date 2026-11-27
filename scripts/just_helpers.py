@@ -1030,6 +1030,40 @@ def command_cpp_format(args: argparse.Namespace) -> None:
         run([*base_args, *(str(path) for path in group)])
 
 
+def command_md_format(args: argparse.Namespace) -> None:
+    tracked = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            "*.md",
+            ":!:RELEASE_NOTES.md",
+            ":!:bindings/js/",
+        ],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout.decode("utf-8")
+    files = [Path(path) for path in tracked.split("\0") if path]
+    if not files:
+        return
+    base_args = [
+        "node",
+        "bindings/js/node_modules/prettier/bin/prettier.cjs",
+        "--check" if args.check else "--write",
+        "--no-config",
+        "--prose-wrap",
+        "always",
+        "--print-width",
+        "80",
+        "--embedded-language-formatting",
+        "off",
+    ]
+    for group in chunks(files, 100):
+        run([*base_args, *(str(path) for path in group)])
+
+
 def command_lint_cpp(_: argparse.Namespace) -> None:
     env = os.environ.copy()
     configure_windows_temp_env(env)
@@ -1375,6 +1409,10 @@ def build_parser() -> argparse.ArgumentParser:
     subparser = subparsers.add_parser("cpp-format")
     subparser.add_argument("--check", action="store_true")
     subparser.set_defaults(func=command_cpp_format)
+
+    subparser = subparsers.add_parser("md-format")
+    subparser.add_argument("--check", action="store_true")
+    subparser.set_defaults(func=command_md_format)
 
     subparsers.add_parser("lint-cpp").set_defaults(func=command_lint_cpp)
     subparsers.add_parser("gen-docs-cpp").set_defaults(func=command_gen_docs_cpp)

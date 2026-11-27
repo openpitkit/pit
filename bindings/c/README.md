@@ -3,17 +3,24 @@
 <!-- markdownlint-disable MD033 -->
 
 <!-- markdownlint-disable MD013 -->
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![C API](https://img.shields.io/badge/C%20API-blue)](https://docs.openpit.dev/c-api/) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](../../LICENSE)
+
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![C API](https://img.shields.io/badge/C%20API-blue)](https://docs.openpit.dev/c-api/)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](../../LICENSE)
+
 <!-- markdownlint-enable MD013 -->
 
 `openpit.h` is an embeddable pre-trade risk SDK entrypoint for integrating
 policy-driven risk checks into trading systems from C and other environments
 that consume a C ABI.
 
-For an overview and links to all resources, see the project website [openpit.dev](https://openpit.dev/).
-For full project documentation, see [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
-For conceptual and architectural pages, see [the project wiki](https://wiki.openpit.dev/).
-For the split C reference manual, see [the C API docs](https://docs.openpit.dev/c-api/).
+For an overview and links to all resources, see the project website
+[openpit.dev](https://openpit.dev/). For full project documentation, see
+[the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
+For conceptual and architectural pages, see
+[the project wiki](https://wiki.openpit.dev/). For the split C reference manual,
+see [the C API docs](https://docs.openpit.dev/c-api/).
 
 Contact: [info@openpit.dev](mailto:info@openpit.dev).
 
@@ -22,12 +29,11 @@ Contact: [info@openpit.dev](mailto:info@openpit.dev).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
-Breaking API changes can appear in minor releases before `1.0`. Pick
-version constraints that tolerate API evolution during the pre-stable
-phase.
+Breaking API changes can appear in minor releases before `1.0`. Pick version
+constraints that tolerate API evolution during the pre-stable phase.
 
 ## Getting Started
 
@@ -35,7 +41,8 @@ Visit the [C API documentation](https://docs.openpit.dev/c-api/).
 
 ## Install
 
-For normal end-user installation, use the published [GitHub release assets](https://github.com/openpitkit/pit/releases):
+For normal end-user installation, use the published
+[GitHub release assets](https://github.com/openpitkit/pit/releases):
 
 - `openpit.h`
 - `libopenpit_ffi.so` on Linux
@@ -116,15 +123,15 @@ cargo build -p openpit-ffi --release
 
 ## What Is Inside
 
-- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account
-  solvency gate over spendable funds.
+- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency gate
+  over spendable funds.
 - [Order Validation](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
   \- structural integrity checks on every order.
-- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  \- throttle order flow per broker, asset, account, or account-asset,
-  rejecting or flagging for review per rule.
-- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-  \- fat-finger caps on quantity and notional.
+- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy) \- throttle
+  order flow per broker, asset, account, or account-asset, rejecting or flagging
+  for review per rule.
+- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy) \-
+  fat-finger caps on quantity and notional.
 - [P&L Kill Switch](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
   \- halt an account when realized P&L breaches bounds.
 - [Review Rules](https://wiki.openpit.dev/Review-Rules/) - reject or flag for
@@ -151,6 +158,7 @@ The pipeline itself is described on the
 [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/) page.
 
 <!-- Test mirror: none; C snippets are intentionally not mirrored. -->
+
 ```c
 #include <stdbool.h>
 #include <stdint.h>
@@ -619,4 +627,5 @@ clang -x c -fsyntax-only -include bindings/c/openpit.h NUL
 
 </details>
 
-For full build/test command matrix (manual and `just`), see [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
+For full build/test command matrix (manual and `just`), see
+[the repository README](https://github.com/openpitkit/pit/blob/main/README.md).

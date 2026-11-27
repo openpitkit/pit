@@ -46,7 +46,8 @@ You get one block per engine - **sync** (sequential) and **async** (parallel):
 - **total time** - wall-clock to run the whole scenario
 - **order check** - pre-trade decision latency, as n / min / avg / max
 - **reports** - fill-application latency, as n / min / avg / max
-- **result** - `ALL PASS`, or the first row that disagreed (line, account, action)
+- **result** - `ALL PASS`, or the first row that disagreed (line, account,
+  action)
 
 The two engines' numbers are **not** comparable: async times the full
 submit-to-result round trip (dispatch + queue wait), sync times the direct call.

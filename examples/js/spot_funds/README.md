@@ -7,8 +7,8 @@ holds 60000 USD), watch an identical second BUY get rejected with
 `InsufficientFunds` because that cash is still held, then fill the first order
 so its reservation settles. The point is the reservation mechanic - a committed
 order reduces available funds until it fills - and how a fill is tied back to
-its reservation by carrying the pre-trade lock on the execution report. The
-last two steps then switch SpotFunds to track-only at runtime and configure its
+its reservation by carrying the pre-trade lock on the execution report. The last
+two steps then switch SpotFunds to track-only at runtime and configure its
 single account-wide P&L barrier, then correct its live account P&L state,
 without rebuilding the engine.
 
@@ -18,8 +18,8 @@ The example imports `@openpit/engine`, a self-contained WASM package - there is
 no native add-on to compile and no `await` in the common path.
 
 Build the local package first, following the
-[JS examples prerequisites](../README.md#prerequisites). Those instructions
-use Rust and npm directly; [Just](https://just.systems/) is optional.
+[JS examples prerequisites](../README.md#prerequisites). Those instructions use
+Rust and npm directly; [Just](https://just.systems/) is optional.
 
 ### With [Just](https://just.systems/)
 
@@ -43,8 +43,8 @@ npx tsx spot_funds/main.ts   # run the scenario
 npm test                     # run every example's smoke test
 ```
 
-Or from this directory (`examples/js/spot_funds/`) once `npm install` has run
-in `examples/js/`:
+Or from this directory (`examples/js/spot_funds/`) once `npm install` has run in
+`examples/js/`:
 
 ```sh
 npm start    # run the scenario (tsx main.ts)
@@ -66,13 +66,13 @@ alternative. Ordinary setters and input coercions borrow or clone wrapper
 values, so passing a scalar wrapper, `Order`, or `ExecutionReport` does not
 invalidate the caller's handle. Use `.clone()` only when the application needs
 an independent copy. Lifecycle handles and staged builders are the intentional
-exception: terminal operations consume `Request`, `Reservation`, `Mutation`,
-and consumed engine builders.
+exception: terminal operations consume `Request`, `Reservation`, `Mutation`, and
+consumed engine builders.
 
 ## See also
 
-- [SpotFunds wiki page](https://github.com/openpitkit/pit/wiki/Spot-Funds) -
-  the full policy reference (market orders, slippage, pricing source, fee
+- [SpotFunds wiki page](https://github.com/openpitkit/pit/wiki/Spot-Funds) - the
+  full policy reference (market orders, slippage, pricing source, fee
   conventions).
 - [`../spot_table`](../spot_table) - a table-driven harness around the same
   policy, covering market orders, account groups, and addressed market data.

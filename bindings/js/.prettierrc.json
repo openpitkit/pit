@@ -3,5 +3,6 @@
   "semi": true,
   "singleQuote": false,
   "trailingComma": "all",
-  "arrowParens": "always"
+  "arrowParens": "always",
+  "overrides": [{ "files": "*.md", "options": { "proseWrap": "always" } }]
 }

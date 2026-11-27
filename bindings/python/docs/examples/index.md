@@ -5,31 +5,30 @@ is intended to be copied into a Python file after installing `openpit`.
 
 <!-- markdownlint-disable MD013 -->
 
-| Example | Scenario |
-| --- | --- |
-| [Full order lifecycle](#full-order-lifecycle) | Configure policies, reserve, commit, and apply a report |
-| [Domain value types](#domain-value-types) | Build validated financial values |
-| [Directional helpers](#directional-helpers) | Use side and position-side enums |
-| [Leverage values](#leverage-values) | Construct leverage multipliers |
-| [Start-stage reject handling](#start-stage-reject-handling) | Inspect start-stage rejects |
-| [Main-stage finalization](#main-stage-finalization) | Execute a request and commit or inspect rejects |
-| [Shortcut flow](#shortcut-flow) | Run start and main stages together |
-| [Account-adjustment batch](#account-adjustment-batch) | Apply balance and position adjustments |
-| [Account-adjustment check](#account-adjustment-check) | Validate account adjustments with a custom policy |
-| [Rollback-safe main policy](#rollback-safe-main-policy) | Register a mutation and rely on rollback |
-| [Custom notional-cap policy](#custom-notional-cap-policy) | Reject orders above a strategy cap |
-| [Custom order models](#custom-order-models) | Preserve project metadata through callbacks |
+| Example                                                     | Scenario                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------- |
+| [Full order lifecycle](#full-order-lifecycle)               | Configure policies, reserve, commit, and apply a report |
+| [Domain value types](#domain-value-types)                   | Build validated financial values                        |
+| [Directional helpers](#directional-helpers)                 | Use side and position-side enums                        |
+| [Leverage values](#leverage-values)                         | Construct leverage multipliers                          |
+| [Start-stage reject handling](#start-stage-reject-handling) | Inspect start-stage rejects                             |
+| [Main-stage finalization](#main-stage-finalization)         | Execute a request and commit or inspect rejects         |
+| [Shortcut flow](#shortcut-flow)                             | Run start and main stages together                      |
+| [Account-adjustment batch](#account-adjustment-batch)       | Apply balance and position adjustments                  |
+| [Account-adjustment check](#account-adjustment-check)       | Validate account adjustments with a custom policy       |
+| [Rollback-safe main policy](#rollback-safe-main-policy)     | Register a mutation and rely on rollback                |
+| [Custom notional-cap policy](#custom-notional-cap-policy)   | Reject orders above a strategy cap                      |
+| [Custom order models](#custom-order-models)                 | Preserve project metadata through callbacks             |
 
 <!-- markdownlint-enable MD013 -->
 
 ## Full order lifecycle
 
-Use this when integrating OpenPit around a real order-submission path.
-If the result has review marks, commit the reservation immediately and
-keep the order unsent. After approval, rerun with `confirmed=True` and add
-`already_held=True` only if Spot Funds kept its own hold in the committed
-review. If the result is successful and has no marks, commit after the
-downstream send succeeds.
+Use this when integrating OpenPit around a real order-submission path. If the
+result has review marks, commit the reservation immediately and keep the order
+unsent. After approval, rerun with `confirmed=True` and add `already_held=True`
+only if Spot Funds kept its own hold in the committed review. If the result is
+successful and has no marks, commit after the downstream send succeeds.
 
 ```python
 import datetime
@@ -326,6 +325,7 @@ assert engine.apply_account_adjustment(
 Use this pattern when administrative account changes must obey custom limits.
 
 <!-- Test mirror: bindings/python/tests/integration/test_examples_wiki.py -->
+
 ```python
 import openpit
 

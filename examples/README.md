@@ -8,18 +8,18 @@ full story; this page is the index and the local-source entry points.
 
 - `go/` - Go examples (`rate_pnl_killswitch`, `spot_funds`, `spot_table`).
 - `python/` - the same examples for the Python binding.
-- `js/` - the same Node examples for the JS binding, plus the
-  `risk_playground` browser demo.
+- `js/` - the same Node examples for the JS binding, plus the `risk_playground`
+  browser demo.
 - `cpp/` - the same examples for the C++ binding.
-- `tables/` - scenario tables consumed by the `spot_table` examples
-  (see [`tables/spot/README.md`](tables/spot/README.md)).
+- `tables/` - scenario tables consumed by the `spot_table` examples (see
+  [`tables/spot/README.md`](tables/spot/README.md)).
 
 ## How to run
 
 Just is optional. The commands below run against local sources, starting from
 the repository root in a POSIX shell. Install the relevant language toolchains
-from [Local Build and Test](../README.md#local-build-and-test) first.
-For Windows commands and published-package usage, see each example's README.
+from [Local Build and Test](../README.md#local-build-and-test) first. For
+Windows commands and published-package usage, see each example's README.
 
 ### Go
 
@@ -33,8 +33,8 @@ export OPENPIT_RUNTIME_LIBRARY_PATH="$PWD/target/debug/libopenpit_ffi.dylib"
 (cd examples/go/spot_table && go run . -table ../../tables/spot/coverage.md)
 ```
 
-On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`.
-The separate [`spot_loadtest`](go/spot_loadtest/README.md) harness requires a
+On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`. The
+separate [`spot_loadtest`](go/spot_loadtest/README.md) harness requires a
 release runtime and its own configuration.
 
 ### Python
@@ -83,8 +83,8 @@ cmake --build examples/cpp/build-debug --config Debug
 ./examples/cpp/build-debug/spot_table/spot_table --table examples/tables/spot/coverage.md
 ```
 
-On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`.
-See [`spot_loadtest`](cpp/spot_loadtest/README.md) for the separate load harness.
+On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`. See
+[`spot_loadtest`](cpp/spot_loadtest/README.md) for the separate load harness.
 
 ### Optional Just shortcuts
 

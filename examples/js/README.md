@@ -1,11 +1,11 @@
 # JS examples
 
-Runnable Node and browser examples that integrate the `@openpit/engine` SDK.
-The Node examples cover the shared engine scenarios; the risk playground is the
+Runnable Node and browser examples that integrate the `@openpit/engine` SDK. The
+Node examples cover the shared engine scenarios; the risk playground is the
 WASM-specific end-to-end demo.
 
-- [`rate_pnl_killswitch`](rate_pnl_killswitch) - a RateLimit + PnlBoundsKillSwitch
-  supervisor that halts a runaway strategy.
+- [`rate_pnl_killswitch`](rate_pnl_killswitch) - a RateLimit +
+  PnlBoundsKillSwitch supervisor that halts a runaway strategy.
 - [`spot_funds`](spot_funds) - the smallest SpotFunds integration: reserve,
   reject the duplicate, settle the fill.
 - [`spot_table`](spot_table) - a table-driven SpotFunds runner over the shared
@@ -61,7 +61,7 @@ the only lossless form (`"185"`, never `185.0`); value types serialize back to a
 decimal string and never return a raw `number` for money. Beyond decimals, these
 examples use the idiomatic plain inputs the engine accepts everywhere: orders,
 reports, and adjustments are written as plain object literals, scalars pass as
-plain values (an account id as a bigint, a side as a string). The wrapper classes
-(`Price`, `AccountId`, ...) remain available as a typed alternative. See the
-wiki page [Domain Types](https://wiki.openpit.dev/Domain-Types/) for the full
-input contract.
+plain values (an account id as a bigint, a side as a string). The wrapper
+classes (`Price`, `AccountId`, ...) remain available as a typed alternative. See
+the wiki page [Domain Types](https://wiki.openpit.dev/Domain-Types/) for the
+full input contract.

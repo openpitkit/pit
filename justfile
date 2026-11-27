@@ -340,7 +340,7 @@ run-examples-release: run-examples-go-release run-examples-python-release run-ex
 
 # Lint all.
 [parallel]
-lint-all: lint-rust lint-python lint-go lint-cpp lint-js check-semgrep
+lint-all: lint-rust lint-python lint-go lint-cpp lint-js check-semgrep lint-md
 
 # Lint Rust.
 [unix]
@@ -407,6 +407,10 @@ lint-js: build-js
     cd bindings/js && npm run typecheck
     cd bindings/js && npm run lint
     cd bindings/js && npm run format:check
+
+# Check Markdown formatting, prose wrapped at 80 columns (prettier --check).
+lint-md: ensure-node
+    {{ bootstrap_python }} {{ just_helper }} md-format --check
 
 # Run all tests in debug mode.
 [parallel]
@@ -868,7 +872,7 @@ lint-cpp: build-cpp-debug build-examples-cpp-debug
 
 # Format all.
 [parallel]
-fmt-all: fmt-rust fmt-python fmt-go fmt-cpp fmt-js
+fmt-all: fmt-rust fmt-python fmt-go fmt-cpp fmt-js fmt-md
 
 # Format Rust.
 fmt-rust:
@@ -885,6 +889,10 @@ fmt-go:
 # Format JS (prettier --write).
 fmt-js: ensure-node
     cd bindings/js && npm run format
+
+# Format Markdown, prose wrapped at 80 columns (prettier --write).
+fmt-md: ensure-node
+    {{ bootstrap_python }} {{ just_helper }} md-format
 
 # Prepare a release with notes from an absolute path outside the repository.
 [unix]

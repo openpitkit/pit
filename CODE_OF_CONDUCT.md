@@ -47,8 +47,8 @@ with the involved parties. They will protect confidentiality and safety as far
 as possible while gathering the information needed for a fair decision.
 
 If a report concerns the maintainer responsible for enforcement, use the abuse
-or moderation channel of the platform where the incident occurred. An
-uninvolved maintainer may also handle the report when one is available.
+or moderation channel of the platform where the incident occurred. An uninvolved
+maintainer may also handle the report when one is available.
 
 ## Addressing and Repairing Harm
 
@@ -72,14 +72,13 @@ may be asked to enforce restrictions that require platform-level access.
 
 This Code of Conduct applies in all OpenPit community spaces, including issues,
 pull requests, discussions, documentation, community calls, and other
-project-related channels. It also applies when someone officially represents
-the project in public, including through an official account or an appointed
-project role.
+project-related channels. It also applies when someone officially represents the
+project in public, including through an official account or an appointed project
+role.
 
 ## Attribution
 
 This Code of Conduct is adapted from
 [Contributor Covenant 3.0](https://www.contributor-covenant.org/version/3/0/).
 Contributor Covenant is stewarded by the Organization for Ethical Source and
-licensed under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
