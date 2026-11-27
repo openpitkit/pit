@@ -322,6 +322,9 @@ jobs:
       - name: Check JS
         run: just --justfile "$JUSTFILE" check-js-ci-debug
 
+      - name: Check Markdown
+        run: just --justfile "$JUSTFILE" lint-md
+
       - name: Check Risk Playground
         run: just --justfile examples/js/risk_playground/justfile install check
 

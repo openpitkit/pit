@@ -92,12 +92,12 @@ in `src/spot_funds.hpp` thread from placement to fill:
 - `PlaceOrder` reads that lock off the reservation with
   `pretrade::Reservation::Lock()`, then commits and returns it. The accessor
   gives back an owned snapshot detached from the reservation, valid before or
-  after `Commit()`, and throws `openpit::Error` on an empty
-  (default-constructed or moved-from) handle.
+  after `Commit()`, and throws `openpit::Error` on an empty (default-constructed
+  or moved-from) handle.
 - `ApplyFill` copies the report, writes a `Clone()` of that lock into
   `model::Fill::lock`, and passes the copy to `Engine::ApplyExecutionReport`.
-  The returned
-  `PostTradeResult::accountBlocks` is empty when settlement succeeded.
+  The returned `PostTradeResult::accountBlocks` is empty when settlement
+  succeeded.
 
 Everything else - the engine build, the seed adjustment, the orders, the
 reject-code check, and the no-block fill assertion - uses the high-level
@@ -105,6 +105,5 @@ reject-code check, and the no-block fill assertion - uses the high-level
 
 ## See also
 
-- [SpotFunds wiki page](https://wiki.openpit.dev/Spot-Funds/) -
-  the full policy reference (market orders, slippage, pricing source, fee
-  conventions).
+- [SpotFunds wiki page](https://wiki.openpit.dev/Spot-Funds/) - the full policy
+  reference (market orders, slippage, pricing source, fee conventions).

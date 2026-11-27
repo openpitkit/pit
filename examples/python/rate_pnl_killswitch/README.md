@@ -1,9 +1,9 @@
 # rate_pnl_killswitch
 
 An independent supervisor that wraps OpenPit's **RateLimit** and
-**PnlBoundsKillSwitch** policies around a Python strategy, so a runaway
-strategy is halted before it floods the venue with orders or burns through its
-loss budget. `main()` builds an engine with the two kill-switch policies
+**PnlBoundsKillSwitch** policies around a Python strategy, so a runaway strategy
+is halted before it floods the venue with orders or burns through its loss
+budget. `main()` builds an engine with the two kill-switch policies
 side-by-side, feeds it a single `Event` stream (orders + fills), keeps
 venue/strategy side-effects behind a `Reactor` protocol, and aggregates
 accepted/rejected counts, pre-trade latency, and cumulative P&L over the run.
@@ -42,8 +42,8 @@ cd examples/python/rate_pnl_killswitch
 ```
 
 On Windows, create the environment with `py -3 -m venv .venv` and activate it
-with `.venv\Scripts\Activate.ps1` in PowerShell. Just is optional.
-Then, in the same activated environment:
+with `.venv\Scripts\Activate.ps1` in PowerShell. Just is optional. Then, in the
+same activated environment:
 
 ```sh
 python main.py          # run the scenario
@@ -52,8 +52,8 @@ python -m pytest .      # run the smoke test
 
 ### Standalone (against the published package)
 
-To run the example on its own, without the repository-root tooling, install
-its self-contained dependencies from this directory and run it:
+To run the example on its own, without the repository-root tooling, install its
+self-contained dependencies from this directory and run it:
 
 ```sh
 pip install -r requirements.txt   # openpit (published wheel) + pytest
@@ -63,9 +63,9 @@ python -m pytest .                # run the smoke test
 
 ## See also
 
-- [RateLimitPolicy](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  and [PnlBoundsKillSwitchPolicy][pnl-policy] -
-  the policy references for the two kill switches combined here.
+- [RateLimitPolicy](https://wiki.openpit.dev/Policies/#ratelimitpolicy) and
+  [PnlBoundsKillSwitchPolicy][pnl-policy] - the policy references for the two
+  kill switches combined here.
 - [`../spot_funds`](../spot_funds) - the smallest single-policy integration, a
   good starting point before this multi-policy supervisor.
 

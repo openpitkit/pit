@@ -5,8 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # openpit Spot-Limit Load Test (C++)
 
-C++17 load harness for the openpit spot-limit funds policy. It reports
-open-loop order-check and settlement latency through the public C++ async API.
+C++17 load harness for the openpit spot-limit funds policy. It reports open-loop
+order-check and settlement latency through the public C++ async API.
 
 Sample output: [sample_report.txt](sample_report.txt).
 
@@ -40,12 +40,12 @@ macOS or `LD_LIBRARY_PATH` on Linux.
 
 ## CLI
 
-| Flag | Description |
-| --- | --- |
-| `--config PATH` | Load the required INI scenario |
-| `--validate-config` | Validate the scenario and exit |
+| Flag                 | Description                        |
+| -------------------- | ---------------------------------- |
+| `--config PATH`      | Load the required INI scenario     |
+| `--validate-config`  | Validate the scenario and exit     |
 | `--allow-debug-core` | Allow a debug core for development |
-| `--progress=false` | Disable live progress |
+| `--progress=false`   | Disable live progress              |
 
 ## Configuration and output
 

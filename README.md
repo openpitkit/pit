@@ -1,28 +1,38 @@
 # OpenPit: Pre-trade Integrity Toolkit
 
 [![Pit](docs/assets/pit-readme-banner.png)](https://openpit.dev/)
+
 <!-- markdownlint-disable MD013 -->
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
-[![Go version](https://img.shields.io/badge/go-1.22%2B-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit) [![Module](https://img.shields.io/badge/module-go.openpit.dev%2Fopenpit-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit)
-[![Python versions](https://img.shields.io/pypi/pyversions/openpit)](https://pypi.org/project/openpit/) [![PyPI](https://img.shields.io/pypi/v/openpit)](https://pypi.org/project/openpit/)
-[![npm](https://img.shields.io/npm/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine) [![node](https://img.shields.io/node/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine)
+
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![Go version](https://img.shields.io/badge/go-1.22%2B-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit)
+[![Module](https://img.shields.io/badge/module-go.openpit.dev%2Fopenpit-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit)
+[![Python versions](https://img.shields.io/pypi/pyversions/openpit)](https://pypi.org/project/openpit/)
+[![PyPI](https://img.shields.io/pypi/v/openpit)](https://pypi.org/project/openpit/)
+[![npm](https://img.shields.io/npm/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine)
+[![node](https://img.shields.io/node/v/@openpit/engine)](https://www.npmjs.com/package/@openpit/engine)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C)](bindings/cpp/README.md)
 [![crates.io](https://img.shields.io/crates/v/openpit)](https://crates.io/crates/openpit)
 [![C API](https://img.shields.io/badge/C%20API-blue)](bindings/c/README.md)
+
 <!-- markdownlint-enable MD013 -->
 
-OpenPit is a workspace for embeddable pre-trade risk components. Before an
-order reaches a venue, it passes through a deterministic risk pipeline that
-can reject the request, reserve state, and later absorb post-trade outcomes
-back into the same control system.
+OpenPit is a workspace for embeddable pre-trade risk components. Before an order
+reaches a venue, it passes through a deterministic risk pipeline that can reject
+the request, reserve state, and later absorb post-trade outcomes back into the
+same control system.
 
-**See OpenPit in a real product.** [Pit Officer](https://officer.openpit.dev/video-guides)
-uses OpenPit as pre-trade risk engine. [Watch the Pit Officer video guides](https://officer.openpit.dev/video-guides)
+**See OpenPit in a real product.**
+[Pit Officer](https://officer.openpit.dev/video-guides) uses OpenPit as
+pre-trade risk engine.
+[Watch the Pit Officer video guides](https://officer.openpit.dev/video-guides)
 to see the SDK used for trading risk controls.
 
-The engine is in-memory and deterministic, designed to be embedded into a
-larger trading system rather than replace one. The pipeline itself is
-described on the [wiki](https://wiki.openpit.dev/Pre-trade-Pipeline/).
+The engine is in-memory and deterministic, designed to be embedded into a larger
+trading system rather than replace one. The pipeline itself is described on the
+[wiki](https://wiki.openpit.dev/Pre-trade-Pipeline/).
 
 ## Quick Start
 
@@ -33,9 +43,8 @@ npm install @openpit/engine     # JavaScript and TypeScript
 cargo add openpit               # Rust
 ```
 
-C++ consumes the released CMake package and C integrates through the C ABI;
-see the [C++](bindings/cpp/README.md) and [C](bindings/c/README.md) SDK
-READMEs.
+C++ consumes the released CMake package and C integrates through the C ABI; see
+the [C++](bindings/cpp/README.md) and [C](bindings/c/README.md) SDK READMEs.
 
 <!-- Test mirror: crates/openpit/tests/examples_readme.rs -->
 
@@ -88,40 +97,40 @@ match engine.execute_pre_trade(order) {
 }
 ```
 
-Every SDK exposes the same pipeline in its own idiom; the per-language
-READMEs are listed under [Where To Start](#where-to-start).
+Every SDK exposes the same pipeline in its own idiom; the per-language READMEs
+are listed under [Where To Start](#where-to-start).
 
 ## What Is Inside
 
-- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency
-  gate over spendable funds.
+- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency gate
+  over spendable funds.
 - [Order Validation](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
   \- structural integrity checks on every order.
 - [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy) - throttle
   order flow per broker, asset, or account.
-- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-  \- fat-finger caps on quantity and notional.
+- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy) \-
+  fat-finger caps on quantity and notional.
 - [P&L Kill Switch](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
   \- halt an account when realized P&L breaches bounds.
 - [Review Rules](https://wiki.openpit.dev/Review-Rules/) - reject or flag for
   review every order matching a rule set per account, group, or globally.
-- [Custom policies](https://wiki.openpit.dev/Policy-API/) - your own controls
-  in Go, Python, JavaScript, C++, or Rust.
+- [Custom policies](https://wiki.openpit.dev/Policy-API/) - your own controls in
+  Go, Python, JavaScript, C++, or Rust.
 - [Account Groups](https://wiki.openpit.dev/Account-Groups/) - branch a policy
   on a compact group identifier instead of an enumerated account list.
 - [Account Blocking](https://wiki.openpit.dev/Account-Blocking/) - kill switch
   by account, by group, or engine-wide.
-- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) -
-  record already executed orders without pre-trade enforcement.
+- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) - record
+  already executed orders without pre-trade enforcement.
 - [Account Adjustments](https://wiki.openpit.dev/Account-Adjustments/) and
-  [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/)
-  \- keep engine state aligned with the venue.
+  [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/) \-
+  keep engine state aligned with the venue.
 - [Market Data](https://wiki.openpit.dev/Market-Data/) - quotes for policies
   that price an order.
 - [Dynamic Reconfiguration](https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/)
   \- retune a live policy without rebuilding the engine.
-- [Async Engine](https://wiki.openpit.dev/Async-Engine/) - per-account queues
-  in Go and C++.
+- [Async Engine](https://wiki.openpit.dev/Async-Engine/) - per-account queues in
+  Go and C++.
 - [Storage](https://wiki.openpit.dev/Storage/) and
   [Threading Contract](https://wiki.openpit.dev/Threading-Contract/) -
   synchronization selected once at engine construction.
@@ -131,8 +140,8 @@ READMEs are listed under [Where To Start](#where-to-start).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
 Breaking API changes can appear in minor releases before `1.0`. Pick version
 constraints that tolerate API evolution during the pre-stable phase.
@@ -140,8 +149,8 @@ constraints that tolerate API evolution during the pre-stable phase.
 ## Where To Start
 
 - [Integration route for AI coding assistants](https://wiki.openpit.dev/Getting-Started/#integration-route)
-  helps you choose a version and SDK, run a first example, and follow the integration
-  contracts with a reusable implementation prompt.
+  helps you choose a version and SDK, run a first example, and follow the
+  integration contracts with a reusable implementation prompt.
 - [openpit.dev](https://openpit.dev/) - project website with an overview and
   links to all documentation.
 - [docs.openpit.dev](https://docs.openpit.dev/) - generated API references:
@@ -150,18 +159,16 @@ constraints that tolerate API evolution during the pre-stable phase.
   [Python](https://docs.openpit.dev/python-api/), and
   [JavaScript](https://docs.openpit.dev/js-api/).
 - [Go SDK README](bindings/go/README.md) - integrate OpenPit from Go.
-- [Python SDK README](bindings/python/README.md) - the `openpit` Python
-  package.
-- [JavaScript SDK README](bindings/js/README.md) - the `@openpit/engine`
-  package for JavaScript and TypeScript.
+- [Python SDK README](bindings/python/README.md) - the `openpit` Python package.
+- [JavaScript SDK README](bindings/js/README.md) - the `@openpit/engine` package
+  for JavaScript and TypeScript.
 - [C++ SDK README](bindings/cpp/README.md) - C++17 CMake package.
 - [`openpit` crate README](crates/openpit/README.md) - Rust interface with a
   runnable example.
 - [C SDK README](bindings/c/README.md) - C interface for environments that
   integrate through C.
 - [examples/](examples/) - end-to-end runnable scenarios.
-- [Wiki](https://wiki.openpit.dev/) - conceptual pages and
-  architecture notes.
+- [Wiki](https://wiki.openpit.dev/) - conceptual pages and architecture notes.
 
 ## Community And Support
 
@@ -190,8 +197,8 @@ constraints that tolerate API evolution during the pre-stable phase.
   recipes, generated API artifacts, and Python bindings
 - [Go `1.22`](https://go.dev/dl/) if you build or test Go bindings
 - [golangci-lint](https://golangci-lint.run/welcome/install/) if you lint Go
-- [Node.js `>=18`](https://nodejs.org/) if you build or test the
-  JavaScript/WASM binding
+- [Node.js `>=18`](https://nodejs.org/) if you build or test the JavaScript/WASM
+  binding
 - [CMake `>=3.21`](https://cmake.org/download/), a C++17 compiler, and
   [clang-tidy](https://github.com/llvm/llvm-project/releases) if you build,
   test, or lint C++ bindings and examples; the recipes format C++ with the
@@ -218,9 +225,9 @@ Just is optional. Install only the toolchains for the bindings you need, using
 the manual commands below. For JS/WASM, follow the
 [source-build setup](bindings/js/README.md#building-from-source--toolchain).
 
-With Just, `just install` provisions the full build toolchain in one shot: the wasm32
-Rust target, `wasm-bindgen-cli` (pinned to the version the crate resolved to),
-the JS dev dependencies, and the Python dev install.
+With Just, `just install` provisions the full build toolchain in one shot: the
+wasm32 Rust target, `wasm-bindgen-cli` (pinned to the version the crate resolved
+to), the JS dev dependencies, and the Python dev install.
 
 ```bash
 just install
@@ -229,7 +236,7 @@ just install
 This installs a lot. If you do not need the full build, do not run it blindly
 
 - read the `install` recipe in the [`justfile`](justfile) and install or build
-only the parts you actually use.
+  only the parts you actually use.
 
 #### SDK
 
@@ -259,9 +266,8 @@ Manual:
 .venv/bin/maturin develop --manifest-path bindings/python/Cargo.toml
 ```
 
-The recommended Python test flow is to run `maturin develop` before
-`pytest`. This runs against the current checkout (including a dirty
-worktree).
+The recommended Python test flow is to run `maturin develop` before `pytest`.
+This runs against the current checkout (including a dirty worktree).
 
 #### JavaScript
 
@@ -282,13 +288,13 @@ npm install
 npm run build
 ```
 
-Install the [JS/WASM toolchain](bindings/js/README.md#building-from-source--toolchain)
+Install the
+[JS/WASM toolchain](bindings/js/README.md#building-from-source--toolchain)
 before running these commands; `just install` is not required.
 
 #### Go
 
-The Go SDK consumes the native runtime through CGo. Build the FFI library
-first:
+The Go SDK consumes the native runtime through CGo. Build the FFI library first:
 
 ```bash
 cargo build -p openpit-ffi --locked
@@ -321,8 +327,8 @@ cmake -S bindings/cpp -B bindings/cpp/build-debug \
 cmake --build bindings/cpp/build-debug --config Debug
 ```
 
-On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`. On
-Windows, use `openpit_ffi.dll`.
+On Linux, use `libopenpit_ffi.so` instead of `libopenpit_ffi.dylib`. On Windows,
+use `openpit_ffi.dll`.
 
 ### Tests
 
@@ -405,7 +411,8 @@ npm test
 
 ### Prerequisites
 
-- [rustup](https://rustup.rs/) - Rust toolchain and target `x86_64-pc-windows-msvc`
+- [rustup](https://rustup.rs/) - Rust toolchain and target
+  `x86_64-pc-windows-msvc`
 - [cargo-nextest](https://nexte.st/docs/installation/pre-built-binaries/) if you
   run Rust tests through `just`
 - [Python `>=3.10`](https://www.python.org/downloads/) as `python` for
@@ -471,14 +478,12 @@ Manual:
   --target x86_64-pc-windows-msvc
 ```
 
-The recommended Python test flow is to run `maturin develop` before
-`pytest`. This runs against the current checkout (including a dirty
-worktree).
+The recommended Python test flow is to run `maturin develop` before `pytest`.
+This runs against the current checkout (including a dirty worktree).
 
 #### Go
 
-The Go SDK consumes the native runtime through CGo. Build the FFI library
-first:
+The Go SDK consumes the native runtime through CGo. Build the FFI library first:
 
 ```powershell
 cargo build -p openpit-ffi --locked --target x86_64-pc-windows-msvc

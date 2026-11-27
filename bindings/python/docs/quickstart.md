@@ -1,8 +1,8 @@
 # Quickstart
 
-A minimal end-to-end flow: build an engine with payload validation, check
-one order, commit the reservation, and feed a post-trade report back into
-the engine.
+A minimal end-to-end flow: build an engine with payload validation, check one
+order, commit the reservation, and feed a post-trade report back into the
+engine.
 
 ```python
 import openpit

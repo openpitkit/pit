@@ -24,8 +24,8 @@ just run-examples-go-table-repeat-debug examples/tables/spot/coverage.md 5m
 just test-go-debug
 ```
 
-[Just](https://just.systems/) is optional. Without it, start from the
-repository root, build the native library once, and point the loader at it:
+[Just](https://just.systems/) is optional. Without it, start from the repository
+root, build the native library once, and point the loader at it:
 
 ```sh
 cargo build -p openpit-ffi --release
@@ -48,7 +48,8 @@ You get one block per engine - **sync** (sequential) and **async** (parallel):
 - **total time** - wall-clock to run the whole scenario
 - **order check** - pre-trade decision latency, as n / min / avg / max
 - **reports** - fill-application latency, as n / min / avg / max
-- **result** - `ALL PASS`, or the first row that disagreed (line, account, action)
+- **result** - `ALL PASS`, or the first row that disagreed (line, account,
+  action)
 
 The two engines' numbers are **not** comparable: async times the full
 submit-to-result round trip (dispatch + queue wait), sync times the direct call.

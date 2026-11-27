@@ -1,8 +1,8 @@
 # Risk Playground
 
 An interactive [OpenPit](https://openpit.dev) pre-trade playground: the browser
-entry of [`@openpit/engine`](https://www.npmjs.com/package/@openpit/engine)
-runs the real engine as WebAssembly, with no backend. Published at
+entry of [`@openpit/engine`](https://www.npmjs.com/package/@openpit/engine) runs
+the real engine as WebAssembly, with no backend. Published at
 [openpit.dev/playground](https://openpit.dev/playground/).
 
 - Spot Funds seeds the account balance, reserves the settlement asset, commits
@@ -25,8 +25,8 @@ npm run dev
 ```
 
 After changing the SDK, rebuild it from `bindings/js` with `npm run build`
-before starting the dev server. Optional [Just](https://just.systems/)
-shortcuts are `just install` and `just run`; the latter rebuilds the SDK first.
+before starting the dev server. Optional [Just](https://just.systems/) shortcuts
+are `just install` and `just run`; the latter rebuilds the SDK first.
 
 ## Build
 

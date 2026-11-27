@@ -1,20 +1,29 @@
 # OpenPit (Pre-trade Integrity Toolkit) for Go
 
 <!-- markdownlint-disable MD013 -->
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![Go version](https://img.shields.io/badge/go-1.22%2B-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit) [![Module](https://img.shields.io/badge/module-go.openpit.dev%2Fopenpit-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![Go version](https://img.shields.io/badge/go-1.22%2B-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit)
+[![Module](https://img.shields.io/badge/module-go.openpit.dev%2Fopenpit-00ADD8)](https://pkg.go.dev/go.openpit.dev/openpit)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
 <!-- markdownlint-enable MD013 -->
 
-> **Read-only mirror.** This repository is a mirror of [`bindings/go/`](https://github.com/openpitkit/pit/tree/main/bindings/go)
-> from the [openpitkit/pit](https://github.com/openpitkit/pit) monorepo.
-> **Do not open pull requests here** - contribute to the monorepo instead.
+> **Read-only mirror.** This repository is a mirror of
+> [`bindings/go/`](https://github.com/openpitkit/pit/tree/main/bindings/go) from
+> the [openpitkit/pit](https://github.com/openpitkit/pit) monorepo. **Do not
+> open pull requests here** - contribute to the monorepo instead.
 
-`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven
-risk checks into trading systems from Go.
+`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven risk
+checks into trading systems from Go.
 
-For an overview and links to all resources, see the project website [openpit.dev](https://openpit.dev/).
-For full project documentation, see [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
-For conceptual and architectural pages, see [the project wiki](https://wiki.openpit.dev/).
-For the public Go module source, see [go.openpit.dev/openpit](https://go.openpit.dev/openpit).
+For an overview and links to all resources, see the project website
+[openpit.dev](https://openpit.dev/). For full project documentation, see
+[the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
+For conceptual and architectural pages, see
+[the project wiki](https://wiki.openpit.dev/). For the public Go module source,
+see [go.openpit.dev/openpit](https://go.openpit.dev/openpit).
 
 Contact: [info@openpit.dev](mailto:info@openpit.dev).
 
@@ -23,12 +32,11 @@ Contact: [info@openpit.dev](mailto:info@openpit.dev).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
-Breaking API changes can appear in minor releases before `1.0`. Pick
-version constraints that tolerate API evolution during the pre-stable
-phase.
+Breaking API changes can appear in minor releases before `1.0`. Pick version
+constraints that tolerate API evolution during the pre-stable phase.
 
 ## Install
 
@@ -117,46 +125,46 @@ reservation.Commit()
 }
 ```
 
-The explicit two-stage flow, drop copy, and post-trade reports are described
-on the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/)
-page.
+The explicit two-stage flow, drop copy, and post-trade reports are described on
+the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/) page.
 
 ## What Is Inside
 
-- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account
-  solvency gate over spendable funds.
+- [Spot Funds](https://wiki.openpit.dev/Spot-Funds/) - per-account solvency gate
+  over spendable funds.
 - [Order Validation](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
   \- structural integrity checks on every order.
-- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-  \- throttle order flow per broker, asset, account, or account-asset,
-  rejecting or flagging for review per rule.
-- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-  \- fat-finger caps on quantity and notional.
+- [Rate Limit](https://wiki.openpit.dev/Policies/#ratelimitpolicy) \- throttle
+  order flow per broker, asset, account, or account-asset, rejecting or flagging
+  for review per rule.
+- [Order Size Limit](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy) \-
+  fat-finger caps on quantity and notional.
 - [P&L Kill Switch](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
   \- halt an account when realized P&L breaches bounds.
 - [Review Rules](https://wiki.openpit.dev/Review-Rules/) - reject or flag for
   review every order matching a rule set per account, group, or globally.
-- [Custom Go policies](https://wiki.openpit.dev/Policy-API/#go-interface)
-  \- the primary integration model.
+- [Custom Go policies](https://wiki.openpit.dev/Policy-API/#go-interface) \- the
+  primary integration model.
 - [Account Blocking](https://wiki.openpit.dev/Account-Blocking/),
   [Account Groups](https://wiki.openpit.dev/Account-Groups/),
   [Account Adjustments](https://wiki.openpit.dev/Account-Adjustments/), and
   [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/).
-- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) -
-  record already executed orders without pre-trade enforcement.
+- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) - record
+  already executed orders without pre-trade enforcement.
 - [Market Data](https://wiki.openpit.dev/Market-Data/).
 - [Dynamic Reconfiguration](https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/)
   of a live policy.
-- [Async Engine](https://wiki.openpit.dev/Async-Engine/) - per-account
-  queues for concurrent submission.
-- [Threading Contract](https://wiki.openpit.dev/Threading-Contract/) -
-  goroutine migration and synchronization modes.
+- [Async Engine](https://wiki.openpit.dev/Async-Engine/) - per-account queues
+  for concurrent submission.
+- [Threading Contract](https://wiki.openpit.dev/Threading-Contract/) - goroutine
+  migration and synchronization modes.
 - [Rejects and errors](https://wiki.openpit.dev/Errors/) with
   [stable reject codes](https://wiki.openpit.dev/Reject-Codes/).
 
 ## Examples
 
-Runnable end-to-end examples live in [`examples/go/`](https://github.com/openpitkit/pit/tree/main/examples/go):
+Runnable end-to-end examples live in
+[`examples/go/`](https://github.com/openpitkit/pit/tree/main/examples/go):
 
 - [`spot_funds`](https://github.com/openpitkit/pit/tree/main/examples/go/spot_funds)
   \- simplest SpotFunds policy integration (limit-only).
@@ -179,8 +187,8 @@ Subsequent process starts find the cached file and skip extraction.
 
 Environment overrides:
 
-- `OPENPIT_RUNTIME_LIBRARY_PATH` - use an explicit pre-extracted library
-  path instead of the embedded copy; extraction is skipped entirely.
+- `OPENPIT_RUNTIME_LIBRARY_PATH` - use an explicit pre-extracted library path
+  instead of the embedded copy; extraction is skipped entirely.
   `openpit.RuntimeLibraryPath()` reports which library the process loaded,
   override or extracted copy.
 - `OPENPIT_RUNTIME_CACHE_DIR` - override the root directory for extraction
@@ -189,8 +197,8 @@ Environment overrides:
 ## Local Repository Testing
 
 Install [Go](https://go.dev/dl/) and
-[golangci-lint](https://golangci-lint.run/welcome/install/) before running
-local checks.
+[golangci-lint](https://golangci-lint.run/welcome/install/) before running local
+checks.
 
 <!-- markdownlint-disable MD033 -->
 

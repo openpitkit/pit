@@ -72,8 +72,8 @@ to carry project metadata into policy callbacks.
 
 ## Pre-trade results and handles
 
-These classes model the two-stage pre-trade lifecycle. `StartResult`
-contains a deferred request handle. `ExecuteResult` contains either rejects or a
+These classes model the two-stage pre-trade lifecycle. `StartResult` contains a
+deferred request handle. `ExecuteResult` contains either rejects or a
 reservation that must be committed or rolled back.
 
 ```{eval-rst}

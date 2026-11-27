@@ -35,8 +35,8 @@ scenario path that resolves whether you run from the repository root or from
 this directory.
 
 Build the local package first, following the
-[JS examples prerequisites](../README.md#prerequisites). Those instructions
-use Rust and npm directly; [Just](https://just.systems/) is optional.
+[JS examples prerequisites](../README.md#prerequisites). Those instructions use
+Rust and npm directly; [Just](https://just.systems/) is optional.
 
 ### With [Just](https://just.systems/)
 
@@ -64,8 +64,8 @@ npx tsx spot_table/main.ts --table ../tables/spot/coverage.md --min-duration 3m
 npm test                                                      # run the test
 ```
 
-Or from this directory (`examples/js/spot_table/`) once `npm install` has run
-in `examples/js/`:
+Or from this directory (`examples/js/spot_table/`) once `npm install` has run in
+`examples/js/`:
 
 ```sh
 npm start    # run the coverage scenario (tsx main.ts --table ...)
@@ -91,9 +91,11 @@ describes every field. The block shows:
 - **operations** - SEED/GROUP/ORDER/FILL rows applied (TICK rows excluded)
 - **accounts** - distinct accounts touched
 - **total time** - wall-clock to complete the scenario
-- **order check** - time to decide one order (the pre-trade check); n/min/avg/max
+- **order check** - time to decide one order (the pre-trade check);
+  n/min/avg/max
 - **reports** - time to apply one fill / execution report; n/min/avg/max
-- **result** - ALL PASS, or the first mismatch with its line, account, and action
+- **result** - ALL PASS, or the first mismatch with its line, account, and
+  action
 
 A repeat run (`--min-duration d`) re-runs the scenario until at least `d` of
 wall-clock has elapsed. Every ~10 s it prints a progress block showing the

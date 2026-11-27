@@ -29,9 +29,9 @@ proprietary production logs.
 
 ## Response Expectations
 
-Maintainers will acknowledge valid private reports as soon as practical,
-triage severity, and coordinate next steps with the reporter. Fix timing
-depends on severity, exploitability, affected versions, and release readiness.
+Maintainers will acknowledge valid private reports as soon as practical, triage
+severity, and coordinate next steps with the reporter. Fix timing depends on
+severity, exploitability, affected versions, and release readiness.
 
 After a fix is available, maintainers may publish a GitHub Security Advisory,
 release notes, or both, depending on the issue.

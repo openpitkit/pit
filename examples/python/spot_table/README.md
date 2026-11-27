@@ -56,8 +56,8 @@ cd examples/python/spot_table
 ```
 
 On Windows, create the environment with `py -3 -m venv .venv` and activate it
-with `.venv\Scripts\Activate.ps1` in PowerShell. Just is optional.
-Then, in the same activated environment:
+with `.venv\Scripts\Activate.ps1` in PowerShell. Just is optional. Then, in the
+same activated environment:
 
 ```sh
 python main.py --table ../../tables/spot/coverage.md                   # run once
@@ -69,8 +69,8 @@ Running with no `--table` prints a short usage message.
 
 ### Standalone (against the published package)
 
-To run the example on its own, without the repository-root tooling, install
-its self-contained dependencies from this directory and run it:
+To run the example on its own, without the repository-root tooling, install its
+self-contained dependencies from this directory and run it:
 
 ```sh
 pip install -r requirements.txt                      # published openpit + pytest
@@ -95,9 +95,11 @@ describes every field. The block shows:
 - **operations** - SEED/GROUP/ORDER/FILL rows applied (TICK rows excluded)
 - **accounts** - distinct accounts touched
 - **total time** - wall-clock to complete the scenario
-- **order check** - time to decide one order (the pre-trade check); n/min/avg/max
+- **order check** - time to decide one order (the pre-trade check);
+  n/min/avg/max
 - **reports** - time to apply one fill / execution report; n/min/avg/max
-- **result** - ALL PASS, or the first mismatch with its line, account, and action
+- **result** - ALL PASS, or the first mismatch with its line, account, and
+  action
 
 A repeat run (`--min-duration d`) re-runs the scenario until at least `d` of
 wall-clock has elapsed. Every ~10 s it prints a progress block showing the

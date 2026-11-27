@@ -44,8 +44,7 @@ go test ./...     # run the smoke test
 
 ## See also
 
-- [SpotFunds wiki page](https://wiki.openpit.dev/Spot-Funds/) -
-  the full policy reference (market orders, slippage, pricing source, fee
-  conventions).
+- [SpotFunds wiki page](https://wiki.openpit.dev/Spot-Funds/) - the full policy
+  reference (market orders, slippage, pricing source, fee conventions).
 - [`../spot_table`](../spot_table) - a table-driven / load-testing harness
   around the same policy, covering market orders and concurrent execution.

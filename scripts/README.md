@@ -3,14 +3,14 @@
 Helper scripts used by the build and release tooling.
 
 - `generate_api_c.py` (with its `_generate_api_c_*.py` helpers) - generates the
-  C FFI header, its Go copy, and the dlsym stub. Pass `--docs` to generate the
-  C API HTML reference under `docs/c-api` instead; that reference is built and
+  C FFI header, its Go copy, and the dlsym stub. Pass `--docs` to generate the C
+  API HTML reference under `docs/c-api` instead; that reference is built and
   published only from the CI pipeline, never by the local delivery gate. Every
   documented symbol gets its own heading anchor, and doc comments are rendered
-  as Markdown, with Rust intra-doc links resolved to the published page of the
-  C API symbol they name. `_generate_api_c_h.py` also owns the shared page
-  shell, the shared content styling, the list of reference sections the site
-  publishes, and the `SITE_BASE_URL` of the documentation site
+  as Markdown, with Rust intra-doc links resolved to the published page of the C
+  API symbol they name. `_generate_api_c_h.py` also owns the shared page shell,
+  the shared content styling, the list of reference sections the site publishes,
+  and the `SITE_BASE_URL` of the documentation site
   (`https://docs.openpit.dev`), which every generated canonical link, sitemap
   location, and `robots.txt` reads.
 - `_generate_docs_site.py` - renders `README.md` into the documentation-site
@@ -19,8 +19,7 @@ Helper scripts used by the build and release tooling.
   references, a generated `robots.txt`, `llms.txt`, and `404.html`, and the
   assets the published pages reference. It derives the sitemap and clean-URL
   redirects from canonical and robots metadata in the final normalized HTML
-  tree.
-  Repository-relative README links are rewritten to the public repository;
+  tree. Repository-relative README links are rewritten to the public repository;
   assets that ship with the site keep their on-site path. The `openpit.dev`
   landing page is a different site, kept in its own repository, and nothing
   belonging to it is ever copied.
@@ -37,10 +36,12 @@ Python environment described in the
 .venv/bin/python scripts/generate_api_c.py
 ```
 
-[Just](https://just.systems/) is optional: `just gen-api-c` runs the same script.
+[Just](https://just.systems/) is optional: `just gen-api-c` runs the same
+script.
 
 The documentation site is a pipeline-only flow. After the reference artifacts
-have been generated or restored by CI, its assembly script can also run directly:
+have been generated or restored by CI, its assembly script can also run
+directly:
 
 ```sh
 .venv/bin/python scripts/_generate_docs_site.py

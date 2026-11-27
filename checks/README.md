@@ -18,21 +18,21 @@ installing `requirements.txt` as described in the
   --metrics=off --disable-version-check .
 ```
 
-The [justfile](../justfile) defines all fixture runs in the
-`check-semgrep` recipe. Run `just check-semgrep` for the scan and fixtures.
+The [justfile](../justfile) defines all fixture runs in the `check-semgrep`
+recipe. Run `just check-semgrep` for the scan and fixtures.
 
 The target is a prerequisite of `lint-all`, so `check-debug`, `check-release`
 and `check-full` run it too. In CI it is the `Invariant checks` job of the
 verify workflow: the per-language jobs run per-language targets, and none of
 those reach `lint-all`.
 
-The scanner is declared in `checks/requirements.txt`, next to the rules;
-the repository-root `requirements.txt` includes that file, so
+The scanner is declared in `checks/requirements.txt`, next to the rules; the
+repository-root `requirements.txt` includes that file, so
 `just _ensure-python-env` still provisions everything in one step.
 
-No native Windows build of the scanner is published, so the dependency is
-marked off Windows and the target fails there instead of reporting a pass it
-never ran. Run the gate from macOS, Linux, or WSL.
+No native Windows build of the scanner is published, so the dependency is marked
+off Windows and the target fails there instead of reporting a pass it never ran.
+Run the gate from macOS, Linux, or WSL.
 
 ## Scope
 
@@ -50,16 +50,16 @@ a test is the message a user sees.
 ## Rules
 
 - `semgrep/text-style.yml` - ASCII punctuation, no invisible characters, no
-  emoji, no narrating comments, and an 80-character limit on standalone
-  code comments and starred block continuations, including indentation.
-  URL-only lines with a scheme are exempt, including URLs in angle brackets
-  or parentheses. Standalone lines starting with `//go:` after indentation
-  are also exempt. The regex skips unstarred block continuation lines and
-  can interpret `/*` or `*/` inside a string as a comment delimiter. For
-  Python comments and docstrings, Ruff W505 exempts
-  single-word lines and lines ending in a URL or pragma when that URL or
-  pragma starts before the length limit. Configured task tags are exempt
-  when Ruff's `ignore-overlong-task-comments` is enabled (off here).
+  emoji, no narrating comments, and an 80-character limit on standalone code
+  comments and starred block continuations, including indentation. URL-only
+  lines with a scheme are exempt, including URLs in angle brackets or
+  parentheses. Standalone lines starting with `//go:` after indentation are also
+  exempt. The regex skips unstarred block continuation lines and can interpret
+  `/*` or `*/` inside a string as a comment delimiter. For Python comments and
+  docstrings, Ruff W505 exempts single-word lines and lines ending in a URL or
+  pragma when that URL or pragma starts before the length limit. Configured task
+  tags are exempt when Ruff's `ignore-overlong-task-comments` is enabled (off
+  here).
 - `semgrep/isolation.yml` - no reference to unpublished material, no tracker
   identifiers or tracker links, no absolute paths into a home directory, no
   binding documenting itself by pointing at a sibling.
@@ -78,42 +78,41 @@ a test is the message a user sees.
 - `semgrep/ci-versions.yml` - workflows and composite actions load CI pins
   through `load-ci-versions`, which rejects missing or empty required pins.
 - `semgrep/naming.yml` - flags generic parameter declarations with a single
-  capital, an all-caps name (digits permitted), or a two-character name in
-  Rust, Go, C++ and JavaScript/TypeScript. Abbreviations such as `Rep` and
-  `Pred` are checked in review. Known limits of the regexes:
-  - Go: the type matcher anchors on the declared name, including in groups,
-    and treats ambiguous `[Name * Other]` forms as array lengths. The pointer
-    exception looks for a type keyword or `[` as the first token after `*`,
-    so `*<-chan` constraints are missed. A block comment on the same line
-    between `type` or `(` and the declared name hides the declaration. The
-    rule runs in regex mode on `*.go` paths, because the pinned Go parser
-    rejects generic aliases. So it also reads comments and string literals,
-    and files below a directory whose name ends in `.go`.
+  capital, an all-caps name (digits permitted), or a two-character name in Rust,
+  Go, C++ and JavaScript/TypeScript. Abbreviations such as `Rep` and `Pred` are
+  checked in review. Known limits of the regexes:
+  - Go: the type matcher anchors on the declared name, including in groups, and
+    treats ambiguous `[Name * Other]` forms as array lengths. The pointer
+    exception looks for a type keyword or `[` as the first token after `*`, so
+    `*<-chan` constraints are missed. A block comment on the same line between
+    `type` or `(` and the declared name hides the declaration. The rule runs in
+    regex mode on `*.go` paths, because the pinned Go parser rejects generic
+    aliases. So it also reads comments and string literals, and files below a
+    directory whose name ends in `.go`.
   - TypeScript: a call with a short type argument right before a colon is
-    reported as a declaration. Examples are a call in a ternary branch, a
-    `case` label, a constructor call and an angle-bracket assertion
-    (`todook` fixtures in `tests/naming.ts`). An unnamed generic call
-    signature can be reported on the line above it.
-- `semgrep/unknown-keys-js.yml` - closed JS options and init readers check
-  for unknown keys on the object they read. Open payload adapters and protocol
-  probes have named exemptions. Readers of closed custom-policy callback
-  results are outside the rule's scope. The rule recognizes
-  direct literal reads and calls to known reader helpers. It looks for a
-  guard in an enclosing block on the same receiver expression. Known limits
-  include aliases, calls across functions, check order, and whether the
-  allowlist matches the set of keys read.
+    reported as a declaration. Examples are a call in a ternary branch, a `case`
+    label, a constructor call and an angle-bracket assertion (`todook` fixtures
+    in `tests/naming.ts`). An unnamed generic call signature can be reported on
+    the line above it.
+- `semgrep/unknown-keys-js.yml` - closed JS options and init readers check for
+  unknown keys on the object they read. Open payload adapters and protocol
+  probes have named exemptions. Readers of closed custom-policy callback results
+  are outside the rule's scope. The rule recognizes direct literal reads and
+  calls to known reader helpers. It looks for a guard in an enclosing block on
+  the same receiver expression. Known limits include aliases, calls across
+  functions, check order, and whether the allowlist matches the set of keys
+  read.
 - `semgrep/tests/` - regression fixtures for `financial-types-rust.yml`,
   `fallbacks-rust.yml`, `async-exceptions-cpp.yml`, `resolve-once-rust.yml`,
   `naming.yml` and `unknown-keys-js.yml`, plus comment-width fixtures for
-  `text-style.yml`.
-  `errors-go.yml` has no fixture.
-  `just check-semgrep` runs `semgrep --test` over them after the repository
-  scan; they hold deliberate violations.
+  `text-style.yml`. `errors-go.yml` has no fixture. `just check-semgrep` runs
+  `semgrep --test` over them after the repository scan; they hold deliberate
+  violations.
 
 ## The agreement markers
 
-Two markers, each named after what it approves, both read from the line
-directly above the construct.
+Two markers, each named after what it approves, both read from the line directly
+above the construct.
 
 `identifier-in-rendered-message` matches the identifier type names as well as
 the variable spellings, so a type that renders itself - a `Display`, a
@@ -128,8 +127,8 @@ Defining those away in the rule instead would take every literal mention of an
 identifier type out of the gate along with them.
 
 `unapproved-fallback` and `unapproved-catch-all` do not forbid the construct.
-They forbid an *unagreed* one. Agreement is recorded on the line directly
-above, in the comment syntax of the language:
+They forbid an _unagreed_ one. Agreement is recorded on the line directly above,
+in the comment syntax of the language:
 
 ```rust
 // fallback(approved): unbounded by design, the caller rejected a stale book
@@ -159,18 +158,18 @@ the rule itself, where the diff shows it, without widening the exemption.
 
 `resolve-once-rust.yml` requires policy paths to read the operation account,
 group and currency through their context. Registry reads are limited to the
-shared snapshot resolver, public administrative/accessor implementations and
-the live group-block predicate. Payload account reads are limited to engine
-entry points and standalone context construction. Inline and dedicated tests
-remain test sites. The rule has no baseline; its positive and negative fixtures
-run in `check-semgrep`.
+shared snapshot resolver, public administrative/accessor implementations and the
+live group-block predicate. Payload account reads are limited to engine entry
+points and standalone context construction. Inline and dedicated tests remain
+test sites. The rule has no baseline; its positive and negative fixtures run in
+`check-semgrep`.
 
-The per-call cache rule matches `.iter().find(...)`, `.iter().find_map(...)`
-and `.iter().position(...)`, including collection aliases. Its scope is the
-cache module, excluding test code. Instrument, quote and service lookups use
-keyed maps; an unbounded scan there makes retune sweeps quadratic. Keyed lookup
-complexity also remains a source-review invariant: this targeted rule is not
-an exhaustive complexity check.
+The per-call cache rule matches `.iter().find(...)`, `.iter().find_map(...)` and
+`.iter().position(...)`, including collection aliases. Its scope is the cache
+module, excluding test code. Instrument, quote and service lookups use keyed
+maps; an unbounded scan there makes retune sweeps quadratic. Keyed lookup
+complexity also remains a source-review invariant: this targeted rule is not an
+exhaustive complexity check.
 
 ## The baseline
 

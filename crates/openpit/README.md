@@ -1,15 +1,20 @@
 # OpenPit: Pre-trade Integrity Toolkit
 
 <!-- markdownlint-disable MD013 -->
-[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml) [![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases) [![crates.io](https://img.shields.io/crates/v/openpit)](https://crates.io/crates/openpit) [![docs.rs](https://img.shields.io/docsrs/openpit)](https://docs.rs/openpit/latest/openpit/) [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
+[![Verify](https://github.com/openpitkit/pit/actions/workflows/verify.yml/badge.svg)](https://github.com/openpitkit/pit/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/openpitkit/pit)](https://github.com/openpitkit/pit/releases)
+[![crates.io](https://img.shields.io/crates/v/openpit)](https://crates.io/crates/openpit)
+[![docs.rs](https://img.shields.io/docsrs/openpit)](https://docs.rs/openpit/latest/openpit/)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](https://github.com/openpitkit/pit/blob/main/LICENSE)
+
 <!-- markdownlint-enable MD013 -->
 
-`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven
-risk checks into trading systems.
+`openpit` is an embeddable pre-trade risk SDK for integrating policy-driven risk
+checks into trading systems.
 
-For an overview and links to all resources, see
-the project website [openpit.dev](https://openpit.dev/).
-For full project documentation, see
+For an overview and links to all resources, see the project website
+[openpit.dev](https://openpit.dev/). For full project documentation, see
 [the repository README](https://github.com/openpitkit/pit/blob/main/README.md).
 For conceptual and architectural pages, see
 [the project wiki](https://wiki.openpit.dev/).
@@ -21,12 +26,11 @@ Contact: [info@openpit.dev](mailto:info@openpit.dev).
 Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 
 - `PATCH` releases carry bug fixes and small internal corrections.
-- `MINOR` releases may introduce new features **and may also change the
-  public interface**.
+- `MINOR` releases may introduce new features **and may also change the public
+  interface**.
 
-Breaking API changes can appear in minor releases before `1.0`. Pick
-version constraints that tolerate API evolution during the pre-stable
-phase.
+Breaking API changes can appear in minor releases before `1.0`. Pick version
+constraints that tolerate API evolution during the pre-stable phase.
 
 ## Getting Started
 
@@ -94,28 +98,31 @@ match engine.execute_pre_trade(order) {
 }
 ```
 
-The explicit two-stage flow, drop copy, and post-trade reports are described
-on the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/)
-page.
+The explicit two-stage flow, drop copy, and post-trade reports are described on
+the [Pre-trade Pipeline](https://wiki.openpit.dev/Pre-trade-Pipeline/) page.
 
 ## What Is Inside
 
-- `SpotFundsPolicy` - [per-account solvency gate over spendable funds](https://wiki.openpit.dev/Spot-Funds/)
-- `OrderValidationPolicy` - [structural integrity checks on every order](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
-- `RateLimitPolicy` - [throttle or request review per broker, asset, or account](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
-- `OrderSizeLimitPolicy` - [fat-finger caps on quantity and notional](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
-- `PnlBoundsKillSwitchPolicy` - [halt an account when realized P&L breaches bounds](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
+- `SpotFundsPolicy` -
+  [per-account solvency gate over spendable funds](https://wiki.openpit.dev/Spot-Funds/)
+- `OrderValidationPolicy` -
+  [structural integrity checks on every order](https://wiki.openpit.dev/Policies/#ordervalidationpolicy)
+- `RateLimitPolicy` -
+  [throttle or request review per broker, asset, or account](https://wiki.openpit.dev/Policies/#ratelimitpolicy)
+- `OrderSizeLimitPolicy` -
+  [fat-finger caps on quantity and notional](https://wiki.openpit.dev/Policies/#ordersizelimitpolicy)
+- `PnlBoundsKillSwitchPolicy` -
+  [halt an account when realized P&L breaches bounds](https://wiki.openpit.dev/Policies/#pnlboundskillswitchpolicy)
 - `ReviewRulePolicy` -
-  [reject or flag for review every order matching a rule set per account,
-  group, or globally](https://wiki.openpit.dev/Review-Rules/)
-- [Custom Rust policies](https://wiki.openpit.dev/Policy-API/#rust-interface)
-  \- the primary integration model.
+  [reject or flag for review every order matching a rule set per account, group, or globally](https://wiki.openpit.dev/Review-Rules/)
+- [Custom Rust policies](https://wiki.openpit.dev/Policy-API/#rust-interface) \-
+  the primary integration model.
 - [Account Blocking](https://wiki.openpit.dev/Account-Blocking/),
   [Account Groups](https://wiki.openpit.dev/Account-Groups/),
   [Account Adjustments](https://wiki.openpit.dev/Account-Adjustments/), and
   [Balance Reconciliation](https://wiki.openpit.dev/Balance-Reconciliation/).
-- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) -
-  record already executed orders without pre-trade enforcement.
+- [Drop Copy](https://wiki.openpit.dev/Pre-trade-Pipeline/#drop-copy) - record
+  already executed orders without pre-trade enforcement.
 - [Market Data](https://wiki.openpit.dev/Market-Data/).
 - [Dynamic Reconfiguration](https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/)
   of a live policy.
