@@ -16,6 +16,7 @@
 # Please see https://openpit.dev and the OWNERS file for details.
 
 import dataclasses
+import datetime
 import gc
 import sys
 import typing
@@ -936,7 +937,10 @@ class ReentrantFinalizerError(RuntimeError):
 
     def __del__(self) -> None:
         try:
-            self.probe.start_pre_trade(order=conftest.make_order())
+            if callable(self.probe):
+                self.probe()
+            else:
+                self.probe.start_pre_trade(order=conftest.make_order())
         except BaseException as error:
             self.outcomes.append(error)
         else:
@@ -944,12 +948,15 @@ class ReentrantFinalizerError(RuntimeError):
 
 
 class ReentrantFinalizerReviewPolicy(ReviewInstancePolicy):
-    def __init__(self, probe, outcomes: list) -> None:
-        super().__init__()
+    def __init__(self, probe, outcomes: list, *, fail_check=False, **kwargs) -> None:
+        super().__init__(**kwargs)
         self.probe = probe
         self.outcomes = outcomes
+        self.fail_check = fail_check
 
     def perform_pre_trade_check(self, ctx, order):
+        if self.fail_check:
+            raise ReentrantFinalizerError(self.probe, self.outcomes)
         result = super().perform_pre_trade_check(ctx, order)
 
         def rollback() -> None:
@@ -962,17 +969,25 @@ class ReentrantFinalizerReviewPolicy(ReviewInstancePolicy):
         )
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("via_request", [False, True])
-def test_displaced_rollback_exception_finalizer_may_reenter_sdk(
-    via_request, monkeypatch
-):
+@pytest.fixture
+def finalizer_outcomes(monkeypatch):
     unraisable = []
     monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
     outcomes: list = []
+    yield outcomes
+    gc.collect()
+    assert outcomes == [None]
+    assert unraisable == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("via_request", [False, True])
+def test_displaced_rollback_exception_finalizer_may_reenter_sdk(
+    via_request, finalizer_outcomes
+):
     probe = openpit.Engine.builder().no_sync().pre_trade(FullParityPolicy()).build()
     thrown = ReviewCallbackError("policy callback failed")
-    review = ReentrantFinalizerReviewPolicy(probe, outcomes)
+    review = ReentrantFinalizerReviewPolicy(probe, finalizer_outcomes)
     engine = (
         openpit.Engine.builder()
         .no_sync()
@@ -984,8 +999,114 @@ def test_displaced_rollback_exception_finalizer_may_reenter_sdk(
         execute_review_order(engine, via_request)
     assert caught.value is thrown
     assert review.rollbacks == 1
-    assert outcomes == [None]
-    assert unraisable == []
+    assert finalizer_outcomes == [None]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", ["rate", "pnl", "spot_pnl"])
+def test_barrier_exception_finalizer_may_reenter_builder(kind, finalizer_outcomes):
+    builder = openpit.Engine.builder().no_sync().pre_trade(FullParityPolicy())
+
+    class FinalizerTypeError(ReentrantFinalizerError, TypeError):
+        pass
+
+    class Number:
+        def __index__(self):
+            raise FinalizerTypeError(builder.build, finalizer_outcomes)
+
+        def __float__(self):
+            return -1.0
+
+    policies = openpit.pretrade.policies
+    if kind == "rate":
+
+        class Window(datetime.timedelta):
+            @property
+            def days(self):
+                try:
+                    return Number().__index__()
+                except TypeError:
+                    return 0
+
+        policy = policies.build_rate_limit().broker_barriers(
+            policies.RateLimitBrokerBarrier(policies.RateLimit(1, Window(seconds=1)))
+        )
+    elif kind == "pnl":
+        policy = policies.build_pnl_bounds_killswitch().broker_barriers(
+            policies.PnlBoundsBrokerBarrier("USD", lower_bound=Number())
+        )
+    else:
+        policy = policies.build_spot_funds_pnl_bounds_killswitch().global_barriers(
+            policies.SpotFundsPnlBoundsBarrier("USD", lower_bound=Number())
+        )
+    with pytest.raises(ValueError, match="engine builder is no longer available"):
+        builder.builtin(policy)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("drop_copy", [False, True])
+def test_implicit_rollback_exception_finalizer_may_reenter_sdk(
+    drop_copy, finalizer_outcomes
+):
+    probe = openpit.Engine.builder().no_sync().pre_trade(FullParityPolicy()).build()
+    policy = ReentrantFinalizerReviewPolicy(
+        probe, finalizer_outcomes, main_reject=False
+    )
+    engine = openpit.Engine.builder().no_sync().pre_trade(policy).build()
+    result = (
+        engine.apply_drop_copy(order=conftest.make_order())
+        if drop_copy
+        else engine.execute_pre_trade(order=conftest.make_order())
+    )
+    assert result.ok
+    del result
+    gc.collect()
+    assert policy.rollbacks == 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("via_request", [False, True])
+def test_discarded_rollback_exception_finalizer_may_reenter_sdk(
+    via_request, finalizer_outcomes
+):
+    probe = openpit.Engine.builder().no_sync().pre_trade(FullParityPolicy()).build()
+    policy = ReentrantFinalizerReviewPolicy(probe, finalizer_outcomes)
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy, mode="ReviewWithHold")
+        .build()
+    )
+    result = execute_review_order(engine, via_request)
+    assert not result.ok
+    assert result.reservation is None
+    assert [(r.policy, r.code, r.reason) for r in result.rejects] == [
+        (
+            "Engine",
+            openpit.pretrade.RejectCode.SYSTEM_UNAVAILABLE,
+            "review rollback failed",
+        )
+    ]
+    assert policy.rollbacks == 1
+    assert finalizer_outcomes == [None]
+
+
+@pytest.mark.unit
+def test_refused_callback_exception_finalizer_may_reenter_sdk(finalizer_outcomes):
+    probe = openpit.Engine.builder().no_sync().pre_trade(FullParityPolicy()).build()
+    thrown = ReviewCallbackError("first callback failed")
+    refused = ReentrantFinalizerReviewPolicy(probe, finalizer_outcomes, fail_check=True)
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(ThrowingReviewPolicy(thrown), name="first")
+        .pre_trade(refused, name="refused")
+        .build()
+    )
+    with pytest.raises(ReviewCallbackError) as caught:
+        engine.apply_drop_copy(order=conftest.make_order())
+    assert caught.value is thrown
+    assert finalizer_outcomes == [None]
 
 
 @pytest.mark.unit
