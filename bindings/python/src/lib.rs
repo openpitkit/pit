@@ -4694,32 +4694,32 @@ impl PySyncedEngineBuilder {
 
 #[pyclass(name = "ReadyEngineBuilder", module = "openpit", unsendable)]
 struct PyReadyEngineBuilder {
-    state: RefCell<Option<PyBuilderState>>,
+    state: Cell<Option<PyBuilderState>>,
     sync_policy: PySyncPolicy,
 }
 
 impl PyReadyEngineBuilder {
-    /// Runs `build` against the borrowed storage builder.
+    /// Runs `build` against the storage builder and restores its state.
     ///
-    /// The Send bound excludes Bound and Python captures, keeping Python
-    /// parsing outside the builder state borrow.
+    /// Taking rather than borrowing lets re-entry fail without a borrow panic.
     fn with_storage_builder<Output>(
         &self,
         build: impl FnOnce(
-                &StorageBuilder<openpit_interop::StorageLockingPolicyFactory>,
-            ) -> PyResult<Output>
-            + Send,
+            &StorageBuilder<openpit_interop::StorageLockingPolicyFactory>,
+        ) -> PyResult<Output>,
     ) -> PyResult<Output> {
-        let state = self.state.borrow();
-        let state = state
-            .as_ref()
+        let state = self
+            .state
+            .take()
             .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
-        build(state.storage_builder())
+        let result = build(state.storage_builder());
+        self.state.set(Some(state));
+        result
     }
 
     fn new(sync_policy: PySyncPolicy) -> Self {
         PyReadyEngineBuilder {
-            state: RefCell::new(Some(PyBuilderState::Synced(
+            state: Cell::new(Some(PyBuilderState::Synced(
                 EngineBuilder::<Order, ExecutionReport, AccountAdjustment>::new()
                     .with_order_review()
                     .sync(openpit_interop::EngineLocking::new(sync_policy)),
@@ -4731,10 +4731,9 @@ impl PyReadyEngineBuilder {
     fn with_state(&self, f: impl FnOnce(PyBuilderState) -> PyBuilderState) -> PyResult<()> {
         let state = self
             .state
-            .borrow_mut()
             .take()
             .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
-        *self.state.borrow_mut() = Some(f(state));
+        self.state.set(Some(f(state)));
         Ok(())
     }
 
@@ -5101,7 +5100,6 @@ impl PyReadyEngineBuilder {
     fn build(&self) -> PyResult<PyEngine> {
         let state = self
             .state
-            .borrow_mut()
             .take()
             .ok_or_else(|| PyValueError::new_err("engine builder is no longer available"))?;
         match state {

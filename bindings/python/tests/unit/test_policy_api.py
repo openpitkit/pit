@@ -999,6 +999,7 @@ def test_displaced_rollback_exception_finalizer_may_reenter_sdk(
         execute_review_order(engine, via_request)
     assert caught.value is thrown
     assert review.rollbacks == 1
+    assert finalizer_outcomes == [None]
 
 
 @pytest.mark.unit
@@ -1087,6 +1088,7 @@ def test_discarded_rollback_exception_finalizer_may_reenter_sdk(
         )
     ]
     assert policy.rollbacks == 1
+    assert finalizer_outcomes == [None]
 
 
 @pytest.mark.unit
@@ -1104,6 +1106,7 @@ def test_refused_callback_exception_finalizer_may_reenter_sdk(finalizer_outcomes
     with pytest.raises(ReviewCallbackError) as caught:
         engine.apply_drop_copy(order=conftest.make_order())
     assert caught.value is thrown
+    assert finalizer_outcomes == [None]
 
 
 @pytest.mark.unit
