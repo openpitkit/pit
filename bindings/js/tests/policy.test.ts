@@ -2464,11 +2464,26 @@ describe("runtime custom policy", () => {
     expect(() =>
       engine.applyAccountAdjustment(ACCOUNT, [
         {
-          // @ts-expect-error - runtime rejects the removed `pnl` field.
+          // @ts-expect-error - `pnl` is an unknown operation key.
           operation: { pnl: "42.5" },
         },
       ]),
-    ).toThrow("account PnL operation uses state");
+    ).toThrow(
+      expect.objectContaining({
+        name: "TypeError",
+        message: 'AccountAdjustment operation has unknown key "pnl"',
+      }),
+    );
+
+    expect(() => {
+      // @ts-expect-error - `realizedPNL` is an unknown operation key.
+      new AccountAdjustment().operation = { asset: "USD", realizedPNL: "1" };
+    }).toThrow(
+      expect.objectContaining({
+        name: "TypeError",
+        message: 'AccountAdjustment operation has unknown key "realizedPNL"',
+      }),
+    );
 
     expect(() =>
       engine.applyAccountAdjustment(ACCOUNT, [
@@ -2477,6 +2492,18 @@ describe("runtime custom policy", () => {
         },
       ]),
     ).toThrow("cannot combine state with balance or position fields");
+
+    expect(() => {
+      new AccountAdjustment().operation = {
+        underlyingAsset: "AAPL",
+        settlementAsset: "USD",
+        realizedPnl: "42",
+      };
+    }).toThrow("cannot combine position fields with asset or realizedPnl");
+
+    expect(() => {
+      new AccountAdjustment().operation = { asset: "USD", leverage: 5 };
+    }).toThrow("cannot combine position fields with asset or realizedPnl");
   });
 
   it("accepts PolicyAccountAdjustmentResult from applyAccountAdjustment", () => {

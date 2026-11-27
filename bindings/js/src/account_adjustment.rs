@@ -34,9 +34,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, has_own_field, is_plain_object, parse_asset,
-    read_field, read_optional_string, resolve_optional_leverage, resolve_optional_position_size,
-    resolve_optional_price, resolve_position_size, LeverageLike, OptionalPositionModeLike,
-    OptionalPositionSizeLike, OptionalPriceLike, PositionSizeLike,
+    read_field, read_optional_string, reject_unknown_keys, resolve_optional_leverage,
+    resolve_optional_position_size, resolve_optional_price, resolve_position_size, LeverageLike,
+    OptionalPositionModeLike, OptionalPositionSizeLike, OptionalPriceLike, PositionSizeLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::outcome::{pnl_state_to_js, resolve_pnl_state};
@@ -856,21 +856,23 @@ impl JsAccountAdjustment {
     /// Sets the operation group.
     ///
     /// Accepts any exported adjustment-operation wrapper or its plain-object
-    /// form. A `state` field selects an account-wide PnL operation; the
-    /// removed `pnl` field is rejected outright, even alone. Position PnL
-    /// belongs to a balance operation as `realizedPnl`; a position operation
-    /// is selected by any position-specific field (`underlyingAsset`,
-    /// `settlementAsset`, `collateralAsset`, `mode`, `leverage`), otherwise the
+    /// form. A `state` field selects an account-wide PnL operation. Position
+    /// PnL belongs to a balance operation as `realizedPnl`. A position
+    /// operation is selected by any position-specific field (`underlyingAsset`,
+    /// `settlementAsset`, `collateralAsset`, `mode`, `leverage`). Otherwise the
     /// literal is read as a balance operation. Combining `state` with any
-    /// balance/position field is rejected as ambiguous.
+    /// balance/position field is rejected as ambiguous. A position literal
+    /// cannot declare `asset` or `realizedPnl`, even with an `undefined` value.
     ///
     /// # Errors
     ///
     /// Throws `TypeError` when `value` is neither an operation wrapper nor a
-    /// plain object, when it declares the removed `pnl` field, or when it
-    /// combines `state` with a balance/position field; `AssetError` when a
-    /// literal asset string is empty; `TypeError`/`RangeError`/`ParamError`
-    /// when a literal field is otherwise invalid.
+    /// plain object, when the literal has an unknown own enumerable string
+    /// key, when it combines `state` with a balance/position field, or when
+    /// a position literal declares `asset` or `realizedPnl`. Throws
+    /// `AssetError` when a literal asset string is empty and
+    /// `TypeError`/`RangeError`/`ParamError` when a literal field is otherwise
+    /// invalid.
     #[wasm_bindgen(setter, js_name = operation)]
     pub fn set_operation(&mut self, value: AccountAdjustmentOperationLike) -> Result<(), JsValue> {
         let value: JsValue = value.into();
@@ -934,20 +936,20 @@ impl JsAccountAdjustment {
 /// Resolves an adjustment-operation argument to its variant.
 ///
 /// A typed wrapper is taken as-is. A plain object literal is dispatched by
-/// shape: a `pnl` field is rejected outright (the account-PnL operation was
-/// renamed to `state`); a `state` field selects the account-PnL operation
-/// unless it is combined with any balance/position field, which is rejected
-/// as ambiguous; otherwise a position-specific field selects the
-/// position-scoped form and anything else falls back to the balance-scoped
-/// form.
+/// shape. A `state` field selects the account-PnL operation unless it is
+/// combined with any balance/position field, which is rejected as ambiguous.
+/// Otherwise a position-specific field selects the position-scoped form and
+/// any other literal selects the balance-scoped form. A position literal
+/// cannot declare `asset` or `realizedPnl`, even with an `undefined` value.
 ///
 /// # Errors
 ///
 /// Throws `TypeError` when the value is neither a wrapper nor a plain object,
-/// when the literal declares the removed `pnl` field, or when it combines
-/// `state` with a balance/position field; `AssetError` when a literal asset
-/// string is empty; `TypeError`/`RangeError`/`ParamError` when another literal
-/// field is invalid.
+/// when the literal has an unknown own enumerable string key, when it
+/// combines `state` with a balance/position field, or when a position literal
+/// declares `asset` or `realizedPnl`. Throws `AssetError` when a literal asset
+/// string is empty and `TypeError`/`RangeError`/`ParamError` when another
+/// literal field is invalid.
 fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
     if let Some(balance) = extract_cloned_wrapper::<JsAccountAdjustmentBalanceOperation>(&value)? {
         return Ok(AdjustmentOperation::Balance(balance));
@@ -962,11 +964,7 @@ fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
         return Ok(AdjustmentOperation::AccountPnl(account_pnl));
     }
     if is_plain_object(&value) {
-        if has_own_field(&value, "pnl")? {
-            return Err(invalid_field(
-                "account PnL operation uses state; pnl is not a valid field",
-            ));
-        }
+        reject_unknown_keys(&value, "AccountAdjustment operation", &OPERATION_FIELDS)?;
         if has_own_field(&value, "state")? {
             if has_own_field(&value, "asset")?
                 || has_own_field(&value, "averageEntryPrice")?
@@ -981,6 +979,11 @@ fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
                 .map(AdjustmentOperation::AccountPnl);
         }
         return if has_position_field(&value)? {
+            if has_own_field(&value, "asset")? || has_own_field(&value, "realizedPnl")? {
+                return Err(invalid_field(
+                    "a position operation cannot combine position fields with asset or realizedPnl",
+                ));
+            }
             JsAccountAdjustmentPositionOperation::from_object(&value)
                 .map(AdjustmentOperation::Position)
         } else {
@@ -1016,6 +1019,19 @@ fn has_own_position_field(value: &JsValue) -> Result<bool, JsValue> {
     }
     Ok(false)
 }
+
+/// Keys accepted across all plain-object adjustment operation variants.
+const OPERATION_FIELDS: [&str; 9] = [
+    "state",
+    "asset",
+    "averageEntryPrice",
+    "realizedPnl",
+    "underlyingAsset",
+    "settlementAsset",
+    "collateralAsset",
+    "mode",
+    "leverage",
+];
 
 const POSITION_OPERATION_FIELDS: [&str; 5] = [
     "underlyingAsset",
