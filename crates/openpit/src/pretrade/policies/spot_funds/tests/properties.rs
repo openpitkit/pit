@@ -1257,7 +1257,7 @@ fn already_held_reruns_match_released_model(case: &Case) -> Result<(), TestCaseE
     for (step, op) in case.ops.iter().enumerate() {
         runner.run(op, step)?;
         for open in runner.model.open.iter().filter(|open| !open.filled) {
-            let order = WithOrderReview {
+            let mut order = WithOrderReview {
                 inner: make_order(
                     open.account_id,
                     open.instrument.clone(),
@@ -1272,37 +1272,45 @@ fn already_held_reruns_match_released_model(case: &Case) -> Result<(), TestCaseE
             };
             let mut released = runner.model.clone();
             released.release(open, open.remaining);
-            // A confirmed rerun resolves fund reviews as TrackOnly, and the
-            // model's review-mode verdict already equals TrackOnly's.
-            let expected = released
-                .admit(&order.inner)
-                .map(|_| ())
-                .map_err(|code| vec![(code, RejectScope::Order)]);
-            let results = run_rerun_checks(&runner.policy, &order, || runner.snapshot())
-                .map_err(|message| TestCaseError::fail(format!("{message} at step {step}")))?;
-            for result in results {
-                let verdict = match result {
-                    Ok(outcome) => {
-                        prop_assert!(
-                            outcome.is_none(),
-                            "rerun returned an outcome at step {}: {:?}",
-                            step,
-                            outcome
-                        );
-                        Ok(())
-                    }
-                    Err(rejects) => Err(rejects
-                        .iter()
-                        .map(|reject| (reject.code, reject.scope.clone()))
-                        .collect::<Vec<_>>()),
+            let admission = released.admit(&order.inner);
+            for confirmed in [true, false] {
+                order.review.confirmed = confirmed;
+                // A confirmed rerun resolves fund reviews as TrackOnly, so it
+                // carries no review mark; the model's reject verdict under a
+                // review mode already equals TrackOnly's. An unconfirmed
+                // rerun returns the model's review mark without a policy
+                // result.
+                let expected = match (&admission, confirmed) {
+                    (Ok(_), true) => Ok(()),
+                    _ => expected_entries(&admission),
                 };
-                prop_assert_eq!(
-                    &verdict,
-                    &expected,
-                    "rerun differs from released model for {:?} at step {}",
-                    order,
-                    step
-                );
+                let results = run_rerun_checks(&runner.policy, &order, || runner.snapshot())
+                    .map_err(|message| {
+                        TestCaseError::fail(format!(
+                            "{message} at step {step} (confirmed: {confirmed})"
+                        ))
+                    })?;
+                for result in results {
+                    let (verdict, outcome) = match result {
+                        Ok(outcome) => (Ok(()), outcome),
+                        Err(rejects) => actual_entries(rejects),
+                    };
+                    prop_assert!(
+                        outcome.is_none(),
+                        "rerun returned a policy result at step {} (confirmed: {}): {:?}",
+                        step,
+                        confirmed,
+                        outcome
+                    );
+                    prop_assert_eq!(
+                        &verdict,
+                        &expected,
+                        "rerun differs from released model for {:?} (confirmed: {}) at step {}",
+                        order,
+                        confirmed,
+                        step
+                    );
+                }
             }
         }
     }
