@@ -362,6 +362,36 @@ struct Admission {
     review: Option<RuleMode>,
 }
 
+// The policy entries a check produced or must produce, none being Ok.
+type Entries = Result<(), Vec<(RejectCode, RejectScope, RuleMode)>>;
+
+// The policy entries an admission verdict must produce: a reject for an
+// error, a review mark for an admission that carries one, none otherwise.
+fn expected_entries(admission: &Result<Admission, RejectCode>) -> Entries {
+    match admission {
+        Err(code) => Err(vec![(*code, RejectScope::Order, RuleMode::Reject)]),
+        Ok(admission) => match admission.review {
+            Some(mode) => Err(vec![(
+                RejectCode::InsufficientFunds,
+                RejectScope::Order,
+                mode,
+            )]),
+            None => Ok(()),
+        },
+    }
+}
+
+// The policy entries of a real reject, as (code, scope, mode) triples, beside
+// the policy result it carries.
+fn actual_entries(rejects: Rejects) -> (Entries, Option<PolicyPreTradeResult>) {
+    let (entries, result) = rejects.into_parts();
+    let entries = entries
+        .into_iter()
+        .map(|entry| (entry.code, entry.scope, entry.mode))
+        .collect::<Vec<_>>();
+    (Err(entries), result)
+}
+
 // One leg of a fill or a release: held -= consumed, available += consumed +
 // flow, incoming -= drained.
 struct Leg {
@@ -933,44 +963,17 @@ impl Runner {
             ),
         }
         let admission = self.model.admit(order);
-        let (rejects, reviews, result) = match &real {
-            Ok(result) => (Vec::new(), Vec::new(), Some(result.clone())),
-            Err(entries) => entries.clone().into_classified(RuleMode::Reject),
+        let (actual, result) = match &real {
+            Ok(result) => (Ok(()), Some(result.clone())),
+            Err(rejects) => actual_entries(rejects.clone()),
         };
-        let verdict = if rejects.is_empty() {
-            Ok(())
-        } else {
-            Err(rejects
-                .iter()
-                .map(|reject| (reject.code, reject.scope.clone()))
-                .collect::<Vec<_>>())
-        };
-        let expected = admission
-            .as_ref()
-            .map(|_| ())
-            .map_err(|code| vec![(*code, RejectScope::Order)]);
         prop_assert_eq!(
-            verdict,
-            expected,
-            "verdict differs from model for {:?} at step {}",
+            actual,
+            expected_entries(&admission),
+            "entries differ from model for {:?} at step {}",
             order,
             step
         );
-        let expected_reviews = match &admission {
-            Ok(admission) => admission.review.into_iter().collect::<Vec<_>>(),
-            Err(_) => Vec::new(),
-        };
-        prop_assert_eq!(
-            reviews.iter().map(|review| review.mode).collect::<Vec<_>>(),
-            expected_reviews,
-            "review modes differ from model for {:?} at step {}",
-            order,
-            step
-        );
-        for review in &reviews {
-            prop_assert_eq!(review.code, RejectCode::InsufficientFunds);
-            prop_assert_eq!(&review.scope, &RejectScope::Order);
-        }
         if let Ok(admission) = &admission {
             let real = result.expect("an admitted order must carry its policy output");
             prop_assert_eq!(
