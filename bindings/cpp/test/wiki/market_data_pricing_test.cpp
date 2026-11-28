@@ -123,6 +123,13 @@ TEST(MarketDataPricingWiki, BookTopPricingAndMarkUnavailableReject) {
   ASSERT_TRUE(!second.Passed());
   ASSERT_TRUE(second.rejects.at(0).code ==
               openpit::pretrade::RejectCode::MarkPriceUnavailable);
+
+  // Harness: the first market buy locked the ask; the committed reservation
+  // still answers its lock.
+  const std::vector<openpit::param::Price> prices =
+      first.reservation->Lock().Prices();
+  ASSERT_EQ(prices.size(), 1u);
+  EXPECT_EQ(prices[0].ToString(), "200.5");
 }
 
 }  // namespace

@@ -291,7 +291,7 @@ func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data-Pricing/
 // - Pricing Market Orders
-func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
+func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 	eb := NewEngineBuilder().FullSync()
 
 	// A shared market-data service feeds the policy's market-order pricing.
@@ -414,6 +414,35 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
 		execRejects[0].Code != reject.CodeMarkPriceUnavailable {
 		panic("expected MarkPriceUnavailable reject")
 	}
+
+	// Harness: with the book top restored, the market buy must lock the ask.
+	if err := marketData.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(mark).WithBid(bid).WithAsk(ask),
+		0,
+	); err != nil {
+		t.Fatal(err)
+	}
+	priced, execRejects, err := engine.ExecutePreTrade(buy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if execRejects != nil {
+		t.Fatalf("unexpected rejects on the repriced market buy: %v", execRejects)
+	}
+	defer priced.Close()
+	lock, err := priced.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices, err := lock.Prices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prices) != 1 || !prices[0].Equal(ask) {
+		t.Fatalf("lock prices = %v, want [%v]", prices, ask)
+	}
+	priced.Rollback()
 }
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Targeted Fan-Out: push for

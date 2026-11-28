@@ -533,6 +533,7 @@ def test_docs_guides_engine_apply_post_trade_reports() -> None:
         "examples/index.md",
         "guides/account-adjustments.md",
         "guides/domain-types.md",
+        "guides/errors.md",
         "guides/policies.md",
     ],
 )

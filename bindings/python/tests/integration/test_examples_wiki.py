@@ -1732,13 +1732,14 @@ def test_example_wiki_dynamic_policy_reconfiguration_set_account_pnl() -> None:
     # Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     # - Force-set Accumulated P&L
     # This mirror is intentionally wider than the wiki snippet: it adds the test
-    # harness (`order` built via `_aapl_usd_order` and its `account`) so the
-    # example runs. Keep the shared user-code flow in sync with the wiki.
+    # harness (`order` built via `_aapl_usd_order`) so the example runs. Keep
+    # the shared user-code flow in sync with the wiki.
     import openpit
     import openpit.pretrade.policies
 
-    # Harness: the AAPL/USD order from Getting Started and its account.
+    # Harness: the AAPL/USD order from Getting Started.
     order = _aapl_usd_order("1", "100")
+
     account = openpit.param.AccountId.from_int(99224416)
 
     # Register the kill-switch policy through builtin so the engine keeps a

@@ -599,11 +599,12 @@ impl PyQuote {
 /// Adapter that satisfies `openpit::marketdata::AccountInfo` for an arbitrary
 /// Python object that exposes an `account_group` attribute.
 ///
-/// `group()` is called lazily by the core service only when the per-account
-/// bucket misses and the resolution/TTL-cascade needs the group.  Because the
-/// call reads back into Python, the GIL must be held for the entire duration of
-/// `MarketDataService::get` / `get_optional` - callers must NOT use
-/// `py.detach` around those calls.
+/// `group()` is called lazily by the core service, at most once per read, when
+/// quote selection reaches a group tier or the TTL cascade needs the group;
+/// even a quote found in the per-account bucket can need the group for its
+/// TTL.  Because the call reads back into Python, the GIL must be held for the
+/// entire duration of `MarketDataService::get` / `get_optional` - callers must
+/// NOT use `py.detach` around those calls.
 ///
 /// The core trait answers with `Option<AccountGroupId>` and has no failure
 /// channel, so the resolution is really tri-state here: a group, no group, or a
@@ -3145,7 +3146,7 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     python_callback_rejects(&self.name)
                 })?;
 
-            python_pre_trade_result(&self.name, decision, mutations)
+            python_pre_trade_result(&self.name, "perform_pre_trade_check", decision, mutations)
         })
     }
 
@@ -3220,7 +3221,7 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     set_python_callback_error(error);
                     python_callback_rejects(&self.name)
                 })?;
-            python_pre_trade_result(&self.name, decision, mutations)
+            python_pre_trade_result(&self.name, method, decision, mutations)
         })
     }
 
@@ -3644,15 +3645,17 @@ fn apply_policy_decision(
 
 fn python_pre_trade_result(
     policy_name: &str,
+    method: &str,
     decision: Bound<'_, PyAny>,
     mutations: &mut Mutations,
 ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
     let mut rejects = Vec::new();
-    let result = apply_policy_pre_trade_result(policy_name, decision, mutations, &mut rejects)
-        .map_err(|error| {
-            set_python_callback_error(error);
-            python_callback_rejects(policy_name)
-        })?;
+    let result =
+        apply_policy_pre_trade_result(policy_name, method, decision, mutations, &mut rejects)
+            .map_err(|error| {
+                set_python_callback_error(error);
+                python_callback_rejects(policy_name)
+            })?;
     if rejects.is_empty() {
         Ok(result)
     } else {
@@ -3666,6 +3669,7 @@ fn python_pre_trade_result(
 
 fn apply_policy_pre_trade_result(
     policy_name: &str,
+    method: &str,
     value: Bound<'_, PyAny>,
     mutations: &mut Mutations,
     rejects: &mut Vec<Reject>,
@@ -3674,13 +3678,24 @@ fn apply_policy_pre_trade_result(
         return Ok(None);
     }
 
-    if value.hasattr("rejects")? || value.hasattr("mutations")? {
+    // The decision is applied first: its mutations must be registered for
+    // rollback even when reading a later result field fails.
+    let has_decision = value.hasattr("rejects")? || value.hasattr("mutations")?;
+    if has_decision {
         apply_policy_decision(policy_name, value.clone(), mutations, rejects)?;
     }
 
     let has_account_adjustments = value.hasattr("account_adjustments")?;
     let has_lock_prices = value.hasattr("lock_prices")?;
     if !has_account_adjustments && !has_lock_prices {
+        if !has_decision {
+            // A bare PolicyReject or any other foreign value would otherwise
+            // accept the order silently.
+            return Err(PyTypeError::new_err(format!(
+                "{method} must return PolicyPreTradeResult or None, got {}",
+                value.get_type().qualname()?
+            )));
+        }
         return Ok(None);
     }
 

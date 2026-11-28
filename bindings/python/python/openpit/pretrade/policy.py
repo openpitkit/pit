@@ -346,6 +346,11 @@ class Policy(abc.ABC):
             PolicyPreTradeResult:
                 - use ``PolicyPreTradeResult.accept(...)`` for pass path
                 - use ``PolicyPreTradeResult.reject(...)`` for rejects and marks
+
+            The engine reads the result by its fields. A value other than
+            ``None`` that has none of ``rejects``, ``mutations``,
+            ``account_adjustments`` and ``lock_prices``, such as a bare
+            ``PolicyReject``, makes the engine call raise ``TypeError``.
         """
         return PolicyPreTradeResult.accept()
 

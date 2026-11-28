@@ -1,0 +1,72 @@
+# Copyright The Pit Project Owners. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Please see https://openpit.dev and the OWNERS file for details.
+
+# Logged failure paths in Go example mirrors.
+#
+# A published Go example reports a reject or an error through log and moves on.
+# Its test mirror keeps that code verbatim, so without a hook a broken example
+# logs a line and the test still passes. The rule sees that a test installs the
+# hook, not that its markers match every prefix the test logs.
+
+rules:
+  - id: example-logged-failure-not-checked
+    message: >-
+      This example test logs from a conditional branch, and nothing fails the
+      test when that line prints. Call failOnLog(t, "<logged prefix>") at the
+      start of the test so a failure path the example only logs still fails it.
+    severity: ERROR
+    languages: [go]
+    paths:
+      include: ['/bindings/go/**/examples_*_test.go']
+    patterns:
+      - pattern-inside: |
+          func $TEST($T *testing.T) { ... }
+      - pattern-not-inside: |
+          func $TEST($T *testing.T) {
+            ...
+            failOnLog($T, ...)
+            ...
+          }
+      - pattern-either:
+          - pattern-inside: |
+              if $COND { ... }
+          - pattern-inside: |
+              if $INIT; $COND { ... }
+          - pattern-inside: |
+              switch {
+              case $C:
+                ...
+              }
+          - pattern-inside: |
+              switch $X {
+              case $C:
+                ...
+              }
+          - pattern-inside: |
+              switch $X {
+              default:
+                ...
+              }
+          - pattern-inside: |
+              select {
+              case $C:
+                ...
+              }
+      - pattern-either:
+          - pattern: log.Printf(...)
+          - pattern: log.Print(...)
+          - pattern: log.Println(...)

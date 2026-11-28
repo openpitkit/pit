@@ -1540,6 +1540,80 @@ def test_drop_copy_returns_missing_field_as_business_reject() -> None:
     assert result.rejects[0].code == openpit.pretrade.RejectCode.MISSING_REQUIRED_FIELD
 
 
+class BareRejectMainStagePolicy(openpit.pretrade.Policy):
+    @property
+    def name(self) -> str:
+        return "BareRejectMainStagePolicy"
+
+    def perform_pre_trade_check(self, ctx, order):
+        del ctx, order
+        return openpit.pretrade.PolicyReject(
+            code=openpit.pretrade.RejectCode.COMPLIANCE_RESTRICTION,
+            reason="blocked by policy",
+            details="bare reject instead of a result",
+            scope=openpit.pretrade.RejectScope.ORDER,
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_main_stage_rejects_a_bare_policy_reject_return(dry_run) -> None:
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy=BareRejectMainStagePolicy())
+        .build()
+    )
+    execute = engine.execute_pre_trade_dry_run if dry_run else engine.execute_pre_trade
+    with pytest.raises(
+        TypeError,
+        match=(
+            "^perform_pre_trade_check must return PolicyPreTradeResult or None, "
+            "got PolicyReject$"
+        ),
+    ):
+        execute(order=conftest.make_order())
+
+
+class FailingLockPricesResult:
+    """Result whose decision reads fine and whose lock_prices read fails."""
+
+    def __init__(self, mutation: openpit.Mutation) -> None:
+        self.rejects = ()
+        self.mutations = (mutation,)
+
+    @property
+    def lock_prices(self):
+        raise RuntimeError("lock_prices unavailable")
+
+
+class FailingLockPricesPolicy(openpit.pretrade.Policy):
+    def __init__(self) -> None:
+        self.rollbacks = 0
+
+    @property
+    def name(self) -> str:
+        return "FailingLockPricesPolicy"
+
+    def perform_pre_trade_check(self, ctx, order):
+        del ctx, order
+        return FailingLockPricesResult(
+            openpit.Mutation(
+                commit=lambda: None,
+                rollback=lambda: setattr(self, "rollbacks", self.rollbacks + 1),
+            )
+        )
+
+
+@pytest.mark.unit
+def test_main_stage_rolls_back_decision_when_a_later_result_field_fails() -> None:
+    policy = FailingLockPricesPolicy()
+    engine = openpit.Engine.builder().no_sync().pre_trade(policy=policy).build()
+    with pytest.raises(RuntimeError, match="^lock_prices unavailable$"):
+        engine.execute_pre_trade(order=conftest.make_order())
+    assert policy.rollbacks == 1
+
+
 @pytest.mark.unit
 def test_drop_copy_rethrows_custom_policy_exception() -> None:
     engine = (

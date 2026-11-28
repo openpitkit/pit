@@ -15,7 +15,7 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-//! FFI surface for core instrument reference data.
+//! FFI surface for the core instrument ID registry.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 

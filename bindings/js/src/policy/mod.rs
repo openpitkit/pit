@@ -582,6 +582,11 @@ impl CallbackErrorScope {
         Ok(())
     }
 
+    /// Whether an engine operation of this module is running on this thread.
+    pub(crate) fn engine_operation_active() -> bool {
+        CALLBACK_ERRORS.with(|frames| !frames.borrow().is_empty())
+    }
+
     /// Rejects calls into an active engine or a module poisoned by a panic.
     pub(crate) fn ensure_callable(engine_id: u64) -> Result<(), JsValue> {
         Self::ensure_not_poisoned()?;

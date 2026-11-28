@@ -52,7 +52,7 @@ impl Display for ReferenceBookRegistrationError {
 
 impl std::error::Error for ReferenceBookRegistrationError {}
 
-/// Per-instrument reference data independent of market-data registration.
+/// Registry of stable instrument IDs, independent of market-data registration.
 ///
 /// A reference book assigns or records stable [`InstrumentId`] values.
 /// Market-data registration is independent. To share an ID across both

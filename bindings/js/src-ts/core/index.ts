@@ -16,7 +16,7 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 /**
- * `@openpit/engine/core` - global instrument reference data.
+ * `@openpit/engine/core` - stable instrument IDs.
  *
  * Exposes stable instrument identifiers and the caller-owned reference book.
  *

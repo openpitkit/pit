@@ -263,6 +263,19 @@ def test_example_wiki_market_data_market_orders_book_top_override() -> None:
         rejected.rejects[0].code == openpit.pretrade.RejectCode.MARK_PRICE_UNAVAILABLE
     )
 
+    # Harness: with the book top restored, the market buy must lock the ask.
+    market_data.push(
+        aapl_id,
+        openpit.marketdata.Quote(mark="200", bid="199.5", ask="200.5"),
+        timedelta(),
+    )
+    priced = engine.execute_pre_trade(order=market_buy())
+    assert priced.ok
+    assert [price for _, price in priced.reservation.lock.entries()] == [
+        openpit.param.Price("200.5")
+    ]
+    priced.reservation.rollback()
+
 
 @pytest.mark.integration
 def test_example_wiki_market_data_push_for_fan_out() -> None:

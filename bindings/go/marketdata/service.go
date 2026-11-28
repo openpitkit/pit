@@ -718,8 +718,10 @@ func (s *Service) Resolve(instrument param.Instrument) (InstrumentID, bool) {
 //------------------------------------------------------------------------------
 // Builder
 
-// Builder builds a market-data Service. Obtain one via
-// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData].
+// Builder starts a standalone market-data Service. Obtain one via
+// [NewBuilder] and choose its sync mode with [Builder.NoSync] or
+// [Builder.FullSync]. An engine-shared service starts from
+// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData] instead.
 type Builder struct {
 	defaultTTL QuoteTTL
 }
@@ -740,7 +742,9 @@ func (b *Builder) FullSync() *ReadyBuilder {
 	return newReadyBuilder(native.SyncPolicyFull, b.defaultTTL)
 }
 
-// ReadyBuilder builds a market-data Service.
+// ReadyBuilder builds a market-data Service once its sync mode is set. It is
+// returned by [Builder.NoSync], [Builder.FullSync] and
+// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData].
 type ReadyBuilder struct {
 	syncPolicy native.SyncPolicy
 	defaultTTL QuoteTTL

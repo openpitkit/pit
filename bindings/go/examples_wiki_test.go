@@ -22,7 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -577,6 +579,33 @@ func wikiExampleEngine(t *testing.T) *Engine {
 	}
 	t.Cleanup(engine.Stop)
 	return engine
+}
+
+// failOnLog fails t when the standard logger prints a line containing any of
+// markers. The wiki examples report their failure paths through log, which
+// would otherwise let a broken example pass.
+func failOnLog(t *testing.T, markers ...string) {
+	t.Helper()
+	previous := log.Writer()
+	log.SetOutput(failingLogWriter{t: t, next: previous, markers: markers})
+	t.Cleanup(func() { log.SetOutput(previous) })
+}
+
+type failingLogWriter struct {
+	t       *testing.T
+	next    io.Writer
+	markers []string
+}
+
+func (w failingLogWriter) Write(p []byte) (int, error) {
+	line := string(p)
+	for _, marker := range w.markers {
+		if strings.Contains(line, marker) {
+			w.t.Errorf("example logged a failure: %s", strings.TrimSpace(line))
+			return len(p), nil
+		}
+	}
+	return w.next.Write(p)
 }
 
 func persistHistoricalOrderMetadata(_ model.Order) error {
@@ -1233,6 +1262,7 @@ func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Getting-Started/ - Shortcut
 func TestExampleWikiGettingStartedShortcut(t *testing.T) {
+	failOnLog(t, "rejected by ")
 	engine := wikiExampleEngine(t)
 	order := wikiExampleOrder(t, "100", "185")
 	reservation, rejects, err := engine.ExecutePreTrade(order)
@@ -1257,6 +1287,7 @@ func TestExampleWikiGettingStartedShortcut(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Getting-Started/ - Run an Order
 func TestExampleWikiGettingStartedRunOrder(t *testing.T) {
+	failOnLog(t, "rejected by ")
 	engine := wikiExampleEngine(t)
 	order := wikiExampleOrder(t, "100", "185")
 
@@ -1301,6 +1332,7 @@ func TestExampleWikiGettingStartedRunOrder(t *testing.T) {
 // Source: https://wiki.openpit.dev/Getting-Started/
 // - Apply Post-Trade Feedback
 func TestExampleWikiGettingStartedApplyPostTrade(t *testing.T) {
+	failOnLog(t, "halt new orders")
 	engine := wikiExampleEngine(t)
 	report := wikiExampleReport(t, "-50", "3.4")
 
@@ -1752,6 +1784,7 @@ func TestExampleWikiPoliciesPnlBoundsKillSwitch(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Policies/ - Synchronization
 func TestExampleWikiPoliciesAccountSyncShardedDispatch(t *testing.T) {
+	failOnLog(t, "pre-trade failed:", "order rejected:")
 	engine, err := NewEngineBuilder().
 		AccountSync().
 		Builtin(policies.BuildOrderValidation()).
@@ -2775,6 +2808,7 @@ func TestExampleWikiBalanceReconciliationDeltaVersusAbsolute(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Async-Engine/ - Example
 func TestExampleWikiAsyncEngine(t *testing.T) {
+	failOnLog(t, "StopGraceful:")
 	complete := expectWikiOrderCompletion(t)
 
 	// Build an AccountSync engine and wrap it into an async facade in one
@@ -2956,6 +2990,7 @@ func TestExampleWikiAsyncEngineExclusive(t *testing.T) {
 // Source: https://wiki.openpit.dev/Async-Engine/ - Chains
 // Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiAsyncEngineChains(t *testing.T) {
+	failOnLog(t, "StopGraceful:")
 	asyncBuilder, err := NewEngineBuilder().
 		AccountSync().
 		Builtin(policies.BuildOrderValidation()).
@@ -3534,7 +3569,8 @@ func TestExampleWikiSpotFundsGlobalLimitMode(t *testing.T) {
 		}
 		fmt.Println(rejects[0].Reason) // "spot funds insufficient"
 
-		// Switch to TrackOnly: the same order now passes and reserves against deficit.
+		// Switch to TrackOnly: the same order now passes and reserves against
+		// deficit.
 		if err := engine.Configure().SpotFundsGlobalLimitMode(
 			policies.SpotFundsPolicyName,
 			policies.SpotFundsLimitModeTrackOnly,
@@ -3689,9 +3725,9 @@ func TestExampleWikiSpotFundsPerAccountLimitMode(t *testing.T) {
 // - Force-set Accumulated P&L
 func TestExampleWikiDynamicPolicyReconfigurationSetAccountPnl(t *testing.T) {
 	order := wikiExampleOrder(t, "1", "100")
-	account := param.NewAccountIDFromUint64(99224416)
 
 	run := func() error {
+		account := param.NewAccountIDFromUint64(99224416)
 		usd, err := param.NewAsset("USD")
 		if err != nil {
 			return err

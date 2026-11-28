@@ -16,10 +16,32 @@ effective mode, and an optional `user_data` token. Reviews appear in
 appear as rejects.
 
 ```python
+import openpit
+import openpit.pretrade.policies
+
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_order_validation())
+    .build()
+)
+order = openpit.Order(
+    operation=openpit.OrderOperation(
+        instrument=openpit.Instrument("AAPL", "USD"),
+        account_id=openpit.param.AccountId.from_int(99224416),
+        side=openpit.param.Side.BUY,
+        # Order validation rejects a zero quantity.
+        trade_amount=openpit.param.TradeAmount.quantity("0"),
+        price=openpit.param.Price("185"),
+    ),
+)
+
 result = engine.execute_pre_trade(order=order)
 if not result:
     for reject in result.rejects:
         print(reject.policy, reject.code, reject.reason)
+else:
+    result.reservation.rollback()
 ```
 
 ## Exceptions
