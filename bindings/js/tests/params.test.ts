@@ -336,6 +336,9 @@ describe("typed setters and enum arguments", () => {
     expect(() => {
       margin.leverage = "1.10000000000000000001";
     }).toThrow(ParamError);
+    expect(() => {
+      margin.leverage = 65536n;
+    }).toThrow(expect.objectContaining({ code: "InvalidLeverage" }));
     expect(margin.leverage?.value).toBe(1.1);
   });
   it("validates the settlement unit without integer coercion", () => {

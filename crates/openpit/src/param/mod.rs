@@ -633,8 +633,8 @@ macro_rules! define_non_negative_value_type {
             /// Creates a value from a 64-bit floating-point number with
             /// rounding.
             ///
-            /// The value is rounded to the specified scale using the provided
-            /// rounding strategy.
+            /// Rounds the shortest decimal representation that reads back to
+            /// this float. Use text input when the original digits matter.
             ///
             /// # Errors
             ///
@@ -647,9 +647,7 @@ macro_rules! define_non_negative_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = super::decimal_from_f64(value)?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::round_float(value, scale, rounding, Self::KIND)?;
 
                 Self::new(decimal)
             }
@@ -998,8 +996,8 @@ macro_rules! define_signed_value_type {
             /// Creates a value from a 64-bit floating-point number with
             /// rounding.
             ///
-            /// The value is rounded to the specified scale using the provided
-            /// rounding strategy.
+            /// Rounds the shortest decimal representation that reads back to
+            /// this float. Use text input when the original digits matter.
             ///
             /// # Errors
             ///
@@ -1010,9 +1008,7 @@ macro_rules! define_signed_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = super::decimal_from_f64(value)?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::round_float(value, scale, rounding, Self::KIND)?;
 
                 Ok(Self::new(decimal))
             }
@@ -1871,24 +1867,48 @@ mod tests {
     #[test]
     fn rounded_text_accepts_equivalent_decimal_spellings() {
         let expected = Decimal::from(100_000_000_000_i64);
-        for text in [
-            "100000000000.000000000000000000",
-            "100_000_000_000.00",
-            "1e11",
-        ] {
-            assert_eq!(
-                TestUnsigned::from_str_rounded(text, 2, RoundingStrategy::Down)
-                    .map(|value| value.to_decimal()),
-                Ok(expected),
-                "{text}"
-            );
-            assert_eq!(
-                TestSigned::from_str_rounded(text, 2, RoundingStrategy::Down)
-                    .map(|value| value.to_decimal()),
-                Ok(expected),
-                "{text}"
-            );
+        for scale in [2, 18] {
+            for text in [
+                "100000000000.000000000000000000",
+                "100_000_000_000.00",
+                "1e11",
+            ] {
+                assert_eq!(
+                    TestUnsigned::from_str_rounded(text, scale, RoundingStrategy::Down)
+                        .map(|value| value.to_decimal()),
+                    Ok(expected),
+                    "{text}"
+                );
+                assert_eq!(
+                    TestSigned::from_str_rounded(text, scale, RoundingStrategy::Down)
+                        .map(|value| value.to_decimal()),
+                    Ok(expected),
+                    "{text}"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn rounded_floats_use_the_shortest_roundtrip_text() {
+        let value = 0.1_f64 + 0.2;
+        let expected = Decimal::from_i128_with_scale(3_000_000_000_000_001, 16);
+        assert_eq!(
+            TestUnsigned::from_f64_rounded(value, 16, RoundingStrategy::Up)
+                .expect("positive")
+                .to_decimal(),
+            expected
+        );
+        assert_eq!(
+            TestSigned::from_f64_rounded(-value, 16, RoundingStrategy::Down)
+                .expect("negative")
+                .to_decimal(),
+            -expected
+        );
+        assert_eq!(
+            TestUnsigned::from_f64_rounded(f64::MAX, 2, RoundingStrategy::Down),
+            Err(Error::InvalidFloat)
+        );
     }
 
     #[test]
@@ -2041,14 +2061,11 @@ mod tests {
 
     test_value_type_common_methods!(unsigned: TestUnsigned, test_unsigned_common_methods, "123.45");
     test_value_type_common_methods!(signed: TestSigned, test_signed_common_methods, "42.75", "-10.25");
-}
 
-#[cfg(all(test, feature = "serde"))]
-mod serde_tests {
-    use super::{Asset, Leverage, Pnl, Quantity};
-
+    #[cfg(feature = "serde")]
     #[test]
     fn deserialization_preserves_exact_values_and_domain_constraints() {
+        use super::{Asset, Leverage};
         for json in ["1.5", "1e-3", "18446744073709551616", r#""1e-29""#] {
             assert!(serde_json::from_str::<Pnl>(json).is_err(), "{json}");
             assert!(serde_json::from_str::<Quantity>(json).is_err(), "{json}");

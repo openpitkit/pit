@@ -55,7 +55,7 @@ pub(super) fn parse_exact(text: &str, param: ParamKind) -> Result<Decimal, Error
 ///
 /// Text whose own scale (its fractional digits minus its exponent) does not
 /// exceed `scale` is taken exactly, without padding. Returns
-/// [`Error::InvalidFormat`] for `param`, with a short excerpt, when the text breaks
+/// [`Error::InvalidFormat`] for `param`, when the text breaks
 /// the grammar or a decimal cannot hold the result.
 pub(super) fn parse_rounded(
     text: &str,
@@ -69,6 +69,19 @@ pub(super) fn parse_rounded(
             param,
             input: excerpt(text).into(),
         })
+}
+
+/// Use the shortest round-trip digits instead of quantizing to Decimal first.
+pub(super) fn round_float(
+    value: f64,
+    scale: u32,
+    strategy: RoundingStrategy,
+    param: ParamKind,
+) -> Result<Decimal, Error> {
+    if !value.is_finite() {
+        return Err(Error::InvalidFloat);
+    }
+    parse_rounded(&format!("{value:e}"), scale, strategy, param).map_err(|_| Error::InvalidFloat)
 }
 
 /// Decimal text split into borrowed parts.

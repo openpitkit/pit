@@ -532,7 +532,7 @@ fn account_group_id_error(error: impl ToString) -> JsValue {
     make_error(ErrorKind::Param, &error.to_string(), Some("Other"))
 }
 
-/// Builds the `ParamError` for an `AccountGroupId` number outside the accepted range.
+/// Reports an out-of-range account group number.
 fn account_group_id_value_error() -> JsValue {
     make_error(
         ErrorKind::Param,
@@ -591,7 +591,9 @@ pub fn resolve_leverage(value: JsValue) -> Result<Leverage, JsValue> {
             .and_then(|wide| u16::try_from(wide).ok())
         {
             Some(raw) => JsLeverage::from_int_raw(raw).map(|wrapped| wrapped.inner()),
-            None => Err(leverage_error()),
+            None => Err(crate::error::param_error_to_js(
+                openpit::param::Error::InvalidLeverage,
+            )),
         };
     }
     if let Some(number) = value.as_f64() {
@@ -615,15 +617,6 @@ pub fn resolve_optional_leverage(value: JsValue) -> Result<Option<Leverage>, JsV
         return Ok(None);
     }
     resolve_leverage(value).map(Some)
-}
-
-/// Builds the `ParamError` raised for an invalid `Leverage` primitive.
-fn leverage_error() -> JsValue {
-    make_error(
-        ErrorKind::Param,
-        "leverage must be a Leverage, a number, a bigint, or a string",
-        Some("Other"),
-    )
 }
 
 /// Returns a non-consuming copy of a wasm wrapper instance by invoking its JS
