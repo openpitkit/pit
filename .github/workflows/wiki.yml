@@ -29,14 +29,16 @@ on:
       - bindings/go/examples_*_test.go
       - bindings/cpp/test/wiki/**
       - bindings/python/tests/integration/test_examples_*.py
-      - bindings/js/tests/examples_wiki.test.ts
+      - bindings/js/tests/*.test.ts
+      - crates/openpit/tests/examples_*.rs
   pull_request:
     paths:
       - .github/workflows/wiki.yml
       - bindings/go/examples_*_test.go
       - bindings/cpp/test/wiki/**
       - bindings/python/tests/integration/test_examples_*.py
-      - bindings/js/tests/examples_wiki.test.ts
+      - bindings/js/tests/*.test.ts
+      - crates/openpit/tests/examples_*.rs
 
 permissions:
   contents: read

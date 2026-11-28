@@ -103,11 +103,14 @@ TEST(MarketDataPricingWiki, BookTopPricingAndMarkUnavailableReject) {
             openpit::param::Quantity::FromString("1")));
   };
 
-  // Market buy (no price): priced at the ask 200.5, which the balance covers.
+  // With zero slippage, the market buy must lock only the ask of 200.5.
   openpit::pretrade::ExecuteResult first = engine.ExecutePreTrade(marketBuy());
   if (!first.Passed()) {
     throw std::runtime_error("market order rejected");
   }
+  const auto prices = first.reservation->Lock().Prices();
+  ASSERT_TRUE(prices.size() == 1u);
+  ASSERT_TRUE(prices[0] == openpit::param::Price::FromString("200.5"));
   first.reservation->Commit();
 
   // Replace with a mark-only quote: bid and ask are gone, so BookTop can no
@@ -123,13 +126,6 @@ TEST(MarketDataPricingWiki, BookTopPricingAndMarkUnavailableReject) {
   ASSERT_TRUE(!second.Passed());
   ASSERT_TRUE(second.rejects.at(0).code ==
               openpit::pretrade::RejectCode::MarkPriceUnavailable);
-
-  // Harness: the first market buy locked the ask; the committed reservation
-  // still answers its lock.
-  const std::vector<openpit::param::Price> prices =
-      first.reservation->Lock().Prices();
-  ASSERT_EQ(prices.size(), 1u);
-  EXPECT_EQ(prices[0].ToString(), "200.5");
 }
 
 }  // namespace

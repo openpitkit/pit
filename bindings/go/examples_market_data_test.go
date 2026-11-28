@@ -411,13 +411,29 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 		return order
 	}
 
-	// Market buy (no price): priced at the ask 200.5, which the balance covers.
+	// With zero slippage, the market buy must lock only the ask of 200.5.
 	reservation, execRejects, err := engine.ExecutePreTrade(buy())
 	if err != nil {
 		panic(err)
 	}
 	if execRejects != nil {
 		panic("unexpected rejects on first market buy")
+	}
+	defer reservation.Close()
+	lock, err := reservation.Lock()
+	if err != nil {
+		panic(err)
+	}
+	prices, err := lock.Prices()
+	if err != nil {
+		panic(err)
+	}
+	expectedAsk, err := param.NewPriceFromString("200.5")
+	if err != nil {
+		panic(err)
+	}
+	if len(prices) != 1 || !prices[0].Equal(expectedAsk) {
+		panic("market buy must lock only the ask of 200.5")
 	}
 	reservation.CommitAndClose()
 
@@ -442,35 +458,6 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 		execRejects[0].Code != reject.CodeMarkPriceUnavailable {
 		panic("expected MarkPriceUnavailable reject")
 	}
-
-	// Harness: with the book top restored, the market buy must lock the ask.
-	if err := marketData.Push(
-		aaplID,
-		marketdata.NewQuote().WithMark(mark).WithBid(bid).WithAsk(ask),
-		0,
-	); err != nil {
-		t.Fatal(err)
-	}
-	priced, execRejects, err := engine.ExecutePreTrade(buy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if execRejects != nil {
-		t.Fatalf("unexpected rejects on the repriced market buy: %v", execRejects)
-	}
-	defer priced.Close()
-	lock, err := priced.Lock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	prices, err := lock.Prices()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(prices) != 1 || !prices[0].Equal(ask) {
-		t.Fatalf("lock prices = %v, want [%v]", prices, ask)
-	}
-	priced.Rollback()
 }
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Targeted Fan-Out: push for

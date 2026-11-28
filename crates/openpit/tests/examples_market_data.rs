@@ -21,13 +21,13 @@
 // - https://wiki.openpit.dev/Market-Data-Pricing/
 // If this file changes, update every linked documentation snippet.
 
-use std::time::Duration;
-
 #[test]
 fn example_wiki_market_data_register_push_get() -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Market-Data/
     // - Pushing and Reading Quotes
     // Keep this example in sync with the matching wiki example.
+    use std::time::Duration;
+
     use openpit::param::{AccountGroupId, AccountId, Asset, Price};
     use openpit::{Engine, Instrument, Quote, QuoteResolution, QuoteTtl};
 
@@ -75,6 +75,8 @@ fn example_wiki_market_data_replaces_observations() -> Result<(), Box<dyn std::e
     // Source: https://wiki.openpit.dev/Market-Data/
     // - Replace Quote Snapshots
     // Keep this example in sync with the matching wiki example.
+    use std::time::Duration;
+
     use openpit::param::{AccountGroupId, AccountId, Asset, Price};
     use openpit::{Engine, Instrument, Quote, QuoteResolution, QuoteTtl};
 
@@ -170,6 +172,8 @@ fn example_wiki_market_data_finite_ttl_hides_stale_quote() -> Result<(), Box<dyn
 fn example_wiki_market_data_clear_then_recover() -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Market-Data/ - Clearing a Quote
     // Keep this example in sync with the matching wiki example.
+    use std::time::Duration;
+
     use openpit::param::{AccountGroupId, AccountId, Asset, Price};
     use openpit::{Engine, Instrument, Quote, QuoteResolution, QuoteTtl};
 
@@ -220,6 +224,7 @@ fn example_wiki_market_data_market_orders_book_top_override(
     // - Pricing Market Orders
     // Keep this example in sync with the matching wiki example.
     use std::sync::Arc;
+    use std::time::Duration;
 
     use openpit::param::{
         AccountId, AdjustmentAmount, Asset, PositionSize, Price, Quantity, Side, TradeAmount,
@@ -297,8 +302,6 @@ fn example_wiki_market_data_market_orders_book_top_override(
     };
     engine.apply_account_adjustment(account, &[seed])?;
 
-    // Market buy (no price): priced at the ask 200.5 because the override
-    // pins slippage to zero. The seeded balance covers it, so it passes.
     let buy = |quantity: &str| OrderOperation {
         instrument: aapl.clone(),
         account_id: account,
@@ -306,7 +309,12 @@ fn example_wiki_market_data_market_orders_book_top_override(
         trade_amount: TradeAmount::Quantity(Quantity::from_str(quantity).expect("valid quantity")),
         price: None,
     };
-    engine.execute_pre_trade(buy("1"))?.commit();
+
+    // With zero slippage, the market buy must lock only the ask of 200.5.
+    let mut reservation = engine.execute_pre_trade(buy("1"))?;
+    let prices = reservation.lock().entries().map(|(_, price)| price);
+    assert!(prices.eq([Price::from_str("200.5")?]));
+    reservation.commit();
 
     // A full replace that carries only the mark drops bid and ask. With the
     // BookTop source there is no ask to price a buy, so it is rejected.
@@ -328,6 +336,8 @@ fn example_wiki_market_data_push_for_fan_out() -> Result<(), Box<dyn std::error:
     // Source: https://wiki.openpit.dev/Market-Data/
     // - Targeted Fan-Out: push for
     // Keep this example in sync with the matching wiki example.
+    use std::time::Duration;
+
     use openpit::param::{AccountGroupId, AccountId, Asset, Price};
     use openpit::{Engine, Instrument, Quote, QuoteResolution, QuoteTtl};
 
