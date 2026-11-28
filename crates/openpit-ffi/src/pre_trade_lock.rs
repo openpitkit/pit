@@ -881,6 +881,15 @@ impl<'a> RawCursor<'a> {
         let slice = self.take(SERIALIZED_DECIMAL_SIZE)?;
         let mut buf = [0u8; SERIALIZED_DECIMAL_SIZE];
         buf.copy_from_slice(slice);
+        // Decimal::deserialize masks reserved bits and reduces excess scale.
+        // Neither encoding can come from the writer.
+        if buf[0] != 0 || buf[1] != 0 || buf[3] & 0x7f != 0 {
+            return Err("raw lock decode: price has reserved flag bits set".into());
+        }
+        let scale = u32::from(buf[2]);
+        if scale > Decimal::MAX_SCALE {
+            return Err(format!("raw lock decode: invalid price scale {scale}"));
+        }
         let decimal = Decimal::deserialize(buf);
         Ok(openpit::param::Price::new(decimal))
     }
@@ -1137,6 +1146,34 @@ mod tests {
         assert!(result.is_null());
         assert!(!err.is_null());
         openpit_destroy_shared_string(err);
+    }
+
+    #[test]
+    fn raw_lock_preserves_signed_prices_and_refuses_invalid_flags() {
+        let group = openpit::DEFAULT_POLICY_GROUP_ID;
+        let price = openpit::param::Price::from_str("-0.0000000000000000000000000001")
+            .expect("valid price at maximum scale");
+        let mut lock = PreTradeLock::new();
+        lock.push(group, price);
+        let raw = encode_raw(&lock);
+        let decoded = decode_raw(&raw).expect("encoder output must decode");
+        assert!(decoded.prices_of(group).eq([price]));
+
+        // The default group's price count is followed by the decimal flags.
+        let flags = std::mem::size_of::<u32>();
+        for (byte, value) in [(0, 1), (1, 1), (3, 0x81), (2, 29), (2, 32)] {
+            let mut invalid = raw.clone();
+            invalid[flags + byte] = value;
+            let mut error = std::ptr::null_mut();
+            let restored = openpit_create_pretrade_pre_trade_lock_from_raw(
+                invalid.as_ptr(),
+                invalid.len(),
+                &mut error,
+            );
+            assert!(restored.is_null(), "byte {byte}, value {value}");
+            assert!(!error.is_null());
+            openpit_destroy_shared_string(error);
+        }
     }
 
     #[test]
