@@ -348,7 +348,7 @@ int main(void) {
     order_size_limit.limit.max_notional.is_set = true;
 
     /* 2. Build the engine once during platform initialization. */
-    builder = openpit_create_engine_builder(OpenPitSyncPolicy_Full, &error);
+    builder = openpit_create_engine_builder(OpenPitSyncPolicy_None, &error);
     if (builder == NULL) {
         report_out_error("openpit_create_engine_builder", error);
         error = NULL;
@@ -415,6 +415,9 @@ int main(void) {
     order.operation.is_set = true;
     order.operation.value.instrument.underlying_asset = make_string_view("AAPL");
     order.operation.value.instrument.settlement_asset = make_string_view("USD");
+    order.operation.value.account_id.value =
+        openpit_create_param_account_id_from_uint64(99224416);
+    order.operation.value.account_id.is_set = true;
     order.operation.value.side = OPENPIT_PARAM_SIDE_BUY;
     order.operation.value.trade_amount.kind = OPENPIT_PARAM_TRADE_AMOUNT_KIND_QUANTITY;
     order.operation.value.trade_amount.value = qty._0;
@@ -468,6 +471,7 @@ int main(void) {
     report.operation.is_set = true;
     report.operation.value.instrument.underlying_asset = make_string_view("AAPL");
     report.operation.value.instrument.settlement_asset = make_string_view("USD");
+    report.operation.value.account_id = order.operation.value.account_id;
     report.operation.value.side = OPENPIT_PARAM_SIDE_BUY;
 
     OpenPitParamPnl pnl = {0};
