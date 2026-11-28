@@ -22,6 +22,7 @@ mod position_limit;
 mod properties;
 mod review_funds;
 mod review_pnl;
+mod short_proceeds;
 mod unrealized;
 
 use super::execution::single_lock_price;
@@ -3699,6 +3700,43 @@ fn run_adjustment_result(
     )
 }
 
+/// An account adjustment carrying a short-sale proceeds field.
+type ProceedsAdjustment = crate::WithAccountAdjustmentBalanceShortProceeds<TestAdjustment>;
+
+fn proceeds_adj(
+    inner: TestAdjustment,
+    currency: &str,
+    amount: AdjustmentAmount,
+) -> ProceedsAdjustment {
+    crate::WithAccountAdjustmentBalanceShortProceeds {
+        inner,
+        short_proceeds: crate::AccountAdjustmentShortProceeds {
+            currency: asset(currency),
+            amount,
+        },
+    }
+}
+
+fn run_proceeds_adjustment(
+    policy: &TestPolicy,
+    account_id: AccountId,
+    adjustment: &ProceedsAdjustment,
+    mutations: &mut Mutations,
+) -> Result<crate::pretrade::PolicyAccountAdjustmentResult, crate::pretrade::Rejects> {
+    <TestPolicy as PreTradePolicy<
+        TestOrder,
+        TestReport,
+        ProceedsAdjustment,
+        crate::core::FullSync,
+    >>::apply_account_adjustment(
+        policy,
+        &AccountAdjustmentContext::new_test(dummy_control(account_id)),
+        account_id,
+        adjustment,
+        mutations,
+    )
+}
+
 fn run_report(policy: &TestPolicy, report: &TestReport) -> crate::pretrade::PostTradeResult {
     <TestPolicy as PreTradePolicy<TestOrder, TestReport, TestAdjustment, crate::core::FullSync>>::apply_execution_report(
         policy,
@@ -4306,6 +4344,7 @@ fn clamped_drains_report_what_the_slot_moved() {
     // A sell the engine never reserved moves only balances.
     let acc = account(99224418);
     let policy = build_policy(None, None);
+    seed(&policy, acc, asset("AAPL"), "10");
     let fill = make_report(
         acc,
         aapl_usd.clone(),
@@ -4322,7 +4361,7 @@ fn clamped_drains_report_what_the_slot_moved() {
     assert!(result.account_blocks.is_empty());
     let aapl = entry(&result, "AAPL");
     assert_eq!(amount(aapl.held), None);
-    assert_eq!(amount(aapl.balance), Some((ps("-10"), ps("-10"))));
+    assert_eq!(amount(aapl.balance), Some((ps("-10"), ps("0"))));
     let usd = entry(&result, "USD");
     assert_eq!(amount(usd.incoming), None);
     assert_eq!(amount(usd.balance), Some((ps("10"), ps("10"))));
@@ -4589,9 +4628,10 @@ fn buy_fill_missing_charge_slot_debits_available_and_credits_counter() {
 }
 
 // Execution report for a Sell where the charge-side (AAPL) slot is absent:
-// the sold quantity leaves available, held stays zero, and USD is credited.
+// the sold quantity leaves available and held stays zero. The whole sale is a
+// short, so its proceeds are held for the short and USD stays untouched.
 #[test]
-fn sell_fill_missing_charge_slot_debits_available_and_credits_counter() {
+fn sell_fill_missing_charge_slot_debits_available_and_holds_the_proceeds() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4621,12 +4661,15 @@ fn sell_fill_missing_charge_slot_debits_available_and_credits_counter() {
     assert_eq!(aapl.available(), ps("-10"));
     assert_eq!(aapl.held(), ps("0"));
 
-    let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("2000"));
-    assert_eq!(usd.held(), ps("0"));
     // No reservation ran, so there is no projected inflow to drain and
     // incoming stays zero instead of going negative.
-    assert_eq!(usd.incoming(), ps("0"));
+    assert!(holdings_of(&policy, acc, &asset("USD")).is_none());
+    assert_eq!(
+        policy
+            .short_proceeds
+            .with(&(acc, asset("AAPL")), Clone::clone),
+        Some([(asset("USD"), ps("2000"))].into_iter().collect())
+    );
 }
 
 // Final-cancel execution report where the charge-side (USD) slot is absent:
@@ -4920,6 +4963,21 @@ fn build_engine_with_spot_funds_policy(
 
 /// Pre-seeds an account's slot with a non-overlapping `available` value
 /// through the engine's own adjustment pipeline.
+/// An engine of one spot funds policy that accepts order reviews.
+fn order_review_engine(
+    settings: SpotFundsSettings,
+) -> crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment> {
+    let builder = crate::Engine::builder::<TestOrder, TestReport, TestAdjustment>()
+        .with_order_review()
+        .full_sync();
+    let policy: SpotFundsPolicy<FullSync, FullSync> =
+        SpotFundsPolicy::new(settings, None, builder.storage_builder());
+    builder
+        .pre_trade(policy)
+        .build()
+        .expect("engine must build")
+}
+
 fn seed_balance_via_engine(
     engine: &crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment>,
     account_id: AccountId,

@@ -517,7 +517,15 @@ class Configurator {
   /// position limit on the same asset still bounds both directions. A Reject
   /// breach rejects with PositionLimitExceeded at Order scope. A review breach
   /// adds a PositionLimitExceeded review mark with the depth's mode. A short
-  /// depth never authorizes spending the quote asset.
+  /// depth never authorizes spending the quote asset: the proceeds of the part
+  /// of a sale beyond inventory are held apart from free funds until a buy
+  /// covers the short. A cover within the open short is never refused for
+  /// funds; it releases the held proceeds in proportion to the covered
+  /// quantity and settles the rest of its cost in free funds, even below zero.
+  /// While free funds in the settlement currency are negative, a new short
+  /// sale fails with ShortSaleRestriction in the order's limit mode. Each
+  /// change of the held proceeds is reported in an account outcome entry's
+  /// short_proceeds, and a balance adjustment's short_proceeds corrects them.
   /// A change applies from the next order and does not re-evaluate open
   /// reservations.
   /// `std::nullopt` clears only this mode's depth; other modes are unchanged

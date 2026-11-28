@@ -39,8 +39,10 @@ use crate::Mutations;
 
 use super::rejects::{
     arithmetic_overflow_reject, collect_review_mark, insufficient_funds_reject,
-    order_value_calculation_failed_reject,
+    order_value_calculation_failed_reject, short_cover_taken_reject,
+    short_sale_with_negative_funds_reject,
 };
+use super::short_proceeds::uncovered_short;
 use super::views::OrderRequestView;
 use super::SpotFundsPolicy;
 
@@ -473,7 +475,8 @@ where
 
         let underlying_asset = request.instrument.underlying_asset().clone();
         let settlement_asset = request.instrument.settlement_asset().clone();
-        let steps = reservation_steps(&legs, &underlying_asset, &settlement_asset, request.side);
+        let mut steps =
+            reservation_steps(&legs, &underlying_asset, &settlement_asset, request.side);
 
         // The funds limit mode resolves once per order along the
         // account-centric cascade (account -> account group -> global). From a
@@ -481,6 +484,8 @@ where
         // every later one go through `reserve_asset_dry_run`.
         let (modes, position_limits) =
             self.reservation_controls(settings, &request, &account_group, ctx, &steps)?;
+        self.short_cover(&request, &legs, modes[0], None)?
+            .apply(&mut steps);
 
         let mut outcome =
             PolicyPreTradeResult::with_capacity(2, legs.lock_price.is_some() as usize);
@@ -492,17 +497,17 @@ where
         // order is shared with the dry-run twin so emission order cannot drift.
         let mut pure_path = false;
         let mut previous = None;
+        let mut opens_short = false;
         for ((step, position_limit), limit_mode) in
             steps.into_iter().zip(position_limits).zip(modes)
         {
             if !pure_path {
                 if let Some(current) = self.reserve_asset(
                     request.account_id,
-                    &step.asset,
-                    step.held,
-                    step.incoming,
+                    &step,
                     limit_mode,
                     position_limit,
+                    &mut opens_short,
                     ctx.account_control.clone(),
                     mutations,
                     &mut outcome,
@@ -518,11 +523,10 @@ where
                     .and_then(|(asset, holdings)| (asset == &step.asset).then_some(*holdings));
                 let after = self.reserve_asset_dry_run(
                     request.account_id,
-                    &step.asset,
-                    step.held,
-                    step.incoming,
+                    &step,
                     limit_mode,
                     position_limit,
+                    &mut opens_short,
                     current,
                     &mut outcome,
                     &mut marks,
@@ -592,23 +596,9 @@ where
 
         let underlying_asset = request.instrument.underlying_asset().clone();
         let settlement_asset = request.instrument.settlement_asset().clone();
-        let steps = reservation_steps(&legs, &underlying_asset, &settlement_asset, request.side);
+        let mut steps =
+            reservation_steps(&legs, &underlying_asset, &settlement_asset, request.side);
 
-        // Resolve the funds limit mode once, exactly as the mutating path does,
-        // so a track-only dry-run mirrors a track-only reservation byte for
-        // byte.
-        let (modes, position_limits) =
-            self.reservation_controls(settings, &request, &account_group, ctx, &steps)?;
-
-        let mut outcome =
-            PolicyPreTradeResult::with_capacity(2, legs.lock_price.is_some() as usize);
-
-        // Same ordered steps as the mutating path. When both steps touch the
-        // same asset (synthetic base == settlement), the first step's would-be
-        // holdings are threaded into the second so it observes the first step's
-        // held and incoming, matching the mutating path byte-for-byte.
-        let [first, second] = steps;
-        let [first_position_limit, second_position_limit] = position_limits;
         let rebuild = |step: &ReservationStep, other: Option<&ReservationStep>| {
             if !request.already_held {
                 return Ok(None);
@@ -655,15 +645,39 @@ where
                     ))
                 })
         };
+        // Resolve the funds limit mode once, exactly as the mutating path does,
+        // so a track-only dry-run mirrors a track-only reservation byte for
+        // byte.
+        let (modes, position_limits) =
+            self.reservation_controls(settings, &request, &account_group, ctx, &steps)?;
+        // The cover of a buy is judged against the underlying slot without
+        // this order's own projection, as the mutating path saw it. A buy's
+        // underlying is its second step.
+        let underlying_before = match request.side {
+            Side::Buy => rebuild(&steps[1], None)?,
+            Side::Sell => None,
+        };
+        self.short_cover(&request, &legs, modes[0], underlying_before)?
+            .apply(&mut steps);
+
+        let mut outcome =
+            PolicyPreTradeResult::with_capacity(2, legs.lock_price.is_some() as usize);
+
+        // Same ordered steps as the mutating path. When both steps touch the
+        // same asset (synthetic base == settlement), the first step's would-be
+        // holdings are threaded into the second so it observes the first step's
+        // held and incoming, matching the mutating path byte-for-byte.
+        let [first, second] = steps;
+        let [first_position_limit, second_position_limit] = position_limits;
+        let mut opens_short = false;
         // A shared slot must have both legs undone before either check runs.
         let first_current = rebuild(&first, (first.asset == second.asset).then_some(&second))?;
         let first_after = self.reserve_asset_dry_run(
             request.account_id,
-            &first.asset,
-            first.held,
-            first.incoming,
+            &first,
             modes[0],
             first_position_limit,
+            &mut opens_short,
             first_current,
             &mut outcome,
             &mut marks,
@@ -675,11 +689,10 @@ where
         };
         self.reserve_asset_dry_run(
             request.account_id,
-            &second.asset,
-            second.held,
-            second.incoming,
+            &second,
             modes[1],
             second_position_limit,
+            &mut opens_short,
             second_current,
             &mut outcome,
             &mut marks,
@@ -701,6 +714,63 @@ where
         } else {
             Err(Rejects::new(marks).with_policy_result(outcome))
         }
+    }
+
+    /// The part of a buy that covers the account's open short in its
+    /// underlying.
+    ///
+    /// `funds_mode` is the settlement step's funds limit mode: track-only
+    /// holds without a gate, so it needs no cover. `underlying_before` is the
+    /// underlying slot without this order's own projection; `None` reads it
+    /// from storage. The cover is the order's base quantity up to the short no
+    /// pending buy covers yet, and its cost is the matching share of the
+    /// order's settlement hold. An instrument whose underlying is its
+    /// settlement asset pays with the asset it acquires and covers nothing.
+    fn short_cover(
+        &self,
+        request: &OrderRequestView<'_>,
+        legs: &ReservationLegs,
+        funds_mode: SpotFundsLimitMode,
+        underlying_before: Option<Holdings>,
+    ) -> Result<ShortCover, Rejects> {
+        let underlying = request.instrument.underlying_asset();
+        if request.side != Side::Buy
+            || funds_mode == SpotFundsLimitMode::TrackOnly
+            || legs.base_incoming <= PositionSize::ZERO
+            || underlying == request.instrument.settlement_asset()
+        {
+            return Ok(ShortCover::NONE);
+        }
+        let before = underlying_before.unwrap_or_else(|| {
+            self.holdings
+                .get(&(request.account_id, underlying.clone()))
+                .unwrap_or_else(Holdings::zero)
+        });
+        let overflow = || {
+            Rejects::from(arithmetic_overflow_reject(
+                Self::NAME,
+                RejectScope::Order,
+                format!("pre-trade short cover overflow: asset {underlying}"),
+            ))
+        };
+        let uncovered = uncovered_short(&before).map_err(|_| overflow())?;
+        let quantity = legs.base_incoming.min(uncovered);
+        if quantity.is_zero() {
+            return Ok(ShortCover::NONE);
+        }
+        let cost = if quantity == legs.base_incoming {
+            legs.settlement
+        } else {
+            legs.settlement
+                .to_decimal()
+                .checked_mul(quantity.to_decimal())
+                .and_then(|value| value.checked_div(legs.base_incoming.to_decimal()))
+                .map(PositionSize::new)
+                .ok_or_else(overflow)?
+                // A rounded share never exceeds the whole hold.
+                .min(legs.settlement)
+        };
+        Ok(ShortCover { quantity, cost })
     }
 
     fn reservation_controls(
@@ -769,16 +839,18 @@ where
     fn reserve_asset_dry_run(
         &self,
         account_id: AccountId,
-        asset: &Asset,
-        held_amount: PositionSize,
-        incoming_amount: PositionSize,
+        step: &ReservationStep,
         limit_mode: SpotFundsLimitMode,
         position_limit: Option<super::position_limit::Check>,
+        opens_short: &mut bool,
         current: Option<Holdings>,
         outcome: &mut PolicyPreTradeResult,
         marks: &mut Vec<Reject>,
     ) -> Result<Option<Holdings>, Rejects> {
-        if held_amount.is_zero() && incoming_amount.is_zero() {
+        let asset = &step.asset;
+        let held_amount = step.held;
+        let incoming_amount = step.incoming;
+        if !step.touches_slot(*opens_short) {
             return Ok(current);
         }
 
@@ -787,12 +859,23 @@ where
                 .get(&(account_id, asset.clone()))
                 .unwrap_or_else(Holdings::zero)
         });
+        verify_short_step(step, &current, limit_mode, opens_short, marks)?;
+        if held_amount.is_zero() && incoming_amount.is_zero() {
+            return Ok(Some(current));
+        }
         let new_holdings = if held_amount.is_zero() {
             current
         } else {
-            hold_with_mode(&current, held_amount, limit_mode, asset, marks)
-                .map_err(|err| reserve_hold_reject(Self::NAME, err, asset, held_amount))?
-                .0
+            hold_with_mode(
+                &current,
+                held_amount,
+                step.cover_cost,
+                limit_mode,
+                asset,
+                marks,
+            )
+            .map_err(|err| reserve_hold_reject(Self::NAME, err, asset, held_amount))?
+            .0
         };
         // `reserve_incoming` has no solvency gate; the only failure is
         // overflow, mapped to a pre-trade reject like the hold overflow.
@@ -841,11 +924,10 @@ where
     fn reserve_asset(
         &self,
         account_id: AccountId,
-        asset: &Asset,
-        held_amount: PositionSize,
-        incoming_amount: PositionSize,
+        step: &ReservationStep,
         limit_mode: SpotFundsLimitMode,
         position_limit: Option<super::position_limit::Check>,
+        opens_short: &mut bool,
         account_control: Option<AccountControl<<Sync as SyncMode>::StorageLockingPolicyFactory>>,
         mutations: &mut Mutations,
         outcome: &mut PolicyPreTradeResult,
@@ -854,7 +936,10 @@ where
     where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
-        if held_amount.is_zero() && incoming_amount.is_zero() {
+        let asset = &step.asset;
+        let held_amount = step.held;
+        let incoming_amount = step.incoming;
+        if !step.touches_slot(*opens_short) {
             return Ok(None);
         }
 
@@ -868,13 +953,18 @@ where
             .holdings
             .with_mut_or_insert_prune_new_if_zero(key.clone(), Holdings::zero, |slot, is_new| {
                 let current = *slot;
+                // Short-sale conditions are judged in this slot mutation, like
+                // the hold, so a concurrent order cannot slip between them.
+                if verify_short_step(step, &current, limit_mode, opens_short, marks)? {
+                    return Ok((current, current, is_new, true));
+                }
                 // Hold then project incoming within one slot mutation so no
                 // concurrent check observes a half-applied step. A short
                 // without-hold review also leaves incoming unwritten.
                 let (held, pure_path) = if held_amount.is_zero() {
                     (*slot, false)
                 } else {
-                    hold_with_mode(slot, held_amount, limit_mode, asset, marks)
+                    hold_with_mode(slot, held_amount, step.cover_cost, limit_mode, asset, marks)
                         .map_err(|err| reserve_hold_reject(Self::NAME, err, asset, held_amount))?
                 };
                 if pure_path {
@@ -911,6 +1001,13 @@ where
         if pure_path {
             return Ok(Some(new_holdings));
         }
+        if held_amount.is_zero() && incoming_amount.is_zero() {
+            // The step only judged its slot: nothing was reserved.
+            if new_holdings.is_zero() && !was_new {
+                self.holdings.remove_if_zero(&key_for_remove);
+            }
+            return Ok(None);
+        }
         // Mirror `mutate_slot`: the prune-new variant only handles freshly
         // inserted entries, so an existing slot that ends up at zero needs an
         // explicit follow-up removal to avoid a phantom entry. An incoming-only
@@ -939,23 +1036,42 @@ where
 
 /// Computes a hold and collects the first insufficient-funds mark per mode.
 ///
-/// Review modes try the enforcing hold first, then compute a negative-available
-/// hold on a shortfall. The returned flag requests the pure path for a short
-/// `ReviewWithoutHold` leg. Arithmetic overflow remains an error in every mode.
+/// `ungated` is the part of `amount` that covers an open short: it is held
+/// without the funds gate in every mode, so only the rest of the hold is
+/// checked, and a hold that only covers is never checked, even against
+/// negative funds. Review modes try the enforcing hold first, then compute a
+/// negative-available hold on a shortfall. The returned flag requests the pure
+/// path for a short `ReviewWithoutHold` leg. Arithmetic overflow remains an
+/// error in every mode.
 fn hold_with_mode(
     holdings: &Holdings,
     amount: PositionSize,
+    ungated: PositionSize,
     limit_mode: SpotFundsLimitMode,
     asset: &Asset,
     marks: &mut Vec<Reject>,
 ) -> Result<(Holdings, bool), HoldError> {
+    let gated = amount
+        .checked_sub(ungated)
+        .map_err(|_| HoldError::ArithmeticOverflow)?;
+    let gated_hold = |holdings: &Holdings| {
+        if ungated.is_zero() {
+            holdings.try_hold(gated)
+        } else if gated.is_zero() {
+            holdings.hold_allow_negative(ungated)
+        } else {
+            holdings
+                .try_hold(gated)
+                .and_then(|held| held.hold_allow_negative(ungated))
+        }
+    };
     match limit_mode {
-        SpotFundsLimitMode::Enforce => holdings.try_hold(amount).map(|held| (held, false)),
+        SpotFundsLimitMode::Enforce => gated_hold(holdings).map(|held| (held, false)),
         SpotFundsLimitMode::TrackOnly => holdings
             .hold_allow_negative(amount)
             .map(|held| (held, false)),
         SpotFundsLimitMode::ReviewWithHold | SpotFundsLimitMode::ReviewWithoutHold => {
-            match holdings.try_hold(amount) {
+            match gated_hold(holdings) {
                 Ok(held) => Ok((held, false)),
                 Err(HoldError::InsufficientAvailable {
                     available,
@@ -1049,6 +1165,7 @@ fn reservation_outcome_entry(
         // realizes no PnL and does not change the average entry price.
         realized_pnl: None,
         average_entry_price: None,
+        short_proceeds: None,
     }
 }
 
@@ -1083,6 +1200,142 @@ pub(super) struct ReservationStep {
     pub(super) asset: Asset,
     pub(super) held: PositionSize,
     pub(super) incoming: PositionSize,
+    /// The part of `held` that pays for covering an open short: held
+    /// without the funds gate.
+    pub(super) cover_cost: PositionSize,
+    /// The part of `incoming` that covers an open short: the step finds that
+    /// much of the short still uncovered, or the cover exemption is void.
+    pub(super) cover_quantity: PositionSize,
+    pub(super) short_sale: ShortSaleLeg,
+}
+
+impl ReservationStep {
+    /// Whether the step reads its slot: it reserves something, or it is a
+    /// short sale's settlement that must find free funds non-negative.
+    fn touches_slot(&self, opens_short: bool) -> bool {
+        !self.held.is_zero()
+            || !self.incoming.is_zero()
+            || (opens_short && self.short_sale == ShortSaleLeg::Settlement)
+    }
+}
+
+/// The part a sell's step plays in the short-sale check.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ShortSaleLeg {
+    /// Not a sell's step.
+    None,
+    /// A sell's underlying: a hold beyond what the account can spend opens or
+    /// extends a short.
+    Underlying,
+    /// A sell's settlement: a sale that shorts needs non-negative free funds.
+    Settlement,
+}
+
+/// The part of a buy that covers the account's open short in its underlying.
+#[derive(Clone, Copy)]
+pub(super) struct ShortCover {
+    /// Base quantity of the order that covers the short.
+    quantity: PositionSize,
+    /// Settlement that quantity costs.
+    cost: PositionSize,
+}
+
+impl ShortCover {
+    const NONE: Self = Self {
+        quantity: PositionSize::ZERO,
+        cost: PositionSize::ZERO,
+    };
+
+    /// Puts the cover on a buy's steps: the settlement step holds its cost
+    /// without the funds gate, the underlying step finds its quantity still
+    /// uncovered. A sell carries no cover.
+    pub(super) fn apply(self, steps: &mut [ReservationStep; 2]) {
+        if self.quantity.is_zero() {
+            return;
+        }
+        steps[0].cover_cost = self.cost;
+        steps[1].cover_quantity = self.quantity;
+    }
+}
+
+/// Judges a step's short-sale conditions against its slot before the step.
+///
+/// A sell's underlying step records whether the sale opens or extends a short:
+/// its hold exceeds what the account can spend. A sell's settlement step that
+/// follows such a sale needs non-negative free funds. A buy's underlying step
+/// needs the short its cover assumed still uncovered. A failed condition
+/// rejects in `Enforce`, marks the order in the review modes and passes in
+/// `TrackOnly`. Returns whether a `ReviewWithoutHold` mark puts the order on
+/// the pure path.
+fn verify_short_step(
+    step: &ReservationStep,
+    current: &Holdings,
+    limit_mode: SpotFundsLimitMode,
+    opens_short: &mut bool,
+    marks: &mut Vec<Reject>,
+) -> Result<bool, Rejects> {
+    let policy = super::SPOT_FUNDS_POLICY_NAME;
+    let overflow = |details: String| {
+        Rejects::from(arithmetic_overflow_reject(
+            policy,
+            RejectScope::Order,
+            details,
+        ))
+    };
+    // `spendable` overflows only below the decimal range, where every
+    // non-negative amount exceeds it.
+    let exceeds_spendable = |amount: PositionSize| {
+        current
+            .spendable()
+            .map_or(true, |spendable| amount > spendable)
+    };
+    let failed = match step.short_sale {
+        ShortSaleLeg::Underlying => {
+            *opens_short = exceeds_spendable(step.held);
+            None
+        }
+        ShortSaleLeg::Settlement if *opens_short => {
+            exceeds_spendable(PositionSize::ZERO).then(|| {
+                short_sale_with_negative_funds_reject(
+                    policy,
+                    &step.asset,
+                    current.available(),
+                    current.held(),
+                )
+            })
+        }
+        ShortSaleLeg::Settlement | ShortSaleLeg::None => None,
+    };
+    let failed = match failed {
+        Some(reject) => Some(reject),
+        None if step.cover_quantity.is_zero() => None,
+        None => {
+            let uncovered = uncovered_short(current).map_err(|_| {
+                overflow(format!(
+                    "pre-trade uncovered short overflow: asset {}",
+                    step.asset
+                ))
+            })?;
+            (uncovered < step.cover_quantity).then(|| {
+                short_cover_taken_reject(policy, &step.asset, uncovered, step.cover_quantity)
+            })
+        }
+    };
+    let Some(reject) = failed else {
+        return Ok(false);
+    };
+    match limit_mode {
+        SpotFundsLimitMode::Enforce => Err(Rejects::from(reject)),
+        SpotFundsLimitMode::TrackOnly => Ok(false),
+        SpotFundsLimitMode::ReviewWithHold => {
+            collect_review_mark(marks, reject.with_mode(RuleMode::ReviewWithHold));
+            Ok(false)
+        }
+        SpotFundsLimitMode::ReviewWithoutHold => {
+            collect_review_mark(marks, reject.with_mode(RuleMode::ReviewWithoutHold));
+            Ok(true)
+        }
+    }
 }
 
 /// Builds the ordered per-asset reservation steps for an order, shared by the
@@ -1097,30 +1350,58 @@ pub(super) fn reservation_steps(
     settlement_asset: &Asset,
     side: Side,
 ) -> [ReservationStep; 2] {
+    let step = |asset: &Asset, held, incoming, short_sale| ReservationStep {
+        asset: asset.clone(),
+        held,
+        incoming,
+        cover_cost: PositionSize::ZERO,
+        cover_quantity: PositionSize::ZERO,
+        short_sale,
+    };
     match side {
         Side::Buy => [
-            ReservationStep {
-                asset: settlement_asset.clone(),
-                held: legs.settlement,
-                incoming: legs.settlement_incoming,
-            },
-            ReservationStep {
-                asset: underlying_asset.clone(),
-                held: legs.underlying,
-                incoming: legs.base_incoming,
-            },
+            step(
+                settlement_asset,
+                legs.settlement,
+                legs.settlement_incoming,
+                ShortSaleLeg::None,
+            ),
+            step(
+                underlying_asset,
+                legs.underlying,
+                legs.base_incoming,
+                ShortSaleLeg::None,
+            ),
+        ],
+        // An instrument settling in the asset it trades holds no short-sale
+        // proceeds apart, so its sale needs no short-sale check.
+        Side::Sell if underlying_asset == settlement_asset => [
+            step(
+                underlying_asset,
+                legs.underlying,
+                legs.base_incoming,
+                ShortSaleLeg::None,
+            ),
+            step(
+                settlement_asset,
+                legs.settlement,
+                legs.settlement_incoming,
+                ShortSaleLeg::None,
+            ),
         ],
         Side::Sell => [
-            ReservationStep {
-                asset: underlying_asset.clone(),
-                held: legs.underlying,
-                incoming: legs.base_incoming,
-            },
-            ReservationStep {
-                asset: settlement_asset.clone(),
-                held: legs.settlement,
-                incoming: legs.settlement_incoming,
-            },
+            step(
+                underlying_asset,
+                legs.underlying,
+                legs.base_incoming,
+                ShortSaleLeg::Underlying,
+            ),
+            step(
+                settlement_asset,
+                legs.settlement,
+                legs.settlement_incoming,
+                ShortSaleLeg::Settlement,
+            ),
         ],
     }
 }

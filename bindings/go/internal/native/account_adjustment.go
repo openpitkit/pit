@@ -323,6 +323,37 @@ func AccountAdjustmentBalanceOperationUnsetRealizedPnl(
 	operation.realized_pnl = PnlStateOptional{}
 }
 
+func AccountAdjustmentBalanceOperationGetShortProceeds(
+	operation AccountAdjustmentBalanceOperation,
+) AccountAdjustmentShortProceeds {
+	return operation.short_proceeds
+}
+
+func AccountAdjustmentBalanceOperationSetShortProceeds(
+	operation *AccountAdjustmentBalanceOperation,
+	currency string,
+	amount ParamAdjustmentAmount,
+) {
+	operation.short_proceeds.currency = importString(currency)
+	operation.short_proceeds.amount = amount
+}
+
+func AccountAdjustmentBalanceOperationUnsetShortProceeds(
+	operation *AccountAdjustmentBalanceOperation,
+) {
+	operation.short_proceeds = AccountAdjustmentShortProceeds{}
+}
+
+func AccountAdjustmentShortProceedsGetCurrency(proceeds AccountAdjustmentShortProceeds) StringView {
+	return newStringView(proceeds.currency)
+}
+
+func AccountAdjustmentShortProceedsGetAmount(
+	proceeds AccountAdjustmentShortProceeds,
+) ParamAdjustmentAmount {
+	return proceeds.amount
+}
+
 //------------------------------------------------------------------------------
 // AccountAdjustmentAccountPnlOperation
 

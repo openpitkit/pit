@@ -202,8 +202,17 @@ export interface SpotFundsConfigureOptions {
    * any changes. Omit this option or pass null to leave existing depths
    * unchanged. A Reject breach is PositionLimitExceeded at Order scope; a
    * review breach adds a PositionLimitExceeded review mark with the depth's
-   * mode. A short depth never authorizes spending the quote asset. Changes
-   * apply from the next order without re-evaluating open reservations.
+   * mode. A short depth never authorizes spending the quote asset: the
+   * proceeds of the part of a sale beyond inventory are held apart from free
+   * funds until a buy covers the short. A cover within the open short is never
+   * refused for funds; it releases the held proceeds in proportion to the
+   * covered quantity and settles the rest of its cost in free funds, even
+   * below zero. While free funds in the settlement currency are negative, a
+   * new short sale fails with ShortSaleRestriction in the order's limit mode.
+   * AccountOutcomeEntry.shortProceeds reports each change of the held
+   * proceeds, and AccountAdjustmentBalanceOperation.shortProceeds corrects
+   * them. Changes apply from the next order without re-evaluating open
+   * reservations.
    */
   shortLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
 }

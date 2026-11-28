@@ -32,7 +32,7 @@ fn review_position_engine(
                 .map(|&(mode, limit)| (account(ACCOUNT), asset("AAPL"), mode, Some(qty(limit)))),
         )
         .unwrap();
-    let engine = position_limit_engine(configured);
+    let engine = order_review_engine(configured);
     seed_balance_via_engine(&engine, account(ACCOUNT), asset("USD"), ps("10"));
     engine
 }
@@ -189,7 +189,7 @@ fn duplicate_position_limits_are_atomic_and_display_asset_and_mode() {
                 error.to_string(),
                 format!("duplicate position limit for asset AAPL, mode {mode:?}")
             );
-            let engine = position_limit_engine(configured);
+            let engine = order_review_engine(configured);
             seed_balance_via_engine(&engine, account(ACCOUNT), asset("USD"), PositionSize::ZERO);
             let request = order(account(ACCOUNT), Side::Buy, "2", "1");
             let report = engine.execute_pre_trade_dry_run(request.clone());
@@ -249,7 +249,7 @@ fn duplicate_short_limits_are_atomic_and_display_asset_and_mode() {
                 error.to_string(),
                 format!("duplicate short limit for asset AAPL, mode {mode:?}")
             );
-            let engine = position_limit_engine(configured);
+            let engine = order_review_engine(configured);
             assert!(
                 engine
                     .execute_pre_trade_dry_run(order(acc, Side::Sell, "1", "1"))
@@ -830,7 +830,7 @@ fn short_limit_review_modes_match_the_dry_run_and_leave_buys_alone() {
     for mode in [RuleMode::ReviewWithHold, RuleMode::ReviewWithoutHold] {
         let mut configured = settings(0);
         configured.set_short_limit(acc, asset("AAPL"), mode, Some(Quantity::ZERO));
-        let engine = position_limit_engine(configured);
+        let engine = order_review_engine(configured);
         seed_balance_via_engine(&engine, acc, asset("USD"), ps("10"));
         let buy = engine.execute_pre_trade_dry_run(order(acc, Side::Buy, "2", "1"));
         assert!(buy.is_pass() && buy.reviews().is_empty());
@@ -858,7 +858,7 @@ fn short_limit_replaces_only_the_underlying_review_funds_gate() {
         let mut configured = settings(0);
         configured.set_global_limit_mode(funds_mode);
         configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
-        let engine = position_limit_engine(configured);
+        let engine = order_review_engine(configured);
 
         let sale = order(acc, Side::Sell, "10", "100");
         let dry = engine.execute_pre_trade_dry_run(sale.clone());
@@ -1493,7 +1493,7 @@ fn negative_held_from_adjustment_makes_the_short_projection_undefined() {
     ] {
         let mut configured = settings(0);
         configured.set_short_limit(account_id, asset("AAPL"), mode, Some(qty("10")));
-        let engine = position_limit_engine(configured);
+        let engine = order_review_engine(configured);
         // Position 0 recorded as available 1 and held -1. Taken at face value,
         // sales of 10 and then 1 would both pass: the open sale of 10 absorbs
         // the residual, and once both fill the position is -11.
@@ -1820,20 +1820,6 @@ fn dry_run_matches_mutating_reject_and_changes_no_state() {
     assert!(holdings_of(&policy, account_id, &asset("AAPL")).is_none());
 }
 
-fn position_limit_engine(
-    settings: SpotFundsSettings,
-) -> crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment> {
-    let builder = crate::Engine::builder::<TestOrder, TestReport, TestAdjustment>()
-        .with_order_review()
-        .full_sync();
-    let policy: SpotFundsPolicy<FullSync, FullSync> =
-        SpotFundsPolicy::new(settings, None, builder.storage_builder());
-    builder
-        .pre_trade(policy)
-        .build()
-        .expect("engine must build")
-}
-
 #[test]
 fn drop_copy_bypasses_limit_and_matches_no_limit_bookkeeping() {
     let account_id = account(ACCOUNT);
@@ -1841,8 +1827,8 @@ fn drop_copy_bypasses_limit_and_matches_no_limit_bookkeeping() {
     for mode in RuleMode::ALL {
         limited_settings.set_position_limit(account_id, asset("AAPL"), mode, Some(Quantity::ZERO));
     }
-    let limited = position_limit_engine(limited_settings);
-    let unlimited = position_limit_engine(settings(0));
+    let limited = order_review_engine(limited_settings);
+    let unlimited = order_review_engine(settings(0));
     let copied_order = order(account_id, Side::Buy, "2", "1");
 
     let mut limited_operation = limited

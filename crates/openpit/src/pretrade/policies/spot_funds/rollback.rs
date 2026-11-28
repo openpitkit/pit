@@ -451,6 +451,63 @@ where
     }
 }
 
+impl<Sync, MarketDataSyncMode> SpotFundsPolicy<Sync, MarketDataSyncMode>
+where
+    Sync: SyncMode,
+    Sync::StorageLockingPolicyFactory: crate::storage::LockingPolicyFactory,
+    MarketDataSyncMode: MarketDataSync,
+{
+    /// Registers the inverse of an adjustment's short-sale proceeds change.
+    ///
+    /// The inverse delta applies to whatever the proceeds hold at rollback
+    /// time, so a concurrent fill is not overwritten. Held proceeds are never
+    /// negative: when a concurrent cover already released part of what the
+    /// adjustment added, the rollback takes back only what is still held.
+    pub(super) fn register_short_proceeds_rollback(
+        &self,
+        mutations: &mut Mutations,
+        account_control: Option<AccountControl<<Sync as SyncMode>::StorageLockingPolicyFactory>>,
+        key: HoldingsKey,
+        change: super::short_proceeds::ShortProceedsChange,
+    ) where
+        <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
+    {
+        let proceeds = self.short_proceeds.clone();
+        mutations.push(Mutation::new_engine_owned(
+            || {},
+            move || {
+                let key_for_remove = key.clone();
+                let emptied = proceeds.with_mut(key, Default::default, |held, _| {
+                    let current = super::short_proceeds::held_in(held, &change.currency);
+                    let Ok(rolled_back) = current.checked_sub(change.delta) else {
+                        // Practically unreachable for real amounts. The
+                        // proceeds are left unchanged and the account is
+                        // blocked so the failure is visible end to end.
+                        record_rollback_overflow(&account_control, || {
+                            format!(
+                                "short-sale proceeds rollback overflow: asset {}, \
+                                 currency {}, held {current}, delta {}",
+                                key_for_remove.1, change.currency, change.delta,
+                            )
+                        });
+                        return held.is_empty();
+                    };
+                    let rolled_back = rolled_back.max(PositionSize::ZERO);
+                    if rolled_back.is_zero() {
+                        held.remove(&change.currency);
+                    } else {
+                        held.insert(change.currency.clone(), rolled_back);
+                    }
+                    held.is_empty()
+                });
+                if emptied {
+                    proceeds.remove_if(&key_for_remove, |held| held.is_empty());
+                }
+            },
+        ));
+    }
+}
+
 /// Returns the part of `requested` a hold rollback takes back from `bucket`
 /// without taking it below `floor`, a non-positive value:
 /// `min(requested, max(bucket - floor, 0))`.

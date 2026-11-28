@@ -263,6 +263,81 @@ pub(super) fn account_adjustment_bounds_exceeded_reject(
     )
 }
 
+/// A short-sale proceeds correction whose result is negative.
+pub(super) fn short_proceeds_negative_reject(
+    policy: &str,
+    asset: &Asset,
+    currency: &Asset,
+    amount: PositionSize,
+) -> Reject {
+    Reject::new(
+        policy,
+        RejectScope::Account,
+        RejectCode::InvalidFieldValue,
+        "short-sale proceeds cannot be negative",
+        format!("asset {asset}: proceeds in {currency} would be {amount}"),
+    )
+}
+
+/// An adjustment that leaves short-sale proceeds held for a position that is
+/// not short.
+pub(super) fn short_proceeds_without_short_reject(
+    policy: &str,
+    asset: &Asset,
+    available: PositionSize,
+    held: PositionSize,
+) -> Reject {
+    Reject::new(
+        policy,
+        RejectScope::Account,
+        RejectCode::InvalidFieldValue,
+        "short-sale proceeds held without a short position",
+        format!(
+            "asset {asset}: available {available}, held {held} is not short, \
+             but short-sale proceeds remain held"
+        ),
+    )
+}
+
+/// A sale that opens or extends a short while free funds are negative.
+pub(super) fn short_sale_with_negative_funds_reject(
+    policy: &str,
+    settlement_asset: &Asset,
+    available: PositionSize,
+    held: PositionSize,
+) -> Reject {
+    Reject::new(
+        policy,
+        RejectScope::Order,
+        RejectCode::ShortSaleRestriction,
+        "short sale while free funds are negative",
+        format!(
+            "the sale opens or extends a short, \
+             asset {settlement_asset}: available {available}, held {held}"
+        ),
+    )
+}
+
+/// A buy whose short cover, exempt from the funds gate, was taken by another
+/// order before its reservation completed.
+pub(super) fn short_cover_taken_reject(
+    policy: &str,
+    asset: &Asset,
+    uncovered: PositionSize,
+    cover: PositionSize,
+) -> Reject {
+    Reject::new(
+        policy,
+        RejectScope::Order,
+        RejectCode::InsufficientFunds,
+        "spot funds insufficient",
+        format!(
+            "asset {asset}: uncovered short {uncovered}, \
+             cover reserved without funds check {cover}"
+        ),
+    )
+}
+
 /// Keeps the first violated rule of each review mode in evaluation order.
 pub(super) fn collect_review_mark(marks: &mut Vec<Reject>, mark: Reject) {
     if !marks.iter().any(|existing| existing.mode == mark.mode) {

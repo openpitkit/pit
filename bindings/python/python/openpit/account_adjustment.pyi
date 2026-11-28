@@ -37,6 +37,24 @@ class Amount:
     def incoming(self) -> AdjustmentAmount | None:
         """Amount in-flight for incoming acquisition and not yet finalized."""
 
+class ShortProceeds:
+    """Correction of the short-sale proceeds held for an open short.
+
+    The proceeds of the part of a sale that takes a position below zero are
+    held apart from free funds, per currency, until a buy covers the short.
+    Only an asset with an open short may hold proceeds, and the resulting
+    amount must not be negative; the engine rejects the adjustment otherwise.
+    """
+
+    def __new__(cls, *, currency: Asset, amount: AdjustmentAmount) -> ShortProceeds: ...
+    @property
+    def currency(self) -> Asset:
+        """Currency the proceeds are held in."""
+
+    @property
+    def amount(self) -> AdjustmentAmount:
+        """Absolute amount or delta to apply to the held proceeds."""
+
 class BalanceOperation:
     """Direct physical balance adjustment."""
 
@@ -46,6 +64,7 @@ class BalanceOperation:
         asset: Asset,
         average_entry_price: Price | None = None,
         realized_pnl: Pnl | PnlHaltReason | None = None,
+        short_proceeds: ShortProceeds | None = None,
     ) -> None: ...
     @property
     def asset(self) -> Asset: ...
@@ -59,6 +78,10 @@ class BalanceOperation:
     @property
     def realized_pnl(self) -> Pnl | PnlHaltReason | None:
         """Optional account-currency realized PnL replacement or halt."""
+
+    @property
+    def short_proceeds(self) -> ShortProceeds | None:
+        """Optional correction of the short-sale proceeds held for the asset."""
 
 class PositionOperation:
     """Direct derivatives-like position adjustment."""

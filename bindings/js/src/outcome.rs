@@ -570,6 +570,73 @@ impl JsAccountPnlOutcome {
     }
 }
 
+/// Short-sale proceeds of one asset's open short in one currency.
+#[wasm_bindgen(js_name = ShortProceedsOutcome)]
+#[derive(Clone)]
+pub struct JsShortProceedsOutcome {
+    currency: Asset,
+    amount: JsOutcomeAmount,
+}
+
+#[wasm_bindgen(js_class = ShortProceedsOutcome)]
+impl JsShortProceedsOutcome {
+    /// Constructs a proceeds outcome in `currency`.
+    ///
+    /// # Errors
+    ///
+    /// Throws `AssetError` when `currency` is empty or `TypeError` when
+    /// `amount` is not an `OutcomeAmount`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        currency: String,
+        #[wasm_bindgen(unchecked_param_type = "OutcomeAmount")] amount: JsValue,
+    ) -> Result<JsShortProceedsOutcome, JsValue> {
+        Ok(Self {
+            currency: parse_asset(&currency)?,
+            amount: optional_cloned_wrapper(Some(amount), "amount")?.ok_or_else(|| {
+                make_error(ErrorKind::Type, "amount must be an OutcomeAmount", None)
+            })?,
+        })
+    }
+
+    /// The currency the proceeds are held in: the settlement asset of the
+    /// sales that produced them.
+    #[wasm_bindgen(getter, js_name = currency)]
+    pub fn currency(&self) -> String {
+        self.currency.to_string()
+    }
+
+    /// The change of the held proceeds and their amount after the operation.
+    #[wasm_bindgen(getter, js_name = amount)]
+    pub fn amount(&self) -> JsOutcomeAmount {
+        self.amount
+    }
+
+    /// Returns a deep copy of this proceeds outcome.
+    #[wasm_bindgen(js_name = clone)]
+    pub fn js_clone(&self) -> JsShortProceedsOutcome {
+        self.clone()
+    }
+}
+
+impl JsShortProceedsOutcome {
+    /// Builds a proceeds outcome from the core type.
+    pub(crate) fn from_core(value: &openpit::ShortProceedsOutcome) -> Self {
+        Self {
+            currency: value.currency.clone(),
+            amount: JsOutcomeAmount::from_core(&value.amount),
+        }
+    }
+
+    /// Builds the core proceeds outcome from this wrapper.
+    pub(crate) fn to_core(&self) -> openpit::ShortProceedsOutcome {
+        openpit::ShortProceedsOutcome {
+            currency: self.currency.clone(),
+            amount: self.amount.to_core(),
+        }
+    }
+}
+
 /// Per-asset adjustment outcome across the balance, held, and incoming buckets.
 #[wasm_bindgen(js_name = AccountOutcomeEntry)]
 #[derive(Clone)]
@@ -580,6 +647,7 @@ pub struct JsAccountOutcomeEntry {
     incoming: Option<JsOutcomeAmount>,
     realized_pnl: Option<JsPnlOutcome>,
     average_entry_price: Option<Price>,
+    short_proceeds: Option<JsShortProceedsOutcome>,
 }
 
 #[wasm_bindgen(js_class = AccountOutcomeEntry)]
@@ -610,6 +678,8 @@ impl JsAccountOutcomeEntry {
         #[wasm_bindgen(unchecked_optional_param_type = "Price | null")] average_entry_price: Option<
             JsValue,
         >,
+        #[wasm_bindgen(unchecked_optional_param_type = "ShortProceedsOutcome | null")]
+        short_proceeds: Option<JsValue>,
     ) -> Result<JsAccountOutcomeEntry, JsValue> {
         Ok(Self {
             asset: parse_asset(&asset)?,
@@ -622,6 +692,7 @@ impl JsAccountOutcomeEntry {
                 "averageEntryPrice",
             )?
             .map(|price| price.inner()),
+            short_proceeds: optional_cloned_wrapper(short_proceeds, "shortProceeds")?,
         })
     }
 
@@ -669,6 +740,20 @@ impl JsAccountOutcomeEntry {
         self.average_entry_price.map(JsPrice::from_inner)
     }
 
+    /// The change of the short-sale proceeds held for this asset's open short,
+    /// or `undefined` when the operation left them unchanged.
+    ///
+    /// Proceeds of the part of a sale that takes the position below zero are
+    /// held apart from free funds and released to them, in proportion to the
+    /// covered quantity, when a buy covers the short. When one operation
+    /// changes the proceeds in several currencies, the first currency is
+    /// reported on this entry and each further currency on an additional entry
+    /// for the same asset that carries only this field.
+    #[wasm_bindgen(getter, js_name = shortProceeds)]
+    pub fn short_proceeds(&self) -> Option<JsShortProceedsOutcome> {
+        self.short_proceeds.clone()
+    }
+
     /// Returns a deep copy of this outcome entry.
     #[wasm_bindgen(js_name = clone)]
     pub fn js_clone(&self) -> JsAccountOutcomeEntry {
@@ -710,6 +795,10 @@ impl JsAccountOutcomeEntry {
             incoming: value.incoming.as_ref().map(JsOutcomeAmount::from_core),
             realized_pnl: value.realized_pnl.as_ref().map(JsPnlOutcome::from_core),
             average_entry_price: value.average_entry_price,
+            short_proceeds: value
+                .short_proceeds
+                .as_ref()
+                .map(JsShortProceedsOutcome::from_core),
         }
     }
 
@@ -726,6 +815,10 @@ impl JsAccountOutcomeEntry {
                 .map(JsPnlOutcome::to_core)
                 .transpose()?,
             average_entry_price: self.average_entry_price,
+            short_proceeds: self
+                .short_proceeds
+                .as_ref()
+                .map(JsShortProceedsOutcome::to_core),
         })
     }
 }

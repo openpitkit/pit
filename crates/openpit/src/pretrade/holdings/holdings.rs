@@ -396,13 +396,9 @@ impl Holdings {
     /// - [`HoldError::ArithmeticOverflow`] if the underlying decimal
     ///   addition or subtraction overflows the value range.
     pub fn try_hold(&self, amount: PositionSize) -> Result<Self, HoldError> {
-        let spendable = if self.held < PositionSize::ZERO {
-            self.available
-                .checked_add(self.held)
-                .map_err(|_| HoldError::ArithmeticOverflow)?
-        } else {
-            self.available
-        };
+        let spendable = self
+            .spendable()
+            .map_err(|_| HoldError::ArithmeticOverflow)?;
         if amount > spendable {
             return Err(HoldError::InsufficientAvailable {
                 available: spendable,
@@ -425,6 +421,20 @@ impl Holdings {
             incoming: self.incoming,
             realized_pnl: self.realized_pnl,
         })
+    }
+
+    /// The amount a hold may take: `available + min(held, 0)`.
+    ///
+    /// A negative `held` (set by a manager-initiated adjustment) is owed back,
+    /// so it reduces what can be spent below `available`.
+    pub(crate) fn spendable(&self) -> Result<PositionSize, AdjustmentOverflowError> {
+        if self.held < PositionSize::ZERO {
+            self.available
+                .checked_add(self.held)
+                .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)
+        } else {
+            Ok(self.available)
+        }
     }
 
     /// Moves `amount` from `available` to `held` without the solvency gate.

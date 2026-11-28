@@ -20,7 +20,7 @@ use super::*;
 use crate::pretrade::RuleMode;
 use crate::{OrderReview, WithOrderReview};
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -372,7 +372,21 @@ impl Slot {
         held: PositionSize::ZERO,
         incoming: PositionSize::ZERO,
     };
+
+    fn spendable(&self) -> PositionSize {
+        self.available
+            .checked_add(self.held.min(PositionSize::ZERO))
+            .expect("spendable funds")
+    }
+
+    fn short(&self) -> PositionSize {
+        let owned = self.available.checked_add(self.held).expect("owned");
+        (-owned).max(PositionSize::ZERO)
+    }
 }
+
+// Reference short-sale proceeds of one (account, shorted asset), by currency.
+type Proceeds = BTreeMap<Asset, PositionSize>;
 
 // One reservation step: the held outflow and incoming inflow of one asset.
 struct Step {
@@ -396,6 +410,41 @@ struct Admission {
     slots: HashMap<Asset, Slot>,
     order: OpenOrder,
     review: Option<RuleMode>,
+}
+
+// The settlement a buy holds without the funds gate: the share of its hold
+// that pays for covering the open short no pending buy covers yet. A
+// track-only hold has no gate, and an instrument settling in the asset it
+// trades covers nothing.
+fn cover_cost(model: &Model, order: &TestOrder, steps: &[Step; 2]) -> PositionSize {
+    let underlying = order.instrument.underlying_asset();
+    let [settlement, base] = steps;
+    if order.side != Side::Buy
+        || model.mode == SpotFundsLimitMode::TrackOnly
+        || underlying == order.instrument.settlement_asset()
+        || base.incoming <= PositionSize::ZERO
+    {
+        return PositionSize::ZERO;
+    }
+    let slot = model.slot(&(order.account_id, underlying.clone()));
+    let uncovered = slot
+        .short()
+        .checked_sub(slot.incoming.max(PositionSize::ZERO))
+        .expect("uncovered short")
+        .max(PositionSize::ZERO);
+    let cover = base.incoming.min(uncovered);
+    if cover == base.incoming {
+        return settlement.held;
+    }
+    PositionSize::new(
+        settlement
+            .held
+            .to_decimal()
+            .checked_mul(cover.to_decimal())
+            .and_then(|value| value.checked_div(base.incoming.to_decimal()))
+            .expect("cover cost"),
+    )
+    .min(settlement.held)
 }
 
 // The policy entries a check produced or must produce, none being Ok.
@@ -442,6 +491,7 @@ struct Model {
     mode: SpotFundsLimitMode,
     limits: HashMap<(AccountId, Asset), PositionSize>,
     slots: HashMap<(AccountId, Asset), Slot>,
+    proceeds: HashMap<(AccountId, Asset), Proceeds>,
     open: Vec<OpenOrder>,
 }
 
@@ -454,6 +504,10 @@ impl Model {
         let price = order.price.expect("model orders carry a price");
         let (quantity, steps) =
             order_steps(order.side, &order.instrument, order.trade_amount, price)?;
+        // A sale that opens a short with negative free funds is restricted,
+        // but its underlying hold then exceeds what the account can spend,
+        // which the funds gate meets first; no verdict here depends on it.
+        let ungated = cover_cost(self, order, &steps);
         // A step that neither holds nor projects does not touch its slot.
         let steps: Vec<Step> = steps
             .into_iter()
@@ -466,11 +520,15 @@ impl Model {
             let pre = self.slot(&key);
             let current = after.get(&step.asset).copied().unwrap_or(pre);
             if !step.held.is_zero() {
-                let spendable = current
-                    .available
-                    .checked_add(current.held.min(PositionSize::ZERO))
-                    .expect("spendable funds");
-                if step.held > spendable {
+                // Only a buy's settlement step carries the cover, and a hold
+                // that only covers is never checked.
+                let gated = if index == 0 {
+                    step.held.checked_sub(ungated).expect("gated hold")
+                } else {
+                    step.held
+                };
+                let checked = ungated.is_zero() || !gated.is_zero();
+                if checked && gated > current.spendable() {
                     match self.mode {
                         SpotFundsLimitMode::Enforce => {
                             return Err(RejectCode::InsufficientFunds);
@@ -551,6 +609,71 @@ impl Model {
         let paid = price
             .calculate_position_size(quantity)
             .expect("trade notional");
+        let underlying = order.instrument.underlying_asset().clone();
+        let settlement = order.instrument.settlement_asset().clone();
+        let shorted = (order.account_id, underlying.clone());
+        // Settled before any leg moves it: a sell's underlying leg goes
+        // first, and a buy's settlement leg is another asset.
+        let before = self.slot(&shorted);
+        let distinct = underlying != settlement;
+        // A sale holds the proceeds of the part below a flat position.
+        let held_proceeds = if distinct && order.side == Side::Sell {
+            let owned = before.available.checked_add(before.held).expect("owned");
+            let long = owned.max(PositionSize::ZERO).min(filled);
+            let short = filled.checked_sub(long).expect("short part");
+            PositionSize::new(
+                price
+                    .to_decimal()
+                    .checked_mul(short.to_decimal())
+                    .expect("short proceeds"),
+            )
+            .max(PositionSize::ZERO)
+        } else {
+            PositionSize::ZERO
+        };
+        // A cover releases its share of every currency held for the short.
+        let mut released = Vec::new();
+        if distinct && order.side == Side::Buy {
+            let short = before.short();
+            let cover = filled.min(short);
+            if !cover.is_zero() {
+                let held = self.proceeds.entry(shorted.clone()).or_default();
+                for (currency, amount) in held.iter_mut() {
+                    let share = if cover == short {
+                        *amount
+                    } else {
+                        PositionSize::new(
+                            amount
+                                .to_decimal()
+                                .checked_mul(cover.to_decimal())
+                                .and_then(|value| value.checked_div(short.to_decimal()))
+                                .expect("released share"),
+                        )
+                        .min(*amount)
+                    };
+                    let remaining = amount.checked_sub(share).expect("remaining proceeds");
+                    // Free cash takes exactly what the proceeds lost, which
+                    // differs from the share when the remainder rounds.
+                    let delta = remaining.checked_sub(*amount).expect("proceeds delta");
+                    *amount = remaining;
+                    released.push((currency.clone(), -delta));
+                }
+                held.retain(|_, amount| !amount.is_zero());
+            }
+        }
+        if !held_proceeds.is_zero() {
+            let held = self.proceeds.entry(shorted.clone()).or_default();
+            let amount = held.entry(settlement.clone()).or_insert(PositionSize::ZERO);
+            *amount = amount.checked_add(held_proceeds).expect("held proceeds");
+        }
+        if self.proceeds.get(&shorted).is_some_and(BTreeMap::is_empty) {
+            self.proceeds.remove(&shorted);
+        }
+        let paid = if order.side == Side::Sell {
+            paid.checked_sub(held_proceeds).expect("free proceeds")
+        } else {
+            paid
+        };
         let (underlying, settlement) = match order.side {
             Side::Buy => (
                 Leg {
@@ -578,6 +701,13 @@ impl Model {
             ),
         };
         self.settle(order, underlying, settlement);
+        for (currency, amount) in released {
+            let slot = self
+                .slots
+                .entry((order.account_id, currency))
+                .or_insert(Slot::ZERO);
+            slot.available = slot.available.checked_add(amount).expect("released");
+        }
     }
 
     fn release(&mut self, order: &OpenOrder, quantity: Quantity) {
@@ -916,6 +1046,7 @@ impl Runner {
                 mode: case.mode,
                 limits,
                 slots,
+                proceeds: HashMap::new(),
                 open: Vec::new(),
             },
             exclusions: case.exclusions,
@@ -1356,6 +1487,14 @@ impl Runner {
                 key.1,
                 step
             );
+            prop_assert_eq!(
+                self.policy.short_proceeds.with(&key, Clone::clone),
+                self.model.proceeds.get(&key).cloned(),
+                "account {} short proceeds of {} after step {}",
+                key.0,
+                key.1,
+                step
+            );
         }
         Ok(())
     }
@@ -1692,7 +1831,9 @@ proptest! {
     // adjustments that may leave a negative held residual, which leaves the
     // short projection undefined. Fills here never exceed their order, so
     // held always covers every drain; the sequence properties check the
-    // over-fill clamp against their model.
+    // over-fill clamp against their model. Everything trades at 1, so the
+    // proceeds held for the short always equal its depth, and a cover
+    // releases exactly what it pays.
     #[test]
     fn short_limit_bounds_every_open_sale(
         depth in 0i64..=20,
@@ -1708,6 +1849,7 @@ proptest! {
         let mut held = 0i64;
         let mut usd = 0i64;
         let mut open = Vec::<i64>::new();
+        let short = |owned: i64| (-owned).max(0);
         seed(&policy, acc, asset("AAPL"), &initial.to_string());
         for (op, amount, index) in operations {
             match op {
@@ -1737,12 +1879,14 @@ proptest! {
                     usd = amount;
                 }
                 6 => {
-                    // A covering buy, filled at once at its lock price.
+                    // A covering buy, filled at once at its lock price. The
+                    // part within the short needs no cash.
                     let request = make_order(acc, instr("AAPL", "USD"), Side::Buy,
                         TradeAmount::Quantity(qty(&amount.to_string())), Some(px("1")));
                     let mut mutations = Mutations::new();
                     let verdict = pre_trade_check(&policy, &request, &mut mutations);
-                    prop_assert_eq!(verdict.is_ok(), usd >= amount);
+                    let cover = amount.min(short(owned));
+                    prop_assert_eq!(verdict.is_ok(), usd >= amount - cover);
                     if let Err(err) = &verdict {
                         prop_assert_eq!(err[0].code, RejectCode::InsufficientFunds);
                         prop_assert!(!mutations.rollback_all().callback_failed());
@@ -1752,7 +1896,7 @@ proptest! {
                             Some(Trade { price: px("1"), quantity: qty(&amount.to_string()) }),
                             Quantity::ZERO, true, Some(pre_trade_lock(px("1"))));
                         prop_assert!(report_blocks(&policy, &report).is_empty());
-                        usd -= amount;
+                        usd -= amount - cover;
                         owned += amount;
                     }
                 }
@@ -1762,12 +1906,15 @@ proptest! {
                     // position stays non-negative, inside every depth.
                     let available = amount % 7 + 2;
                     let residual = amount % 5 - 2;
-                    let adjustment = all_fields_adj(asset("AAPL"),
+                    // The short goes, so its proceeds go with it.
+                    let adjustment = proceeds_adj(all_fields_adj(asset("AAPL"),
                         Some(AdjustmentAmount::Absolute(ps(&available.to_string()))),
                         Some(AdjustmentAmount::Absolute(ps(&residual.to_string()))),
-                        Some(AdjustmentAmount::Absolute(PositionSize::ZERO)));
+                        Some(AdjustmentAmount::Absolute(PositionSize::ZERO))),
+                        "USD", AdjustmentAmount::Absolute(PositionSize::ZERO));
                     let mut mutations = Mutations::with_capacity(1);
-                    let _ = run_adjustment(&policy, acc, &adjustment, &mut mutations);
+                    run_proceeds_adjustment(&policy, acc, &adjustment, &mut mutations)
+                        .expect("a rewrite clearing the proceeds must pass");
                     let _ = mutations.commit_all();
                     owned = available + residual;
                     held = residual;
@@ -1785,19 +1932,25 @@ proptest! {
                     prop_assert!(report_blocks(&policy, &report).is_empty());
                     let drained = if cancel { open[i] } else { fill };
                     held -= drained;
+                    // Only the part sold from a long position is free cash.
+                    usd += owned.clamp(0, fill);
                     owned -= fill;
                     if final_report {
                         open.swap_remove(i);
                     } else {
                         open[i] -= fill;
                     }
-                    usd += fill;
                 }
             }
             let actual = holdings_of(&policy, acc, &asset("AAPL")).unwrap_or_else(Holdings::zero);
             prop_assert_eq!(actual.held(), ps(&held.to_string()));
             prop_assert_eq!(actual.available(), ps(&(owned - held).to_string()));
             prop_assert_eq!(actual.incoming(), PositionSize::ZERO);
+            let cash = holdings_of(&policy, acc, &asset("USD")).unwrap_or_else(Holdings::zero);
+            prop_assert_eq!(cash.available(), ps(&usd.to_string()));
+            let proceeds = policy.short_proceeds.with(&(acc, asset("AAPL")), Clone::clone);
+            prop_assert_eq!(proceeds, (short(owned) > 0)
+                .then(|| [(asset("USD"), ps(&short(owned).to_string()))].into_iter().collect()));
             // Every open sale filling in full still stays within the depth.
             prop_assert!(owned - open.iter().sum::<i64>() >= -depth);
         }

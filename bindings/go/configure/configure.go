@@ -623,8 +623,17 @@ func (c Configurator) SpotFundsPositionLimit(
 // position limit on the same asset still bounds both directions. A Reject
 // breach rejects with PositionLimitExceeded at Order scope. A review breach
 // adds a PositionLimitExceeded review mark with the depth's mode. A short
-// depth never authorizes spending the quote asset. A change applies from the
-// next order and does not re-evaluate open reservations.
+// depth never authorizes spending the quote asset: the proceeds of the part of
+// a sale beyond inventory are held apart from free funds until a buy covers
+// the short. A cover within the open short is never refused for funds; it
+// releases the held proceeds in proportion to the covered quantity and
+// settles the rest of its cost in free funds, even below zero. While free
+// funds in the settlement currency are negative, a new short sale fails with
+// ShortSaleRestriction in the order's limit mode.
+// accountadjustment.AccountOutcomeEntry.ShortProceeds reports each change of
+// the held proceeds, and model.AccountAdjustmentBalanceOperation's
+// ShortProceeds corrects them. A change applies from the next order and does
+// not re-evaluate open reservations.
 //
 // optional.Some pins or replaces this mode's depth; optional.None clears only
 // this mode's depth. Other modes' depths are unchanged. With no depth left for

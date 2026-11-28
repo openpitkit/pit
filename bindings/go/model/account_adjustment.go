@@ -42,6 +42,8 @@ type AccountAdjustment struct {
 type retainAccountAdjustment struct {
 	// Balance-operation asset.
 	BalanceOperationAsset param.Asset
+	// Balance-operation short-sale proceeds currency.
+	BalanceOperationShortProceedsCurrency param.Asset
 	// Position-operation instrument (holds two assets: underlying + settlement).
 	PositionOperationInstrument param.Instrument
 	// Position-operation collateral asset.
@@ -139,6 +141,7 @@ func (a AccountAdjustment) BalanceOperation() optional.Option[AccountAdjustmentB
 		native.AccountAdjustmentGetBalanceOperation(a.value),
 	)
 	child.retainAsset = a.retain.BalanceOperationAsset
+	child.retainShortProceedsCurrency = a.retain.BalanceOperationShortProceedsCurrency
 	return optional.Some(child)
 }
 
@@ -149,6 +152,7 @@ func (a *AccountAdjustment) EnsureBalanceOperationView() AccountAdjustmentBalanc
 	result := newAccountAdjustmentBalanceOperationView(
 		native.AccountAdjustmentGetBalanceOperationView(&a.value),
 		&a.retain.BalanceOperationAsset,
+		&a.retain.BalanceOperationShortProceedsCurrency,
 	)
 	a.retain.PositionOperationInstrument = param.Instrument{}
 	a.retain.PositionOperationCollateralAsset = param.Asset{}
@@ -164,6 +168,7 @@ func (a *AccountAdjustment) SetBalanceOperationAndUnsetOtherOperations(
 	// Propagate asset retention from the inner value struct so the C buffer
 	// stays alive even after the caller's local `operation` is collected.
 	a.retain.BalanceOperationAsset = operation.retainAsset
+	a.retain.BalanceOperationShortProceedsCurrency = operation.retainShortProceedsCurrency
 	a.retain.PositionOperationInstrument = param.Instrument{}
 	a.retain.PositionOperationCollateralAsset = param.Asset{}
 }
@@ -172,6 +177,7 @@ func (a *AccountAdjustment) SetBalanceOperationAndUnsetOtherOperations(
 func (a *AccountAdjustment) UnsetBalanceOperation() {
 	native.AccountAdjustmentUnsetBalanceOperation(&a.value)
 	a.retain.BalanceOperationAsset = param.Asset{}
+	a.retain.BalanceOperationShortProceedsCurrency = param.Asset{}
 }
 
 // PositionOperation returns the optional position operation. It is set only
@@ -198,6 +204,7 @@ func (a *AccountAdjustment) EnsurePositionOperationView() AccountAdjustmentPosit
 		&a.retain.PositionOperationCollateralAsset,
 	)
 	a.retain.BalanceOperationAsset = param.Asset{}
+	a.retain.BalanceOperationShortProceedsCurrency = param.Asset{}
 	return result
 }
 
@@ -212,6 +219,7 @@ func (a *AccountAdjustment) SetPositionOperationAndUnsetOtherOperations(
 	a.retain.PositionOperationInstrument = operation.retainInstrument
 	a.retain.PositionOperationCollateralAsset = operation.retainCollateralAsset
 	a.retain.BalanceOperationAsset = param.Asset{}
+	a.retain.BalanceOperationShortProceedsCurrency = param.Asset{}
 }
 
 // UnsetPositionOperation clears the position operation.
@@ -324,10 +332,40 @@ func (a AccountAdjustment) Handle() native.AccountAdjustment {
 type AccountAdjustmentBalanceOperation struct {
 	value native.AccountAdjustmentBalanceOperation
 
-	// retainAsset keeps the Asset alive while the C struct's OpenPitStringView
-	// points to its C-heap buffer.  See AccountAdjustment for the full
-	// explanation of the retain pattern.
-	retainAsset param.Asset
+	// retainAsset and retainShortProceedsCurrency keep the Assets alive while
+	// the C struct's OpenPitStringView fields point to their C-heap buffers.
+	// See AccountAdjustment for the full explanation of the retain pattern.
+	retainAsset                 param.Asset
+	retainShortProceedsCurrency param.Asset
+}
+
+// AccountAdjustmentShortProceeds is a correction of the short-sale proceeds
+// held for a balance slot's open short, in one currency.
+//
+// Only a slot with an open short may hold proceeds, and the resulting amount
+// must not be negative; the engine rejects the adjustment otherwise.
+type AccountAdjustmentShortProceeds struct {
+	// Currency the proceeds are held in.
+	Currency param.Asset
+	// Amount is the absolute amount or delta to apply to the held proceeds.
+	Amount param.AdjustmentAmount
+}
+
+func newAccountAdjustmentShortProceedsFromHandle(
+	handle native.AccountAdjustmentShortProceeds,
+) optional.Option[AccountAdjustmentShortProceeds] {
+	amount, ok := param.NewAdjustmentAmountFromHandle(
+		native.AccountAdjustmentShortProceedsGetAmount(handle),
+	).Get()
+	if !ok {
+		return optional.None[AccountAdjustmentShortProceeds]()
+	}
+	// An unset currency reads back as the zero Asset it was set from; the
+	// engine rejects such a correction.
+	currency := param.NewAssetFromHandle(
+		native.AccountAdjustmentShortProceedsGetCurrency(handle),
+	).Or(param.Asset{})
+	return optional.Some(AccountAdjustmentShortProceeds{Currency: currency, Amount: amount})
 }
 
 // AccountAdjustmentBalanceOperationValues holds the optional fields of a
@@ -336,6 +374,7 @@ type AccountAdjustmentBalanceOperationValues struct {
 	Asset             optional.Option[param.Asset]
 	AverageEntryPrice optional.Option[param.Price]
 	RealizedPnl       optional.Option[PnlState]
+	ShortProceeds     optional.Option[AccountAdjustmentShortProceeds]
 }
 
 // NewAccountAdjustmentBalanceOperation creates a new zeroed balance operation.
@@ -363,6 +402,7 @@ func newAccountAdjustmentBalanceOperation(
 func (o *AccountAdjustmentBalanceOperation) Reset() {
 	native.AccountAdjustmentBalanceOperationReset(&o.value)
 	o.retainAsset = param.Asset{}
+	o.retainShortProceedsCurrency = param.Asset{}
 }
 
 // Values returns a copy of the current balance operation fields.
@@ -371,6 +411,7 @@ func (o AccountAdjustmentBalanceOperation) Values() AccountAdjustmentBalanceOper
 		Asset:             o.Asset(),
 		AverageEntryPrice: o.AverageEntryPrice(),
 		RealizedPnl:       o.RealizedPnl(),
+		ShortProceeds:     o.ShortProceeds(),
 	}
 }
 
@@ -393,6 +434,9 @@ func (o *AccountAdjustmentBalanceOperation) setValues(
 	}
 	if value, ok := values.RealizedPnl.Get(); ok {
 		o.SetRealizedPnl(value)
+	}
+	if value, ok := values.ShortProceeds.Get(); ok {
+		o.SetShortProceeds(value)
 	}
 }
 
@@ -455,28 +499,62 @@ func (o *AccountAdjustmentBalanceOperation) UnsetRealizedPnl() {
 	native.AccountAdjustmentBalanceOperationUnsetRealizedPnl(&o.value)
 }
 
+// ShortProceeds returns the optional correction of the short-sale proceeds
+// held for this asset slot's open short.
+func (o AccountAdjustmentBalanceOperation) ShortProceeds() optional.Option[AccountAdjustmentShortProceeds] {
+	value := newAccountAdjustmentShortProceedsFromHandle(
+		native.AccountAdjustmentBalanceOperationGetShortProceeds(o.value),
+	)
+	runtime.KeepAlive(o.retainShortProceedsCurrency)
+	return value
+}
+
+// SetShortProceeds sets the correction of the short-sale proceeds held for
+// this asset slot's open short, in one currency.
+func (o *AccountAdjustmentBalanceOperation) SetShortProceeds(value AccountAdjustmentShortProceeds) {
+	native.AccountAdjustmentBalanceOperationSetShortProceeds(
+		&o.value,
+		value.Currency.Handle(),
+		value.Amount.Handle(),
+	)
+	o.retainShortProceedsCurrency = value.Currency
+}
+
+// UnsetShortProceeds clears the short-sale proceeds correction.
+func (o *AccountAdjustmentBalanceOperation) UnsetShortProceeds() {
+	native.AccountAdjustmentBalanceOperationUnsetShortProceeds(&o.value)
+	o.retainShortProceedsCurrency = param.Asset{}
+}
+
 // AccountAdjustmentBalanceOperationView is a mutable view into a balance
 // operation owned by an AccountAdjustment.
 type AccountAdjustmentBalanceOperationView struct {
 	ref *native.AccountAdjustmentBalanceOperation
-	// retainAsset points to the owning AccountAdjustment's balance-operation
-	// retention field so that SetAsset/UnsetAsset on the view propagate
-	// retention to the parent without requiring the caller to hold the Asset
-	// separately.
-	retainAsset *param.Asset
+	// retainAsset and retainShortProceedsCurrency point to the owning
+	// AccountAdjustment's balance-operation retention fields so that setters
+	// on the view propagate retention to the parent without requiring the
+	// caller to hold the Assets separately.
+	retainAsset                 *param.Asset
+	retainShortProceedsCurrency *param.Asset
 }
 
 func newAccountAdjustmentBalanceOperationView(
 	ref *native.AccountAdjustmentBalanceOperation,
 	retainAsset *param.Asset,
+	retainShortProceedsCurrency *param.Asset,
 ) AccountAdjustmentBalanceOperationView {
-	return AccountAdjustmentBalanceOperationView{ref: ref, retainAsset: retainAsset}
+	return AccountAdjustmentBalanceOperationView{
+		ref:                         ref,
+		retainAsset:                 retainAsset,
+		retainShortProceedsCurrency: retainShortProceedsCurrency,
+	}
 }
 
 // Reset zeroes out the balance operation view.
 func (o *AccountAdjustmentBalanceOperationView) Reset() {
 	native.AccountAdjustmentBalanceOperationReset(o.ref)
 	*o.retainAsset = param.Asset{}
+	*o.retainShortProceedsCurrency = param.Asset{}
 }
 
 // Asset returns the optional balance-operation asset from the view.
@@ -536,6 +614,35 @@ func (o *AccountAdjustmentBalanceOperationView) SetRealizedPnl(value PnlState) {
 // UnsetRealizedPnl clears the realized-PnL correction from the view.
 func (o *AccountAdjustmentBalanceOperationView) UnsetRealizedPnl() {
 	native.AccountAdjustmentBalanceOperationUnsetRealizedPnl(o.ref)
+}
+
+// ShortProceeds returns the optional correction of the short-sale proceeds
+// held for this asset slot's open short, from the view.
+func (o AccountAdjustmentBalanceOperationView) ShortProceeds() optional.Option[AccountAdjustmentShortProceeds] {
+	value := newAccountAdjustmentShortProceedsFromHandle(
+		native.AccountAdjustmentBalanceOperationGetShortProceeds(*o.ref),
+	)
+	runtime.KeepAlive(o.retainShortProceedsCurrency)
+	return value
+}
+
+// SetShortProceeds sets the correction of the short-sale proceeds held for
+// this asset slot's open short, in one currency, on the view.
+func (o *AccountAdjustmentBalanceOperationView) SetShortProceeds(
+	value AccountAdjustmentShortProceeds,
+) {
+	native.AccountAdjustmentBalanceOperationSetShortProceeds(
+		o.ref,
+		value.Currency.Handle(),
+		value.Amount.Handle(),
+	)
+	*o.retainShortProceedsCurrency = value.Currency
+}
+
+// UnsetShortProceeds clears the short-sale proceeds correction from the view.
+func (o *AccountAdjustmentBalanceOperationView) UnsetShortProceeds() {
+	native.AccountAdjustmentBalanceOperationUnsetShortProceeds(o.ref)
+	*o.retainShortProceedsCurrency = param.Asset{}
 }
 
 //------------------------------------------------------------------------------

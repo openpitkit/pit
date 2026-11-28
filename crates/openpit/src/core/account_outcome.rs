@@ -160,6 +160,27 @@ pub struct AccountOutcomeEntry {
     /// [`Self::realized_pnl`] and does not halt account PnL; later operations
     /// omit the unchanged position halt until an explicit force-set re-arms it.
     pub average_entry_price: Option<Price>,
+    /// Change of the short-sale proceeds held for this asset's open short in
+    /// one currency, or `None` when the operation left them unchanged.
+    ///
+    /// Proceeds of the part of a sale that takes the position below zero are
+    /// held apart from free funds and released to them, in proportion to the
+    /// covered quantity, when a buy covers the short. When one operation
+    /// changes the proceeds in several currencies, the first currency is
+    /// reported on this entry and each further currency on an additional
+    /// entry for the same asset that carries only this field.
+    pub short_proceeds: Option<ShortProceedsOutcome>,
+}
+
+/// Short-sale proceeds of one asset's open short in one currency.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortProceedsOutcome {
+    /// Currency the proceeds are held in: the settlement asset of the sales
+    /// that produced them.
+    pub currency: Asset,
+    /// Change of the held proceeds and their amount after the operation; see
+    /// [`OutcomeAmount`].
+    pub amount: OutcomeAmount,
 }
 
 /// Account position outcome with the group tag of the business entity that

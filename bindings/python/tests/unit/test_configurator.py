@@ -2399,6 +2399,100 @@ def test_spot_funds_short_limit_reconfigures_sales() -> None:
 
 
 @pytest.mark.unit
+def test_spot_funds_short_sale_holds_proceeds_until_covered() -> None:
+    policies = openpit.pretrade.policies
+    account_id = openpit.param.AccountId.from_int(99224417)
+    engine = (
+        openpit.Engine.builder().no_sync().builtin(policies.build_spot_funds()).build()
+    )
+    engine.configure().spot_funds(
+        policies.SpotFundsBuilder.NAME,
+        short_limits=[
+            policies.SpotFundsPositionLimitEntry(
+                account_id,
+                openpit.param.Asset("AAPL"),
+                openpit.param.Quantity("1"),
+            )
+        ],
+    )
+    sale = conftest.make_order(
+        side=openpit.param.Side.SELL,
+        account_id=account_id,
+        price=openpit.param.Price("100"),
+    )
+    admitted = engine.execute_pre_trade(order=sale)
+    assert admitted.ok and admitted.reservation is not None
+    lock = admitted.reservation.lock
+    admitted.reservation.commit()
+    filled = engine.apply_execution_report(
+        report=openpit.ExecutionReport(
+            operation=openpit.ExecutionReportOperation(
+                instrument=openpit.Instrument("AAPL", "USD"),
+                side=openpit.param.Side.SELL,
+                account_id=account_id,
+            ),
+            fill=openpit.ExecutionReportFillDetails(
+                last_trade=openpit.param.Trade(
+                    price=openpit.param.Price("100"),
+                    quantity=openpit.param.Quantity("1"),
+                ),
+                remaining_reserved_quantity=openpit.param.Quantity(0),
+                lock=lock,
+                is_final=True,
+            ),
+        )
+    )
+    held = [
+        outcome.entry
+        for outcome in filled.account_adjustments
+        if outcome.entry.short_proceeds is not None
+    ]
+    assert len(held) == 1
+    assert held[0].asset == "AAPL"
+    assert held[0].short_proceeds is not None
+    assert held[0].short_proceeds.currency == "USD"
+    assert str(held[0].short_proceeds.amount.delta) == "100"
+    assert str(held[0].short_proceeds.amount.absolute) == "100"
+    usd = [
+        outcome.entry
+        for outcome in filled.account_adjustments
+        if outcome.entry.asset == "USD" and outcome.entry.balance is not None
+    ]
+    assert not usd, "the proceeds of a short sale are not free funds"
+
+    def correct(asset: str, amount: openpit.param.AdjustmentAmount) -> object:
+        return engine.apply_account_adjustment(
+            account_id=account_id,
+            adjustments=[
+                openpit.AccountAdjustment(
+                    operation=openpit.account_adjustment.BalanceOperation(
+                        asset=openpit.param.Asset(asset),
+                        short_proceeds=openpit.account_adjustment.ShortProceeds(
+                            currency=openpit.param.Asset("USD"),
+                            amount=amount,
+                        ),
+                    ),
+                )
+            ],
+        )
+
+    corrected = correct(
+        "AAPL",
+        openpit.param.AdjustmentAmount.delta(openpit.param.PositionSize("5")),
+    )
+    assert corrected.ok
+    proceeds = corrected.outcomes[0].entry.short_proceeds
+    assert proceeds is not None
+    assert str(proceeds.amount.absolute) == "105"
+    flat = correct(
+        "MSFT",
+        openpit.param.AdjustmentAmount.absolute(openpit.param.PositionSize("1")),
+    )
+    assert not flat.ok
+    assert flat.rejects[0].code == openpit.pretrade.RejectCode.INVALID_FIELD_VALUE
+
+
+@pytest.mark.unit
 def test_spot_funds_short_limit_duplicate_is_atomic() -> None:
     policies = openpit.pretrade.policies
     account_id = openpit.param.AccountId.from_int(99224416)

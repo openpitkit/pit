@@ -36,6 +36,7 @@ export {
   PnlHaltReason,
   PnlOutcome,
   PnlOutcomeAmount,
+  ShortProceedsOutcome,
 } from "../wasm/openpit_js.js";
 
 export type { PnlHaltReasonKind } from "../wasm/openpit_js.js";

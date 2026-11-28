@@ -38,7 +38,10 @@ import {
   Price,
   TradeAmount,
 } from "@openpit/engine/param";
-import { type OrderInit } from "@openpit/engine/model";
+import {
+  AccountAdjustmentShortProceeds,
+  type OrderInit,
+} from "@openpit/engine/model";
 import { Lock, PnlHaltReason } from "@openpit/engine/pretrade";
 import { RuleMode } from "@openpit/engine/reject";
 import {
@@ -1779,6 +1782,58 @@ describe("runtime configurator", () => {
     expect(engine.executePreTrade(sale).rejects[0]?.code).toBe(
       "InsufficientFunds",
     );
+  });
+
+  it("holds short-sale proceeds and corrects them by adjustment", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const sold = applySpotFundsFill(engine, ACCOUNT, "SELL");
+    const held = sold.accountAdjustments.filter(
+      (outcome) => outcome.entry.shortProceeds !== undefined,
+    );
+    expect(held).toHaveLength(1);
+    expect(held[0]?.entry.asset).toBe("AAPL");
+    expect(held[0]?.entry.shortProceeds?.currency).toBe("USD");
+    expect(held[0]?.entry.shortProceeds?.amount.delta.toString()).toBe("100");
+    expect(held[0]?.entry.shortProceeds?.amount.absolute.toString()).toBe(
+      "100",
+    );
+    expect(
+      sold.accountAdjustments.some(
+        (outcome) =>
+          outcome.entry.asset === "USD" && outcome.entry.balance !== undefined,
+      ),
+    ).toBe(false);
+
+    const correct = (asset: string, amount: AdjustmentAmount) =>
+      engine.applyAccountAdjustment(ACCOUNT, [
+        {
+          operation: {
+            asset,
+            shortProceeds: new AccountAdjustmentShortProceeds("USD", amount),
+          },
+        },
+      ]);
+    const corrected = correct("AAPL", AdjustmentAmount.delta("5"));
+    expect(corrected.ok).toBe(true);
+    expect(
+      corrected.outcomes[0]?.entry.shortProceeds?.amount.absolute.toString(),
+    ).toBe("105");
+    const flat = correct("MSFT", AdjustmentAmount.absolute("1"));
+    expect(flat.ok).toBe(false);
+    expect(flat.rejects[0]?.code).toBe("InvalidFieldValue");
+    expect(() =>
+      engine.applyAccountAdjustment(ACCOUNT, [
+        {
+          operation: {
+            asset: "AAPL",
+            shortProceeds: {
+              currency: "USD",
+              amount: "5" as unknown as AdjustmentAmount,
+            },
+          },
+        },
+      ]),
+    ).toThrow(TypeError);
   });
 
   it("rejects a duplicate short limit atomically", () => {

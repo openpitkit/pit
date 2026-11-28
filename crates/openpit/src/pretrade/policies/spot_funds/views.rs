@@ -68,6 +68,7 @@ pub(super) struct AdjustmentRequestView {
     pub(super) incoming: Option<AdjustmentAmount>,
     pub(super) incoming_lower: Option<PositionSize>,
     pub(super) incoming_upper: Option<PositionSize>,
+    pub(super) short_proceeds: Option<crate::core::AccountAdjustmentShortProceeds>,
 }
 
 /// View over an execution report required for post-trade settlement.
@@ -125,11 +126,15 @@ impl LegDelta {
 /// direction; a cancel releases the unfilled reserved remainder. The two
 /// per-asset accumulators feed the final
 /// [`crate::core::AccountAdjustmentOutcome`]
-/// entries.
+/// entries. `other` collects the assets outside the instrument that the report
+/// moves: a fee currency, or a currency of short-sale proceeds a cover
+/// releases. `short_proceeds` collects the changes of the proceeds held for the
+/// underlying asset's open short, one entry per currency.
 pub(super) struct FillCancelDeltas {
     pub(super) underlying: LegDelta,
     pub(super) settlement: LegDelta,
-    pub(super) fee: Option<(Asset, LegDelta)>,
+    pub(super) other: Vec<(Asset, LegDelta)>,
+    pub(super) short_proceeds: Vec<super::short_proceeds::ShortProceedsChange>,
 }
 
 impl FillCancelDeltas {
@@ -137,7 +142,8 @@ impl FillCancelDeltas {
         Self {
             underlying: LegDelta::new(),
             settlement: LegDelta::new(),
-            fee: None,
+            other: Vec::new(),
+            short_proceeds: Vec::new(),
         }
     }
 
@@ -148,21 +154,26 @@ impl FillCancelDeltas {
         }
     }
 
-    pub(super) fn fee_leg_mut(
+    /// The accumulator of `asset`: an instrument leg, or an entry of `other`.
+    pub(super) fn asset_leg_mut(
         &mut self,
-        fee_currency: &Asset,
+        asset: &Asset,
         underlying_asset: &Asset,
         settlement_asset: &Asset,
     ) -> &mut LegDelta {
-        if fee_currency == underlying_asset {
+        if asset == underlying_asset {
             return &mut self.underlying;
         }
-        if fee_currency == settlement_asset {
+        if asset == settlement_asset {
             return &mut self.settlement;
         }
-        let (_, leg) = self
-            .fee
-            .get_or_insert_with(|| (fee_currency.clone(), LegDelta::new()));
-        leg
+        let index = match self.other.iter().position(|(other, _)| other == asset) {
+            Some(index) => index,
+            None => {
+                self.other.push((asset.clone(), LegDelta::new()));
+                self.other.len() - 1
+            }
+        };
+        &mut self.other[index].1
     }
 }

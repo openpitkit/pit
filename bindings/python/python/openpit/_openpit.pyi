@@ -1472,8 +1472,9 @@ class AccountAdjustmentBalanceOperation:
         asset: param.Asset | None = None,
         average_entry_price: param.Price | None = None,
         realized_pnl: param.Pnl | PnlHaltReason | None = None,
+        short_proceeds: AccountAdjustmentShortProceeds | None = None,
     ) -> None:
-        _ = (asset, average_entry_price, realized_pnl)
+        _ = (asset, average_entry_price, realized_pnl, short_proceeds)
 
     @property
     def asset(self) -> param.Asset | None: ...
@@ -1494,6 +1495,31 @@ class AccountAdjustmentBalanceOperation:
 
     @realized_pnl.setter
     def realized_pnl(self, value: param.Pnl | PnlHaltReason | None) -> None: ...
+    @property
+    def short_proceeds(self) -> AccountAdjustmentShortProceeds | None:
+        """Optional correction of the short-sale proceeds held for the asset."""
+
+    @short_proceeds.setter
+    def short_proceeds(self, value: AccountAdjustmentShortProceeds | None) -> None: ...
+
+class AccountAdjustmentShortProceeds:
+    """Correction of the short-sale proceeds held for an open short."""
+
+    def __init__(
+        self,
+        *,
+        currency: param.Asset,
+        amount: AdjustmentAmount,
+    ) -> None:
+        _ = (currency, amount)
+
+    @property
+    def currency(self) -> param.Asset:
+        """Currency the proceeds are held in."""
+
+    @property
+    def amount(self) -> AdjustmentAmount:
+        """Absolute amount or delta to apply to the held proceeds."""
 
 class AccountAdjustmentPositionOperation:
     """Derivatives-like position account-adjustment operation group."""
@@ -2165,6 +2191,23 @@ class AccountPnlOutcome:
     def halt_reason(self) -> PnlHaltReason | None:
         """Why PnL is unavailable, or ``None`` when available."""
 
+class ShortProceedsOutcome:
+    """Short-sale proceeds of one asset's open short in one currency."""
+
+    def __init__(
+        self,
+        *,
+        currency: str,
+        amount: OutcomeAmount,
+    ) -> None: ...
+    @property
+    def currency(self) -> str:
+        """Currency the proceeds are held in: the settlement asset of sales."""
+
+    @property
+    def amount(self) -> OutcomeAmount:
+        """Change of the held proceeds and their amount after the operation."""
+
 class AccountOutcomeEntry:
     """Account position outcome for one asset."""
 
@@ -2177,6 +2220,7 @@ class AccountOutcomeEntry:
         incoming: OutcomeAmount | None = None,
         realized_pnl: PnlOutcome | None = None,
         average_entry_price: param.Price | None = None,
+        short_proceeds: ShortProceedsOutcome | None = None,
     ) -> None: ...
     @property
     def asset(self) -> str:
@@ -2214,6 +2258,19 @@ class AccountOutcomeEntry:
 
         ``None`` means average entry price was not tracked or not emitted.
         Missing inputs may prevent the operation from emitting an average.
+        """
+
+    @property
+    def short_proceeds(self) -> ShortProceedsOutcome | None:
+        """Change of the short-sale proceeds held for this asset's open short.
+
+        ``None`` when the operation left them unchanged. Proceeds of the part
+        of a sale that takes the position below zero are held apart from free
+        funds and released to them, in proportion to the covered quantity,
+        when a buy covers the short. When one operation changes the proceeds
+        in several currencies, the first currency is reported on this entry
+        and each further currency on an additional entry for the same asset
+        that carries only this field.
         """
 
 class AccountAdjustmentOutcome:

@@ -673,7 +673,9 @@ impl SpotFundsSettings {
     /// The inclusive limit counts outstanding sales. It also applies in
     /// track-only mode. A position limit still bounds both directions.
     /// Clearing the last short limit restores ordinary funds checks for
-    /// sales. This setting never authorizes spending the quote asset.
+    /// sales. This setting never authorizes spending the quote asset: the
+    /// proceeds of the part of a sale beyond inventory stay held until a buy
+    /// covers the short; see [`SpotFundsPolicy`](super::SpotFundsPolicy).
     pub fn set_short_limit(
         &mut self,
         account_id: AccountId,

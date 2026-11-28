@@ -73,12 +73,46 @@ struct OutcomeAmount {
 };
 
 //------------------------------------------------------------------------------
+// ShortProceedsOutcome
+
+/// Short-sale proceeds of one asset's open short in one currency.
+struct ShortProceedsOutcome {
+  /// Currency the proceeds are held in: the settlement asset of the sales
+  /// that produced them.
+  param::Asset currency;
+  /// Change of the held proceeds and their amount after the operation.
+  OutcomeAmount amount;
+
+  ShortProceedsOutcome(param::Asset proceedsCurrency,
+                       OutcomeAmount proceedsAmount)
+      : currency(std::move(proceedsCurrency)), amount(proceedsAmount) {}
+
+ private:
+  friend class ::openpit::detail::NativeAccess;
+
+  [[nodiscard]] static ShortProceedsOutcome FromRaw(
+      const OpenPitShortProceedsOutcome& raw) {
+    return ShortProceedsOutcome(
+        ::openpit::detail::FromNative<param::Asset>(raw.currency),
+        ::openpit::detail::FromNative<OutcomeAmount>(raw.amount));
+  }
+
+  // Borrows this object's currency bytes; valid only while it stays alive.
+  [[nodiscard]] OpenPitShortProceedsOutcome Native() const noexcept {
+    OpenPitShortProceedsOutcome raw{};
+    raw.currency = ::openpit::detail::Native(currency);
+    raw.amount = ::openpit::detail::Native(amount);
+    return raw;
+  }
+};
+
+//------------------------------------------------------------------------------
 // AccountOutcomeEntry
 
 // Per-asset outcome an adjustment produced: the affected `asset` plus the
-// settled `balance`, `held`, `incoming`, realized PnL, and average-entry-price
-// amounts. Each amount is absent (empty optional) when its C `is_set` flag is
-// false.
+// settled `balance`, `held`, `incoming`, realized PnL, average-entry-price and
+// short-sale proceeds amounts. Each amount is absent (empty optional) when its
+// C `is_set` flag is false.
 struct AccountOutcomeEntry {
   param::Asset asset;
   std::optional<OutcomeAmount> balance;
@@ -94,6 +128,15 @@ struct AccountOutcomeEntry {
   std::optional<PnlOutcome> realizedPnl;
   /// Account-currency average entry price after the adjustment.
   std::optional<param::Price> averageEntryPrice;
+  /// Change of the short-sale proceeds held for this asset's open short; empty
+  /// when the operation left them unchanged. Proceeds of the part of a sale
+  /// that takes the position below zero are held apart from free funds and
+  /// released to them, in proportion to the covered quantity, when a buy
+  /// covers the short. When one operation changes the proceeds in several
+  /// currencies, the first currency is reported on this entry and each further
+  /// currency on an additional entry for the same asset that carries only this
+  /// field.
+  std::optional<ShortProceedsOutcome> shortProceeds;
 
   explicit AccountOutcomeEntry(param::Asset entryAsset)
       : asset(std::move(entryAsset)) {}
@@ -113,10 +156,15 @@ struct AccountOutcomeEntry {
       out.averageEntryPrice = ::openpit::detail::FromNative<param::Price>(
           raw.average_entry_price.value);
     }
+    if (raw.short_proceeds.is_set) {
+      out.shortProceeds = ::openpit::detail::FromNative<ShortProceedsOutcome>(
+          raw.short_proceeds.value);
+    }
     return out;
   }
 
-  // Borrows this object's asset bytes; valid only while it stays alive.
+  // Borrows this object's asset and proceeds currency bytes; valid only while
+  // it stays alive.
   [[nodiscard]] OpenPitAccountOutcomeEntry Native() const {
     OpenPitAccountOutcomeEntry raw{};
     raw.asset = ::openpit::detail::Native(asset);
@@ -128,6 +176,10 @@ struct AccountOutcomeEntry {
       raw.average_entry_price.value =
           ::openpit::detail::Native(*averageEntryPrice);
       raw.average_entry_price.is_set = true;
+    }
+    if (shortProceeds) {
+      raw.short_proceeds.value = ::openpit::detail::Native(*shortProceeds);
+      raw.short_proceeds.is_set = true;
     }
     return raw;
   }

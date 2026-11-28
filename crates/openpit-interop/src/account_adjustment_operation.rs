@@ -19,10 +19,11 @@
 
 use openpit::param::{AdjustmentAmount, Asset, Leverage, PositionMode, Price};
 use openpit::{
-    HasAccountAdjustmentBalance, HasAccountAdjustmentBalanceAverageEntryPrice,
-    HasAccountAdjustmentPnlOperation, HasAccountAdjustmentPositionLeverage, HasAverageEntryPrice,
-    HasBalanceAsset, HasCollateralAsset, HasPositionInstrument, HasPositionMode, Instrument,
-    PnlState, RequestFieldAccessError,
+    AccountAdjustmentShortProceeds, HasAccountAdjustmentBalance,
+    HasAccountAdjustmentBalanceAverageEntryPrice, HasAccountAdjustmentPnlOperation,
+    HasAccountAdjustmentPositionLeverage, HasAverageEntryPrice, HasBalanceAsset,
+    HasCollateralAsset, HasPositionInstrument, HasPositionMode, Instrument, PnlState,
+    RequestFieldAccessError,
 };
 
 /// Populated balance-adjustment operation with individually-optional fields.
@@ -37,6 +38,9 @@ pub struct PopulatedBalanceOperation {
     pub average_entry_price: Option<Price>,
     /// Realized PnL correction (optional, denominated in the account currency).
     pub realized_pnl: Option<PnlState>,
+    /// Correction of the short-sale proceeds held for the slot's open short
+    /// (optional).
+    pub short_proceeds: Option<AccountAdjustmentShortProceeds>,
 }
 
 /// Populated position-adjustment operation with individually-optional fields.
@@ -88,6 +92,15 @@ impl HasAccountAdjustmentBalance for PopulatedAccountAdjustmentOperation {
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         match self {
             Self::Balance(operation) => Ok(operation.realized_pnl),
+            Self::Position(_) | Self::AccountPnl(_) => Ok(None),
+        }
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        match self {
+            Self::Balance(operation) => Ok(operation.short_proceeds.clone()),
             Self::Position(_) | Self::AccountPnl(_) => Ok(None),
         }
     }
@@ -213,6 +226,15 @@ impl HasAccountAdjustmentBalance for AccountAdjustmentOperationAccess {
             Self::Absent => Ok(None),
         }
     }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        match self {
+            Self::Populated(operation) => operation.balance_short_proceeds(),
+            Self::Absent => Ok(None),
+        }
+    }
 }
 
 impl HasBalanceAsset for AccountAdjustmentOperationAccess {
@@ -304,6 +326,12 @@ mod tests {
             asset: Some(Asset::new("USD").expect("valid")),
             average_entry_price: Some(Price::from_str("1.25").expect("valid")),
             realized_pnl: Some(PnlState::Halted(PnlHaltReason::MissingFx)),
+            short_proceeds: Some(AccountAdjustmentShortProceeds {
+                currency: Asset::new("EUR").expect("valid"),
+                amount: AdjustmentAmount::Delta(
+                    openpit::param::PositionSize::from_str("2.5").expect("valid"),
+                ),
+            }),
         }
     }
 
@@ -331,6 +359,7 @@ mod tests {
         let operation = balance_op();
         let average_entry_price = operation.average_entry_price;
         let realized_pnl = operation.realized_pnl;
+        let short_proceeds = operation.short_proceeds.clone();
         let access = AccountAdjustmentOperationAccess::Populated(
             PopulatedAccountAdjustmentOperation::Balance(operation),
         );
@@ -340,6 +369,7 @@ mod tests {
             Ok(average_entry_price)
         );
         assert_eq!(access.balance_realized_pnl(), Ok(realized_pnl));
+        assert_eq!(access.balance_short_proceeds(), Ok(short_proceeds));
         assert!(access.balance_asset().is_ok());
         assert!(access.position_instrument().is_err());
         assert!(access.collateral_asset().is_err());
@@ -355,6 +385,7 @@ mod tests {
         );
         assert_eq!(access.balance(), Ok(None));
         assert_eq!(access.balance_realized_pnl(), Ok(None));
+        assert_eq!(access.balance_short_proceeds(), Ok(None));
         // Not applicable to a position operation, but the field is itself
         // optional, so this is absent rather than an access error.
         assert_eq!(access.balance_average_entry_price(), Ok(None));
@@ -373,11 +404,13 @@ mod tests {
                 asset: None,
                 average_entry_price: None,
                 realized_pnl: None,
+                short_proceeds: None,
             }),
         );
         assert!(access.balance_asset().is_err());
         assert_eq!(access.balance_average_entry_price(), Ok(None));
         assert_eq!(access.balance_realized_pnl(), Ok(None));
+        assert_eq!(access.balance_short_proceeds(), Ok(None));
     }
 
     #[test]
@@ -398,6 +431,7 @@ mod tests {
         assert_eq!(access.position_leverage().unwrap(), None);
         assert_eq!(access.balance_average_entry_price(), Ok(None));
         assert_eq!(access.balance_realized_pnl(), Ok(None));
+        assert_eq!(access.balance_short_proceeds(), Ok(None));
     }
 
     #[test]
@@ -408,6 +442,7 @@ mod tests {
 
         assert_eq!(access.balance(), Ok(None));
         assert_eq!(access.balance_realized_pnl(), Ok(None));
+        assert_eq!(access.balance_short_proceeds(), Ok(None));
         assert_eq!(access.balance_average_entry_price(), Ok(None));
         assert_eq!(
             access.account_adjustment_pnl_operation(),
@@ -426,6 +461,7 @@ mod tests {
         let access = AccountAdjustmentOperationAccess::Absent;
         assert_eq!(access.balance(), Ok(None));
         assert_eq!(access.balance_realized_pnl(), Ok(None));
+        assert_eq!(access.balance_short_proceeds(), Ok(None));
         assert_eq!(access.balance_average_entry_price(), Ok(None));
         assert_eq!(access.account_adjustment_pnl_operation(), Ok(None));
         assert!(access.balance_asset().is_err());
