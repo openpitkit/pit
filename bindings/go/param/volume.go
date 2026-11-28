@@ -54,22 +54,13 @@ func newVolumeOrPanic(value Volume, err error) Volume {
 	return value
 }
 
-// NewVolumeFromDecimal converts a shopspring decimal to a Volume.
+// NewVolumeFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewVolumeFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewVolumeFromDecimal(v decimal.Decimal) (Volume, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Volume{}, err
-	}
-	nativeValue, err := native.CreateParamVolume(nativeDecimal)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(nativeValue), nil
+	return NewVolumeFromString(decimalText(v))
 }
 
 // NewVolumeFromString creates a Volume from a decimal string.

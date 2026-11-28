@@ -18,7 +18,6 @@
 package model
 
 import (
-	"fmt"
 	"runtime"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -1172,7 +1171,7 @@ func (p *ExecutionReportPositionImpact) setValues(values ExecutionReportPosition
 
 // PositionEffect returns the optional position effect.
 func (p ExecutionReportPositionImpact) PositionEffect() (optional.Option[param.PositionEffect], error) {
-	return newPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(p.value))
+	return param.NewPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(p.value))
 }
 
 // SetPositionEffect sets the position effect.
@@ -1227,7 +1226,7 @@ func (v *ExecutionReportPositionImpactView) Reset() {
 
 // PositionEffect returns the optional position effect from the view.
 func (v ExecutionReportPositionImpactView) PositionEffect() (optional.Option[param.PositionEffect], error) {
-	return newPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(*v.ref))
+	return param.NewPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(*v.ref))
 }
 
 // SetPositionEffect sets the position effect on the view.
@@ -1253,15 +1252,4 @@ func (v *ExecutionReportPositionImpactView) SetPositionSide(side param.PositionS
 // UnsetPositionSide clears the position side on the view.
 func (v *ExecutionReportPositionImpactView) UnsetPositionSide() {
 	native.ExecutionReportPositionImpactUnsetPositionSide(v.ref)
-}
-
-func newPositionEffectFromHandle(value native.ParamPositionEffect) (optional.Option[param.PositionEffect], error) {
-	switch value {
-	case native.ParamPositionEffectOpen, native.ParamPositionEffectClose:
-		return optional.Some(param.PositionEffect(value)), nil
-	case native.ParamPositionEffectNotSet:
-		return optional.None[param.PositionEffect](), nil
-	default:
-		return optional.None[param.PositionEffect](), fmt.Errorf("unknown native ParamPositionEffect value %d", value)
-	}
 }

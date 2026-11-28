@@ -54,22 +54,13 @@ func newPnlOrPanic(value Pnl, err error) Pnl {
 	return value
 }
 
-// NewPnlFromDecimal converts a shopspring decimal to a Pnl.
+// NewPnlFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewPnlFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewPnlFromDecimal(v decimal.Decimal) (Pnl, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Pnl{}, err
-	}
-	nativeValue, err := native.CreateParamPnl(nativeDecimal)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(nativeValue), nil
+	return NewPnlFromString(decimalText(v))
 }
 
 // NewPnlFromString creates a Pnl from a decimal string.

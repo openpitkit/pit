@@ -81,7 +81,7 @@ pub fn parse_position_mode(value: &str) -> Result<PositionMode, JsValue> {
 ///
 /// Throws `TypeError` for a non-string or `RangeError` for an unknown value.
 pub fn resolve_optional_side(value: JsValue) -> Result<Option<Side>, JsValue> {
-    match optional_enum_string(&value, "side")? {
+    match crate::domain::optional_string(&value, "side")? {
         Some(text) => parse_side(&text).map(Some),
         None => Ok(None),
     }
@@ -94,7 +94,7 @@ pub fn resolve_optional_side(value: JsValue) -> Result<Option<Side>, JsValue> {
 ///
 /// Throws `TypeError` for a non-string or `RangeError` for an unknown value.
 pub fn resolve_optional_position_side(value: JsValue) -> Result<Option<PositionSide>, JsValue> {
-    match optional_enum_string(&value, "position side")? {
+    match crate::domain::optional_string(&value, "position side")? {
         Some(text) => parse_position_side(&text).map(Some),
         None => Ok(None),
     }
@@ -107,7 +107,7 @@ pub fn resolve_optional_position_side(value: JsValue) -> Result<Option<PositionS
 ///
 /// Throws `TypeError` for a non-string or `RangeError` for an unknown value.
 pub fn resolve_optional_position_effect(value: JsValue) -> Result<Option<PositionEffect>, JsValue> {
-    match optional_enum_string(&value, "position effect")? {
+    match crate::domain::optional_string(&value, "position effect")? {
         Some(text) => parse_position_effect(&text).map(Some),
         None => Ok(None),
     }
@@ -120,28 +120,9 @@ pub fn resolve_optional_position_effect(value: JsValue) -> Result<Option<Positio
 ///
 /// Throws `TypeError` for a non-string or `RangeError` for an unknown value.
 pub fn resolve_optional_position_mode(value: JsValue) -> Result<Option<PositionMode>, JsValue> {
-    match optional_enum_string(&value, "position mode")? {
+    match crate::domain::optional_string(&value, "position mode")? {
         Some(text) => parse_position_mode(&text).map(Some),
         None => Ok(None),
-    }
-}
-
-/// Reads an optional enum wire string; `undefined`/`null` maps to `None`.
-///
-/// # Errors
-///
-/// Throws `TypeError` when the present value is not a string.
-fn optional_enum_string(value: &JsValue, label: &str) -> Result<Option<String>, JsValue> {
-    if value.is_undefined() || value.is_null() {
-        return Ok(None);
-    }
-    match value.as_string() {
-        Some(text) => Ok(Some(text)),
-        None => Err(make_error(
-            ErrorKind::Type,
-            &format!("{label} must be a string"),
-            None,
-        )),
     }
 }
 

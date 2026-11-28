@@ -19,7 +19,9 @@ package model
 
 import (
 	"bytes"
+	"errors"
 	"runtime"
+	"strings"
 	"testing"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -710,27 +712,25 @@ func TestExecutionReportEnsureViews(t *testing.T) {
 	positionImpact.SetPositionSide(param.PositionSideLong)
 }
 
-func TestNewPositionEffectFromHandle(t *testing.T) {
-	if got, ok := checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
-		return newPositionEffectFromHandle(native.ParamPositionEffectOpen)
-	}).Get(); !ok || got != param.PositionEffectOpen {
-		t.Fatalf("newPositionEffectFromHandle(open) = (%v, %v), want (%v, true)", got, ok, param.PositionEffectOpen)
-	}
-	if got, ok := checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
-		return newPositionEffectFromHandle(native.ParamPositionEffectClose)
-	}).Get(); !ok || got != param.PositionEffectClose {
-		t.Fatalf("newPositionEffectFromHandle(close) = (%v, %v), want (%v, true)", got, ok, param.PositionEffectClose)
-	}
-	if checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
-		return newPositionEffectFromHandle(native.ParamPositionEffectNotSet)
-	}).IsSet() {
-		t.Fatal("newPositionEffectFromHandle(not-set).IsSet() = true, want false")
-	}
-}
-
-func TestNewPositionEffectFromHandleRejectsUnknownValue(t *testing.T) {
-	if _, err := newPositionEffectFromHandle(native.ParamPositionEffect(255)); err == nil {
-		t.Fatal("unknown position effect accepted")
+func TestPositionEffectGettersRejectUnknownValue(t *testing.T) {
+	impact := NewExecutionReportPositionImpact()
+	impact.SetPositionEffect(param.PositionEffect(7))
+	report := NewExecutionReport()
+	view := report.EnsurePositionImpactView()
+	view.SetPositionEffect(param.PositionEffect(7))
+	for name, read := range map[string]func() (optional.Option[param.PositionEffect], error){
+		"owned": impact.PositionEffect,
+		"view":  view.PositionEffect,
+	} {
+		t.Run(name, func(t *testing.T) {
+			option, err := read()
+			if !errors.Is(err, param.ErrInvalidPositionEffect) || option.IsSet() {
+				t.Fatalf("PositionEffect() = %v, %v, want None, ErrInvalidPositionEffect", option, err)
+			}
+			if !strings.Contains(err.Error(), "7") {
+				t.Fatalf("error = %q, want numeric value 7", err)
+			}
+		})
 	}
 }
 

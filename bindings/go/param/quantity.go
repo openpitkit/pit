@@ -58,22 +58,13 @@ func newQuantityOrPanic(value Quantity, err error) Quantity {
 	return value
 }
 
-// NewQuantityFromDecimal converts a shopspring decimal to a Quantity.
+// NewQuantityFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewQuantityFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewQuantityFromDecimal(v decimal.Decimal) (Quantity, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Quantity{}, err
-	}
-	nativeValue, err := native.CreateParamQuantity(nativeDecimal)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
+	return NewQuantityFromString(decimalText(v))
 }
 
 // NewQuantityFromString creates a Quantity from a decimal string.

@@ -20,29 +20,21 @@ package param
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
-	"strings"
 	"testing"
 
 	"github.com/shopspring/decimal"
 )
 
-func TestDecimalConversionCoreMantissaLimit(t *testing.T) {
-	t.Parallel()
-
-	_, err := NewQuantityFromDecimal(decimal.New(1, 30))
-	if err == nil || errors.Is(err, ErrOverflow) {
-		t.Fatalf("error = %v, want a core error without ErrOverflow", err)
-	}
-}
-
 func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 	t.Parallel()
 
 	constructors := []struct {
-		name   string
-		signed bool
-		call   func(decimal.Decimal) (decimal.Decimal, error)
+		name    string
+		signed  bool
+		rounded bool
+		call    func(decimal.Decimal) (decimal.Decimal, error)
 	}{
 		{
 			name: "NewQuantityFromDecimal",
@@ -55,9 +47,10 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name: "NewQuantityFromDecimalRounded",
+			name:    "NewQuantityFromDecimalRounded",
+			rounded: true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewQuantityFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewQuantityFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -76,10 +69,11 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name:   "NewPositionSizeFromDecimalRounded",
-			signed: true,
+			name:    "NewPositionSizeFromDecimalRounded",
+			rounded: true,
+			signed:  true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewPositionSizeFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewPositionSizeFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -98,10 +92,11 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name:   "NewCashFlowFromDecimalRounded",
-			signed: true,
+			name:    "NewCashFlowFromDecimalRounded",
+			rounded: true,
+			signed:  true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewCashFlowFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewCashFlowFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -120,10 +115,11 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name:   "NewPriceFromDecimalRounded",
-			signed: true,
+			name:    "NewPriceFromDecimalRounded",
+			rounded: true,
+			signed:  true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewPriceFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewPriceFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -142,10 +138,11 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name:   "NewFeeFromDecimalRounded",
-			signed: true,
+			name:    "NewFeeFromDecimalRounded",
+			rounded: true,
+			signed:  true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewFeeFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewFeeFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -164,10 +161,11 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name:   "NewPnlFromDecimalRounded",
-			signed: true,
+			name:    "NewPnlFromDecimalRounded",
+			rounded: true,
+			signed:  true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewPnlFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewPnlFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -185,9 +183,10 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name: "NewNotionalFromDecimalRounded",
+			name:    "NewNotionalFromDecimalRounded",
+			rounded: true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewNotionalFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewNotionalFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -205,9 +204,10 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name: "NewVolumeFromDecimalRounded",
+			name:    "NewVolumeFromDecimalRounded",
+			rounded: true,
 			call: func(source decimal.Decimal) (decimal.Decimal, error) {
-				value, err := NewVolumeFromDecimalRounded(source, 4, RoundingStrategyMidpointNearestEven)
+				value, err := NewVolumeFromDecimalRounded(source, 28, RoundingStrategyMidpointNearestEven)
 				if err != nil {
 					return decimal.Decimal{}, err
 				}
@@ -217,13 +217,56 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		coefficient  string
-		exponent     int32
-		wantOverflow bool
+		name        string
+		coefficient string
+		exponent    int32
+		wantError   bool
+		exactOnly   bool
 	}{
-		{name: "two_to_127", coefficient: "170141183460469231731687303715884105728", wantOverflow: true},
+		{name: "two_to_127", coefficient: "170141183460469231731687303715884105728", wantError: true},
+		{name: "two_to_127_scaled", coefficient: "170141183460469231731687303715884105728", exponent: -4, wantError: true},
+		{name: "two_to_96", coefficient: "79228162514264337593543950336", wantError: true},
+		{name: "two_to_96_scaled", coefficient: "79228162514264337593543950336", exponent: -4, wantError: true},
+		{name: "negative_two_to_96", coefficient: "-79228162514264337593543950336", wantError: true},
+		{name: "core_mantissa_limit", coefficient: "1", exponent: 30, wantError: true},
+		{name: "exponent_38", coefficient: "1", exponent: 38, wantError: true},
+		{name: "exponent_39", coefficient: "1", exponent: 39, wantError: true},
+		{name: "max_exponent", coefficient: "1", exponent: math.MaxInt32, wantError: true},
+		{name: "below_max_int128", coefficient: "17014118346046923173168730371588410572", exponent: 1, wantError: true},
+		{name: "above_max_int128", coefficient: "17014118346046923173168730371588410573", exponent: 1, wantError: true},
+		{name: "above_min_int128", coefficient: "-17014118346046923173168730371588410572", exponent: 1, wantError: true},
+		{name: "below_min_int128", coefficient: "-17014118346046923173168730371588410573", exponent: 1, wantError: true},
+		{name: "max_int128", coefficient: "170141183460469231731687303715884105727", wantError: true},
+		{name: "min_int128", coefficient: "-170141183460469231731687303715884105728", wantError: true},
+		{name: "below_min_int128_unscaled", coefficient: "-170141183460469231731687303715884105729", wantError: true},
+		{name: "scale_29", coefficient: "1", exponent: -29, wantError: true, exactOnly: true},
+		{name: "min_exponent", coefficient: "1", exponent: math.MinInt32, wantError: true, exactOnly: true},
+		{name: "zero_min_exponent", coefficient: "0", exponent: math.MinInt32, wantError: true, exactOnly: true},
+		{name: "max_scale", coefficient: "1", exponent: math.MinInt32 + 1, wantError: true, exactOnly: true},
+		{name: "zero", coefficient: "0"},
+		{name: "zero_scaled", coefficient: "0", exponent: -4},
+		{name: "one", coefficient: "1"},
+		{name: "negative_one", coefficient: "-1"},
+		{name: "zero_positive_exponent", coefficient: "0", exponent: 5},
+		{name: "zero_max_exponent", coefficient: "0", exponent: math.MaxInt32},
+		{name: "zero_negative_exponent", coefficient: "0", exponent: -5},
+		{name: "trailing_zeros", coefficient: "1000", exponent: -4},
+		{name: "max_scale_valid", coefficient: "1", exponent: -28},
+		{name: "max_int64", coefficient: "9223372036854775807", exponent: 0},
+		{name: "max_int64", coefficient: "9223372036854775807", exponent: -4},
+		{name: "min_int64", coefficient: "-9223372036854775808", exponent: 0},
+		{name: "min_int64", coefficient: "-9223372036854775808", exponent: -4},
+		{name: "max_int64_plus_one", coefficient: "9223372036854775808", exponent: 0},
+		{name: "max_int64_plus_one", coefficient: "9223372036854775808", exponent: -4},
+		{name: "min_int64_minus_one", coefficient: "-9223372036854775809", exponent: 0},
+		{name: "min_int64_minus_one", coefficient: "-9223372036854775809", exponent: -4},
+		{name: "max_96_bit", coefficient: "79228162514264337593543950335", exponent: 0},
+		{name: "max_96_bit", coefficient: "79228162514264337593543950335", exponent: -4},
+		{name: "negative_max_96_bit", coefficient: "-79228162514264337593543950335", exponent: 0},
+		{name: "negative_max_96_bit", coefficient: "-79228162514264337593543950335", exponent: -4},
 		{name: "positive_exponent", coefficient: "7", exponent: 3},
+		{name: "positive_exponent_one", coefficient: "1", exponent: 3},
+		{name: "negative_positive_exponent_two", coefficient: "-7", exponent: 2},
 		{name: "negative_positive_exponent", coefficient: "-7", exponent: 3},
 		{name: "two_to_64_plus_five", coefficient: "18446744073709551621"},
 		{name: "two_to_64_plus_five", coefficient: "18446744073709551621", exponent: -4},
@@ -234,33 +277,42 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 	for _, constructor := range constructors {
 		t.Run(constructor.name, func(t *testing.T) {
 			for _, tt := range tests {
+				// Rounding can make an otherwise unrepresentable scale fit.
+				if tt.exactOnly && constructor.rounded {
+					continue
+				}
 				coefficient, ok := new(big.Int).SetString(tt.coefficient, 10)
 				if !ok {
 					t.Fatalf("invalid test coefficient %q", tt.coefficient)
 				}
-				if coefficient.Sign() < 0 && !constructor.signed {
+				if coefficient.Sign() < 0 && !constructor.signed && !tt.wantError {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s/exponent_%d", tt.name, tt.exponent), func(t *testing.T) {
 					source := decimal.NewFromBigInt(coefficient, tt.exponent)
 					got, err := constructor.call(source)
-					if tt.wantOverflow {
-						if strings.HasSuffix(constructor.name, "Rounded") {
-							if !errors.Is(err, ErrInvalidFormat) {
-								t.Fatalf("error = %v, want ErrInvalidFormat", err)
-							}
-							return
-						}
-						if !errors.Is(err, ErrOverflow) {
-							t.Fatalf("error = %v, want ErrOverflow", err)
+					if tt.wantError {
+						if !errors.Is(err, ErrInvalidFormat) {
+							t.Fatalf("error = %v, want ErrInvalidFormat", err)
 						}
 						return
 					}
 					if err != nil {
-						t.Fatalf("%s(%s) error = %v", constructor.name, source, err)
+						t.Fatalf("%s(coefficient %s exponent %d) error = %v", constructor.name, tt.coefficient, tt.exponent, err)
 					}
-					if !got.Equal(source) {
-						t.Fatalf("Decimal() = %s, want %s", got, source)
+					equal := got.IsZero()
+					if !source.IsZero() {
+						equal = got.Equal(source)
+					}
+					if !equal {
+						t.Fatalf("Decimal() coefficient %s exponent %d, want coefficient %s exponent %d", got.Coefficient(), got.Exponent(), tt.coefficient, tt.exponent)
+					}
+					wantExponent := source.Exponent()
+					if wantExponent > 0 {
+						wantExponent = 0
+					}
+					if got.Exponent() != wantExponent {
+						t.Fatalf("Exponent() = %d, want %d", got.Exponent(), wantExponent)
 					}
 				})
 			}

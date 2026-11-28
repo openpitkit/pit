@@ -53,12 +53,13 @@ impl JsLeverage {
 
     /// Builds leverage from a fractional multiplier (e.g. `2.5`).
     ///
-    /// WARNING: floats are imprecise; values are snapped to the scale-10 grid.
+    /// Accepts only an exact tenth within `1.0..=3000.0`; nothing is rounded.
     ///
     /// # Errors
     ///
-    /// Throws `ParamError` when the value is non-finite or outside the valid
-    /// range/step.
+    /// Throws `TypeError` when the argument is not a number, or `ParamError`
+    /// with code `InvalidLeverage` when it is non-finite, out of range, or
+    /// not an exact tenth.
     #[wasm_bindgen(js_name = fromFloat)]
     pub fn from_float(
         #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,

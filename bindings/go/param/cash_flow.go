@@ -58,22 +58,13 @@ func newCashFlowOrPanic(value CashFlow, err error) CashFlow {
 	return value
 }
 
-// NewCashFlowFromDecimal converts a shopspring decimal to a CashFlow.
+// NewCashFlowFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewCashFlowFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewCashFlowFromDecimal(v decimal.Decimal) (CashFlow, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	nativeValue, err := native.CreateParamCashFlow(nativeDecimal)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(nativeValue), nil
+	return NewCashFlowFromString(decimalText(v))
 }
 
 // NewCashFlowFromString creates a CashFlow from a decimal string.

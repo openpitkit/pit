@@ -19,6 +19,8 @@ package param
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -217,6 +219,38 @@ func TestPositionEffectString(t *testing.T) {
 	}
 	if got := PositionEffectClose.String(); got != "close" {
 		t.Fatalf("PositionEffectClose.String() = %q, want %q", got, "close")
+	}
+}
+
+func TestNewPositionEffectFromHandle(t *testing.T) {
+	t.Parallel()
+
+	for _, effect := range []PositionEffect{PositionEffectOpen, PositionEffectClose} {
+		if !effect.Valid() {
+			t.Fatalf("%v.Valid() = false, want true", effect)
+		}
+		option, err := NewPositionEffectFromHandle(native.ParamPositionEffect(effect))
+		if got, ok := option.Get(); err != nil || !ok || got != effect {
+			t.Fatalf("NewPositionEffectFromHandle(%v) = %v, %v", effect, option, err)
+		}
+	}
+	if option, err := NewPositionEffectFromHandle(native.ParamPositionEffectNotSet); err != nil || option.IsSet() {
+		t.Fatalf("NewPositionEffectFromHandle(not-set) = %v, %v, want None, nil", option, err)
+	}
+	if PositionEffect(native.ParamPositionEffectNotSet).Valid() {
+		t.Fatal("PositionEffect(not-set).Valid() = true, want false")
+	}
+	for _, raw := range []native.ParamPositionEffect{7, 200, 255} {
+		if PositionEffect(raw).Valid() {
+			t.Fatalf("PositionEffect(%d).Valid() = true, want false", raw)
+		}
+		option, err := NewPositionEffectFromHandle(raw)
+		if !errors.Is(err, ErrInvalidPositionEffect) || option.IsSet() {
+			t.Fatalf("NewPositionEffectFromHandle(%d) = %v, %v, want None, ErrInvalidPositionEffect", raw, option, err)
+		}
+		if !strings.Contains(err.Error(), fmt.Sprint(raw)) {
+			t.Fatalf("error = %q, want numeric value %d", err, raw)
+		}
 	}
 }
 

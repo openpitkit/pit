@@ -18,6 +18,9 @@
 
 # Only check public functions with an explicit wasm-bindgen attribute.
 # Read source text so method definitions inside macro_rules! are visible.
+# Known limits: nested brackets, character literals and comments in attributes,
+# block comments between attributes and functions, and generic/extern signatures
+# or nested parameter syntax before a guarded argument are not parsed.
 rules:
   - id: js-binding-arguments
     message: >-
@@ -30,9 +33,16 @@ rules:
         - /bindings/js/src/**
     pattern-regex: |-
       (?mx)
-      ^[ \t]*\#\[wasm_bindgen\b[^\]]*\]\s*
-      pub\s+fn\s+\w+\s*\(
-      (?:[^\[\](){}]|\#\[[^\]]*\])*?
-      \b\w+\s*:\s*(?:Option\s*<\s*)?
+      (?(DEFINE)
+        (?<attribute_body>
+          (?:(?>r(?<hashes>\#*)"(?s:.*?)"\k<hashes>)
+            |"(?:\\.|[^"\\])*"|[^\]"r]|r(?!\#*"))*
+        )
+      )
+      ^[ \t]*\#\[wasm_bindgen\b(?&attribute_body)\]
+      (?:\s++|//[^\r\n]*+|\#\[(?&attribute_body)\])*+
+      pub\s+(?:(?:async|unsafe|const)\s+)*fn\s+(?:r\#)?\w+\s*\(
+      (?:[^\[\](){}]|\#\[(?&attribute_body)\])*?
+      \b(?:r\#)?\w+\s*:\s*(?:Option\s*<\s*)?
       (?:&\s*(?:str|\[\s*u8\s*\])|String|bool|f(?:32|64)|[iu](?:8|16|32|64|size)|JsSettlementUnit)
       (?=\s*[,>)])

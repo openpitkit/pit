@@ -138,7 +138,9 @@ macro_rules! define_decimal_value_type {
             pub fn new(value: DecimalInputLike) -> Result<$js_type, JsValue> {
                 let value: JsValue = value.into();
                 match parse_decimal_input(&value)? {
-                    DecimalInput::Text(text) => <$core_type>::from_str(&text).map(Self::from_inner).map_err(param_error_to_js),
+                    DecimalInput::Text(text) => <$core_type>::from_str(&text)
+                        .map(Self::from_inner)
+                        .map_err(param_error_to_js),
                 }
             }
 
@@ -146,11 +148,14 @@ macro_rules! define_decimal_value_type {
             ///
             /// # Errors
             ///
-            /// Throws `ParamError` on an invalid format or out-of-domain value.
+            /// Throws `TypeError` when the argument is not a string, or
+            /// `ParamError` on an invalid format or out-of-domain value.
             #[wasm_bindgen(js_name = fromString)]
-            pub fn from_string(#[wasm_bindgen(unchecked_param_type = "string")] value: JsValue) -> Result<$js_type, JsValue> {
-let value = crate::domain::require_string(&value, "value")?;
-let value = value.as_str();
+            pub fn from_string(
+                #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+            ) -> Result<$js_type, JsValue> {
+                let value = crate::domain::require_string(&value, "value")?;
+                let value = value.as_str();
                 <$core_type>::from_str(value)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
@@ -182,10 +187,13 @@ let value = value.as_str();
             ///
             /// # Errors
             ///
-            /// Throws `ParamError` on a non-finite or out-of-domain value.
+            /// Throws `TypeError` when the argument is not a number, or
+            /// `ParamError` on a non-finite or out-of-domain value.
             #[wasm_bindgen(js_name = fromFloat)]
-            pub fn from_float(#[wasm_bindgen(unchecked_param_type = "number")] value: JsValue) -> Result<$js_type, JsValue> {
-let value = crate::domain::require_number(&value, "value")?;
+            pub fn from_float(
+                #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+            ) -> Result<$js_type, JsValue> {
+                let value = crate::domain::require_number(&value, "value")?;
                 <$core_type>::from_f64(value)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
@@ -196,7 +204,8 @@ let value = crate::domain::require_number(&value, "value")?;
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a non-number scale, `RangeError` for a
+            /// Throws `TypeError` when `value` or `strategy` is not a string
+            /// or `scale` is not a number, `RangeError` for a
             /// scale outside the unsigned 32-bit integer range or an unknown
             /// strategy, or `ParamError` when decimal conversion or rounding
             /// fails.
@@ -206,10 +215,10 @@ let value = crate::domain::require_number(&value, "value")?;
                 scale: IntegerNumber,
                 #[wasm_bindgen(unchecked_param_type = "string")] strategy: JsValue,
             ) -> Result<$js_type, JsValue> {
-let value = crate::domain::require_string(&value, "value")?;
-let value = value.as_str();
-let strategy = crate::domain::require_string(&strategy, "strategy")?;
-let strategy = strategy.as_str();
+                let value = crate::domain::require_string(&value, "value")?;
+                let value = value.as_str();
+                let strategy = crate::domain::require_string(&strategy, "strategy")?;
+                let strategy = strategy.as_str();
                 let scale = parse_bounded_number(
                     scale.into(),
                     u64::from(u32::MAX),
@@ -228,7 +237,8 @@ let strategy = strategy.as_str();
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a non-number scale, `RangeError` for a
+            /// Throws `TypeError` when `value` or `scale` is not a number
+            /// or `strategy` is not a string, `RangeError` for a
             /// scale outside the unsigned 32-bit integer range or an unknown
             /// strategy, or `ParamError` when decimal conversion or rounding
             /// fails.
@@ -238,9 +248,9 @@ let strategy = strategy.as_str();
                 scale: IntegerNumber,
                 #[wasm_bindgen(unchecked_param_type = "string")] strategy: JsValue,
             ) -> Result<$js_type, JsValue> {
-let value = crate::domain::require_number(&value, "value")?;
-let strategy = crate::domain::require_string(&strategy, "strategy")?;
-let strategy = strategy.as_str();
+                let value = crate::domain::require_number(&value, "value")?;
+                let strategy = crate::domain::require_string(&strategy, "strategy")?;
+                let strategy = strategy.as_str();
                 let scale = parse_bounded_number(
                     scale.into(),
                     u64::from(u32::MAX),

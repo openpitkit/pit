@@ -24,16 +24,21 @@ use std::fmt::{Display, Formatter};
 /// Stored internally as fixed-point with scale `10`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(try_from = "u16"))]
-pub struct Leverage(u16);
+pub struct Leverage(
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "deserialize_leverage"))] u16,
+);
 
 #[cfg(feature = "serde")]
-impl TryFrom<u16> for Leverage {
-    type Error = Error;
-
-    fn try_from(raw: u16) -> Result<Self, Error> {
-        Self::from_raw(raw)
-    }
+fn deserialize_leverage<'de, Deserializer>(
+    deserializer: Deserializer,
+) -> Result<u16, Deserializer::Error>
+where
+    Deserializer: serde::Deserializer<'de>,
+{
+    let raw = <u16 as serde::Deserialize>::deserialize(deserializer)?;
+    Leverage::from_raw(raw)
+        .map(|leverage| leverage.0)
+        .map_err(serde::de::Error::custom)
 }
 
 impl Leverage {
@@ -225,6 +230,34 @@ impl Display for Leverage {
 mod tests {
     use super::Leverage;
     use crate::param::{Error, Notional};
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_json_roundtrip_and_validation() {
+        let leverage = Leverage::from_raw(11).unwrap();
+        let json = serde_json::to_string(&leverage).unwrap();
+        assert_eq!(json, "11");
+        assert_eq!(serde_json::from_str::<Leverage>(&json).unwrap(), leverage);
+        for raw in [0, 9, 30001] {
+            assert!(serde_json::from_str::<Leverage>(&raw.to_string()).is_err());
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_newtype_deserialization_and_validation() {
+        use crate::param::asset::serde_test::NewtypeDeserializer;
+        use serde::de::IntoDeserializer;
+        use serde::Deserialize;
+
+        assert_eq!(
+            Leverage::deserialize(NewtypeDeserializer(11u16.into_deserializer())).unwrap(),
+            Leverage::from_raw(11).unwrap(),
+        );
+        for raw in [0u16, 9, 30001] {
+            assert!(Leverage::deserialize(NewtypeDeserializer(raw.into_deserializer())).is_err());
+        }
+    }
 
     #[test]
     fn from_u16_creates_valid_leverage() {

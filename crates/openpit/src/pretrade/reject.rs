@@ -212,9 +212,9 @@ pub enum RejectCode {
     /// Distinct from [`Self::OrderValueCalculationFailed`]: that code
     /// signals that an order value could not be produced for any
     /// reason (missing input, invalid result, division by zero),
-    /// while this code is reserved for the specific case where a
-    /// `checked_add`/`checked_sub`/`checked_mul` exceeded the value
-    /// range of the underlying decimal representation.
+    /// while this code signals an arithmetic result outside the range of
+    /// the underlying decimal representation or one that would lose
+    /// required precision.
     ArithmeticOverflow,
     /// Reserved discriminant for caller-defined reject classes.
     ///

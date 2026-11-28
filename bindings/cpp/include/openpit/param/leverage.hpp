@@ -43,7 +43,8 @@ class Leverage final {
   /// Creates an integral leverage multiplier.
   [[nodiscard]] static Leverage FromUint16(std::uint16_t multiplier) {
     if (multiplier < Min || multiplier > Max) {
-      throw ::openpit::Error("invalid leverage value");
+      throw ::openpit::Error("invalid leverage value",
+                             ParamErrorCode::InvalidLeverage);
     }
     return Leverage(static_cast<detail::RawLeverage>(multiplier * Scale));
   }
@@ -51,12 +52,14 @@ class Leverage final {
   /// Accepts only representable tenths in the business range.
   [[nodiscard]] static Leverage FromFloat(float multiplier) {
     if (!(multiplier >= Min && multiplier <= Max)) {
-      throw ::openpit::Error("invalid leverage value");
+      throw ::openpit::Error("invalid leverage value",
+                             ParamErrorCode::InvalidLeverage);
     }
     const Leverage result(static_cast<detail::RawLeverage>(
         std::round(static_cast<double>(multiplier) * Scale)));
     if (result.Value() != multiplier) {
-      throw ::openpit::Error("invalid leverage value");
+      throw ::openpit::Error("invalid leverage value",
+                             ParamErrorCode::InvalidLeverage);
     }
     return result;
   }

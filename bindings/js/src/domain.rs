@@ -321,13 +321,7 @@ fn number_to_u64(
 /// truncate before binding code sees the value. Validation therefore happens
 /// at the JS/WASM boundary before conversion to the integer passed into core.
 pub fn parse_bounded_number(value: JsValue, max: u64, label: &str) -> Result<u64, JsValue> {
-    let Some(number) = value.as_f64() else {
-        return Err(make_error(
-            ErrorKind::Type,
-            &format!("{label} must be a number"),
-            None,
-        ));
-    };
+    let number = require_number(&value, label)?;
     if !number.is_finite()
         || number.fract() != 0.0
         || number < 0.0
