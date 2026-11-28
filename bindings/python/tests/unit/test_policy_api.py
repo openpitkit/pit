@@ -1575,11 +1575,119 @@ def test_main_stage_rejects_a_bare_policy_reject_return(dry_run) -> None:
     with pytest.raises(
         TypeError,
         match=(
-            "^perform_pre_trade_check must return PolicyPreTradeResult or None, "
+            "^perform_pre_trade_check must return PolicyPreTradeResult, "
             "got PolicyReject$"
         ),
     ):
         execute(order=conftest.make_order())
+
+
+class ReturnValuePolicy(openpit.pretrade.Policy):
+    """Returns a fixed value from the hook named by `stage`."""
+
+    def __init__(self, stage: str, value: object) -> None:
+        self._stage = stage
+        self._value = value
+
+    @property
+    def name(self) -> str:
+        return "ReturnValuePolicy"
+
+    def check_pre_trade_start(self, ctx, order):
+        del ctx, order
+        return self._value if self._stage == "start" else ()
+
+    def perform_pre_trade_check(self, ctx, order):
+        del ctx, order
+        if self._stage == "main":
+            return self._value
+        return openpit.pretrade.PolicyPreTradeResult.accept()
+
+
+def run_pre_trade_operation(engine: openpit.Engine, operation: str) -> None:
+    order = conftest.make_order()
+    if operation == "execute":
+        engine.execute_pre_trade(order=order)
+    elif operation == "dry_run":
+        engine.execute_pre_trade_dry_run(order=order)
+    elif operation == "drop_copy":
+        engine.apply_drop_copy(order=order)
+    else:
+        raise ValueError(f"unknown operation {operation!r}")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("operation", ["execute", "dry_run", "drop_copy"])
+@pytest.mark.parametrize(
+    ("value", "type_name"),
+    [(None, "NoneType"), (False, "bool"), ({}, "dict")],
+)
+def test_main_stage_requires_explicit_result(operation, value, type_name) -> None:
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy=ReturnValuePolicy("main", value))
+        .build()
+    )
+    with pytest.raises(
+        TypeError,
+        match=(
+            "^perform_pre_trade_check must return PolicyPreTradeResult, "
+            f"got {type_name}$"
+        ),
+    ):
+        run_pre_trade_operation(engine, operation)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("operation", ["execute", "dry_run", "drop_copy"])
+@pytest.mark.parametrize(
+    ("value", "type_name"),
+    [(None, "NoneType"), (False, "bool"), (0, "int")],
+)
+def test_start_stage_requires_reject_iterable(operation, value, type_name) -> None:
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy=ReturnValuePolicy("start", value))
+        .build()
+    )
+    with pytest.raises(
+        TypeError,
+        match=(
+            "^check_pre_trade_start must return an iterable of PolicyReject, "
+            f"got {type_name}$"
+        ),
+    ):
+        run_pre_trade_operation(engine, operation)
+
+
+@pytest.mark.unit
+def test_failed_stage_result_leaves_no_reservation() -> None:
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy=ReturnValuePolicy("main", None))
+        .build()
+    )
+    start = engine.start_pre_trade(order=conftest.make_order())
+    assert start.ok
+    with pytest.raises(TypeError, match="must return PolicyPreTradeResult"):
+        start.request.execute()
+
+    accepted = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(
+            policy=ReturnValuePolicy(
+                "main", openpit.pretrade.PolicyPreTradeResult.accept()
+            )
+        )
+        .build()
+        .execute_pre_trade(order=conftest.make_order())
+    )
+    assert accepted.ok
+    accepted.reservation.rollback()
 
 
 class FailingLockPricesResult:
@@ -1713,7 +1821,7 @@ def test_drop_copy_preserves_first_exception_across_sibling_failures() -> None:
             self,
             ctx: openpit.pretrade.Context,
             order: openpit.Order,
-        ) -> None:
+        ) -> openpit.pretrade.PolicyPreTradeResult:
             del ctx, order
             calls.append(self._name)
             raise RuntimeError(self.message)
@@ -2091,11 +2199,12 @@ def test_account_pnl_outcome_repr_contains_state() -> None:
 
 
 @pytest.mark.unit
-def test_custom_policy_bool_true_report_hook_is_not_synthetic_block() -> None:
-    class LegacyBoolTrueReportHook(openpit.pretrade.Policy):
+@pytest.mark.parametrize("value", [True, False])
+def test_custom_policy_rejects_bool_report_hook(value: bool) -> None:
+    class BoolReportHook(openpit.pretrade.Policy):
         @property
         def name(self) -> str:
-            return "LegacyBoolTrueReportHook"
+            return "BoolReportHook"
 
         def apply_execution_report(
             self,
@@ -2103,16 +2212,16 @@ def test_custom_policy_bool_true_report_hook_is_not_synthetic_block() -> None:
             report: openpit.ExecutionReport,
         ) -> bool:
             _ = ctx, report
-            return True
+            return value
 
     engine = (
-        openpit.Engine.builder()
-        .no_sync()
-        .pre_trade(policy=LegacyBoolTrueReportHook())
-        .build()
+        openpit.Engine.builder().no_sync().pre_trade(policy=BoolReportHook()).build()
     )
 
-    with pytest.raises(TypeError, match="PostTradeResult or None"):
+    with pytest.raises(
+        TypeError,
+        match="^apply_execution_report must return PostTradeResult or None, got bool$",
+    ):
         engine.apply_execution_report(
             report=conftest.make_report(pnl=openpit.param.Pnl("1"))
         )

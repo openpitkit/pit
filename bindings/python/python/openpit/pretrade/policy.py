@@ -259,7 +259,7 @@ class Policy(abc.ABC):
 
     Implementation rule:
     - override the methods needed by the registration path used by the policy
-    - return :class:`PolicyPreTradeResult` or ``None`` for main-stage outcomes
+    - return :class:`PolicyPreTradeResult` for main-stage outcomes
     - return :class:`openpit.pretrade.PostTradeResult` for post-trade outcomes
     - return :class:`PolicyAccountAdjustmentResult` from account adjustments;
       its ``account_adjustments`` field carries per-asset outcomes
@@ -319,6 +319,9 @@ class Policy(abc.ABC):
             Iterable[PolicyReject]:
                 - empty iterable if the policy produces no marks or rejects
                 - one or more rejects or review marks otherwise
+
+            ``None`` or another value that is not iterable makes the engine
+            call raise ``TypeError``.
         """
         return ()
 
@@ -326,7 +329,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> PolicyPreTradeResult | None:
+    ) -> PolicyPreTradeResult:
         """
         Evaluate order context in main stage.
 
@@ -343,15 +346,14 @@ class Policy(abc.ABC):
             order: Incoming order candidate.
 
         Returns:
-            PolicyPreTradeResult | None:
-                - return ``None`` for no objection and no other outcome
+            PolicyPreTradeResult:
                 - use ``PolicyPreTradeResult.accept(...)`` for pass path
                 - use ``PolicyPreTradeResult.reject(...)`` for rejects and marks
 
-            The engine reads the result by its fields. A value other than
-            ``None`` that has none of ``rejects``, ``mutations``,
-            ``account_adjustments`` and ``lock_prices``, such as a bare
-            ``PolicyReject``, makes the engine call raise ``TypeError``.
+            The engine reads the result by its fields. A value that has none
+            of ``rejects``, ``mutations``, ``account_adjustments`` and
+            ``lock_prices``, such as ``None`` or a bare ``PolicyReject``,
+            makes the engine call raise ``TypeError``.
         """
         return PolicyPreTradeResult.accept()
 

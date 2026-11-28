@@ -1546,8 +1546,9 @@ class Request:
 
         Raises:
             RuntimeError: If the request has already been executed.
-            TypeError: If a policy return value has a non-iterable collection
-                or an incompatible field type.
+            TypeError: If a main-stage policy returns ``None`` or a value
+                without result fields, or a policy return value has a
+                non-iterable collection or an incompatible field type.
             ValueError: If a policy return value has an invalid field.
             openpit.param.ParamError: If a numeric field in a policy return
                 value fails domain parsing or exceeds the supported decimal
@@ -2515,7 +2516,7 @@ class Engine:
 
         Raises:
             TypeError: If ``order`` is not an order object or a policy returns
-                a non-iterable value other than ``None``.
+                ``None`` or another value that is not iterable.
             ValueError: If a policy return value has an invalid reject field.
             AttributeError: If a policy return value lacks a required reject
                 field.
@@ -2569,7 +2570,8 @@ class Engine:
             Exception: Re-raises the original exception from a custom policy
                 or mutation callback. No successful result is returned.
             TypeError: The order does not expose the required Python model
-                interface.
+                interface, or a policy returns ``None`` or another value its
+                stage does not accept.
         """
         ...
 
@@ -2578,10 +2580,10 @@ class Engine:
 
         Raises:
             TypeError: If ``order`` is not an order object, a start-stage policy
-                returns a non-iterable value other than ``None``, or a
-                main-stage
-                policy return value has a non-iterable collection or an
-                incompatible field type.
+                returns ``None`` or another value that is not iterable, a
+                main-stage policy returns ``None`` or a value without result
+                fields, or a policy return value has a non-iterable collection
+                or an incompatible field type.
             ValueError: If a policy return value has an invalid field.
             openpit.param.ParamError: If a numeric field in a policy return
                 value fails domain parsing or exceeds the supported decimal

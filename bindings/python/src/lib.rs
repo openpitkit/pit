@@ -3161,7 +3161,8 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     python_callback_rejects(&self.name)
                 })?;
 
-            let rejects = parse_policy_rejects(&result, &self.name).map_err(|error| {
+            let rejects = parse_policy_rejects(&result, &self.name, "check_pre_trade_start")
+                .map_err(|error| {
                 set_python_callback_error(error);
                 python_callback_rejects(&self.name)
             })?;
@@ -3230,7 +3231,7 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     set_python_callback_error(error);
                     python_callback_rejects(&self.name)
                 })?;
-            let rejects = parse_policy_rejects(&result, &self.name).map_err(|error| {
+            let rejects = parse_policy_rejects(&result, &self.name, method).map_err(|error| {
                 set_python_callback_error(error);
                 python_callback_rejects(&self.name)
             })?;
@@ -3315,12 +3316,9 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
             if result.is_none() {
                 return None;
             }
-            if matches!(result.extract::<bool>(), Ok(false)) {
-                return None;
-            }
-            if matches!(result.extract::<bool>(), Ok(true)) {
+            if result.is_instance_of::<pyo3::types::PyBool>() {
                 set_python_callback_error(PyTypeError::new_err(
-                    "apply_execution_report must return PostTradeResult or None; bool True no longer maps to a synthetic account block",
+                    "apply_execution_report must return PostTradeResult or None, got bool",
                 ));
                 return None;
             }
@@ -3726,10 +3724,6 @@ fn apply_policy_pre_trade_result(
     mutations: &mut Mutations,
     rejects: &mut Vec<Reject>,
 ) -> PyResult<Option<PolicyPreTradeResult>> {
-    if value.is_none() {
-        return Ok(None);
-    }
-
     // The decision is applied first: its mutations must be registered for
     // rollback even when reading a later result field fails.
     let has_decision = value.hasattr("rejects")? || value.hasattr("mutations")?;
@@ -3741,10 +3735,10 @@ fn apply_policy_pre_trade_result(
     let has_lock_prices = value.hasattr("lock_prices")?;
     if !has_account_adjustments && !has_lock_prices {
         if !has_decision {
-            // A bare PolicyReject or any other foreign value would otherwise
-            // accept the order silently.
+            // None from a forgotten return, a bare PolicyReject or any other
+            // foreign value would otherwise accept the order silently.
             return Err(PyTypeError::new_err(format!(
-                "{method} must return PolicyPreTradeResult or None, got {}",
+                "{method} must return PolicyPreTradeResult, got {}",
                 value.get_type().qualname()?
             )));
         }
@@ -3773,13 +3767,28 @@ fn apply_policy_pre_trade_result(
     }
 }
 
-fn parse_policy_rejects(value: &Bound<'_, PyAny>, policy_name: &str) -> PyResult<Vec<Reject>> {
-    if value.is_none() {
-        return Ok(Vec::new());
-    }
+fn parse_policy_rejects(
+    value: &Bound<'_, PyAny>,
+    policy_name: &str,
+    method: &str,
+) -> PyResult<Vec<Reject>> {
+    // None from a forgotten return or another non-iterable value fails here
+    // instead of passing the start stage silently.
+    let items = match value.try_iter() {
+        Ok(items) => items,
+        Err(error) if error.is_instance_of::<PyTypeError>(value.py()) => {
+            let replacement = PyTypeError::new_err(format!(
+                "{method} must return an iterable of PolicyReject, got {}",
+                value.get_type().qualname()?
+            ));
+            replacement.set_cause(value.py(), Some(error));
+            return Err(replacement);
+        }
+        Err(error) => return Err(error),
+    };
 
     let mut rejects = Vec::new();
-    for item in value.try_iter()? {
+    for item in items {
         rejects.push(parse_policy_reject(&item?, policy_name)?);
     }
     Ok(rejects)

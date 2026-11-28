@@ -92,7 +92,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> PolicyPreTradeResult | None: ...
+    ) -> PolicyPreTradeResult: ...
     def apply_execution_report(
         self,
         ctx: PostTradeContext,
