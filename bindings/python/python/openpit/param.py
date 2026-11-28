@@ -1,4 +1,5 @@
 import dataclasses
+import decimal
 import enum
 
 from . import _enum
@@ -255,7 +256,7 @@ class TradeAmount(_TradeAmount):
 
     Use factory methods :meth:`quantity` and :meth:`volume` to construct.
     Factory arguments accept either value objects (:class:`Quantity` /
-    :class:`Volume`) or primitive numeric/string literals.
+    :class:`Volume`) or ``Decimal``, ``str`` or ``int`` values.
 
     inspect the variant with :attr:`is_quantity` / :attr:`is_volume` and
     extract the inner value with :attr:`as_quantity` / :attr:`as_volume`.
@@ -266,13 +267,13 @@ class TradeAmount(_TradeAmount):
         return _TradeAmount.__new__(cls, *args, **kwargs)
 
     @staticmethod
-    def quantity(value: "Quantity | str | int") -> "TradeAmount":
+    def quantity(value: "Quantity | decimal.Decimal | str | int") -> "TradeAmount":
         """Create a quantity-based trade amount."""
         base = _TradeAmount.quantity(value)
         return TradeAmount.__new__(TradeAmount, base)
 
     @staticmethod
-    def volume(value: "Volume | str | int") -> "TradeAmount":
+    def volume(value: "Volume | decimal.Decimal | str | int") -> "TradeAmount":
         """Create a volume-based trade amount."""
         base = _TradeAmount.volume(value)
         return TradeAmount.__new__(TradeAmount, base)

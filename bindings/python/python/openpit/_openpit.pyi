@@ -1249,12 +1249,12 @@ class TradeAmount:
         _ = other
 
     @staticmethod
-    def quantity(value: param.Quantity | str | int) -> TradeAmount:
+    def quantity(value: param.Quantity | decimal.Decimal | str | int) -> TradeAmount:
         """Create a quantity-based trade amount."""
         _ = value
 
     @staticmethod
-    def volume(value: param.Volume | str | int) -> TradeAmount:
+    def volume(value: param.Volume | decimal.Decimal | str | int) -> TradeAmount:
         """Create a volume-based trade amount."""
         _ = value
 
