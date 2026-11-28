@@ -58,6 +58,9 @@ const (
 	ReasonDlopenFailed       = "dlopen failed"
 	ReasonSymbolNotFound     = "runtime symbol not found"
 	ReasonVersionMismatch    = "runtime version mismatch"
+	// ReasonResolveFailed is the reason for a runtime path resolution error
+	// that no other reason classifies.
+	ReasonResolveFailed = "runtime path resolution failed"
 )
 
 // RuntimeLoadError is the typed panic value produced by the loader on any
@@ -105,7 +108,7 @@ func reasonForResolveError(err error) string {
 	case errors.Is(err, errCacheResolveFailed):
 		return ReasonCacheResolveFailed
 	default:
-		return ReasonCacheResolveFailed
+		return ReasonResolveFailed
 	}
 }
 

@@ -18,6 +18,8 @@
 package param
 
 import (
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 )
 
@@ -45,7 +47,8 @@ const (
 	KindLeverage Kind = native.ParamKindLeverage
 )
 
-// String returns the stable domain category name.
+// String returns the stable domain category name, or "Kind(<n>)" for any other
+// value.
 func (value Kind) String() string {
 	switch value {
 	case KindQuantity:
@@ -67,6 +70,6 @@ func (value Kind) String() string {
 	case KindLeverage:
 		return "Leverage"
 	default:
-		return ""
+		return fmt.Sprintf("Kind(%d)", uint8(value))
 	}
 }

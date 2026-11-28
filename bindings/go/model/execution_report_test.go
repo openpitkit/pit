@@ -87,9 +87,9 @@ func TestExecutionReportOperationFieldRoundTrip(t *testing.T) {
 	assertAccountIDOptionUnset(t, operation.AccountID())
 
 	operation.SetSide(fixture.side)
-	assertSideOptionEqual(t, operation.Side(), fixture.side)
+	assertSideOptionEqual(t, checkedRead(t, operation.Side), fixture.side)
 	operation.UnsetSide()
-	assertSideOptionUnset(t, operation.Side())
+	assertSideOptionUnset(t, checkedRead(t, operation.Side))
 
 	values := ExecutionReportOperationValues{
 		Instrument: optional.Some(fixture.instrument),
@@ -97,7 +97,7 @@ func TestExecutionReportOperationFieldRoundTrip(t *testing.T) {
 		Side:       optional.Some(fixture.side),
 	}
 	operation.SetValues(values)
-	assertExecutionReportOperationValuesEqual(t, operation.Values(), values)
+	assertExecutionReportOperationValuesEqual(t, checkedRead(t, operation.Values), values)
 
 	operation.Reset()
 	assertExecutionReportOperationUnset(t, operation)
@@ -655,21 +655,21 @@ func TestExecutionReportPositionImpactFieldRoundTrip(t *testing.T) {
 	assertExecutionReportPositionImpactUnset(t, impact)
 
 	impact.SetPositionEffect(fixture.positionEffect)
-	assertPositionEffectOptionEqual(t, impact.PositionEffect(), fixture.positionEffect)
+	assertPositionEffectOptionEqual(t, checkedRead(t, impact.PositionEffect), fixture.positionEffect)
 	impact.UnsetPositionEffect()
-	assertPositionEffectOptionUnset(t, impact.PositionEffect())
+	assertPositionEffectOptionUnset(t, checkedRead(t, impact.PositionEffect))
 
 	impact.SetPositionSide(fixture.positionSide)
-	assertPositionSideOptionEqual(t, impact.PositionSide(), fixture.positionSide)
+	assertPositionSideOptionEqual(t, checkedRead(t, impact.PositionSide), fixture.positionSide)
 	impact.UnsetPositionSide()
-	assertPositionSideOptionUnset(t, impact.PositionSide())
+	assertPositionSideOptionUnset(t, checkedRead(t, impact.PositionSide))
 
 	values := ExecutionReportPositionImpactValues{
 		PositionEffect: optional.Some(fixture.positionEffect),
 		PositionSide:   optional.Some(fixture.positionSide),
 	}
 	impact.SetValues(values)
-	assertExecutionReportPositionImpactValuesEqual(t, impact.Values(), values)
+	assertExecutionReportPositionImpactValuesEqual(t, checkedRead(t, impact.Values), values)
 
 	impact.Reset()
 	assertExecutionReportPositionImpactUnset(t, impact)
@@ -711,29 +711,26 @@ func TestExecutionReportEnsureViews(t *testing.T) {
 }
 
 func TestNewPositionEffectFromHandle(t *testing.T) {
-	if got, ok := newPositionEffectFromHandle(native.ParamPositionEffectOpen).Get(); !ok || got != param.PositionEffectOpen {
+	if got, ok := checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
+		return newPositionEffectFromHandle(native.ParamPositionEffectOpen)
+	}).Get(); !ok || got != param.PositionEffectOpen {
 		t.Fatalf("newPositionEffectFromHandle(open) = (%v, %v), want (%v, true)", got, ok, param.PositionEffectOpen)
 	}
-	if got, ok := newPositionEffectFromHandle(native.ParamPositionEffectClose).Get(); !ok || got != param.PositionEffectClose {
+	if got, ok := checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
+		return newPositionEffectFromHandle(native.ParamPositionEffectClose)
+	}).Get(); !ok || got != param.PositionEffectClose {
 		t.Fatalf("newPositionEffectFromHandle(close) = (%v, %v), want (%v, true)", got, ok, param.PositionEffectClose)
 	}
-	if newPositionEffectFromHandle(native.ParamPositionEffectNotSet).IsSet() {
+	if checkedRead(t, func() (optional.Option[param.PositionEffect], error) {
+		return newPositionEffectFromHandle(native.ParamPositionEffectNotSet)
+	}).IsSet() {
 		t.Fatal("newPositionEffectFromHandle(not-set).IsSet() = true, want false")
 	}
 }
 
-func TestNewPositionEffectFromHandlePanicsOnUnknownValue(t *testing.T) {
-	didPanic := false
-	func() {
-		defer func() {
-			if recover() != nil {
-				didPanic = true
-			}
-		}()
-		_ = newPositionEffectFromHandle(native.ParamPositionEffect(255))
-	}()
-	if !didPanic {
-		t.Fatal("newPositionEffectFromHandle() panic = nil, want non-nil")
+func TestNewPositionEffectFromHandleRejectsUnknownValue(t *testing.T) {
+	if _, err := newPositionEffectFromHandle(native.ParamPositionEffect(255)); err == nil {
+		t.Fatal("unknown position effect accepted")
 	}
 }
 
@@ -864,7 +861,7 @@ func assertExecutionReportValuesEqual(
 ) {
 	t.Helper()
 	assertOptionBy(t, "ExecutionReport.Operation", got.Operation, want.Operation, func(gotValue ExecutionReportOperation, wantValue ExecutionReportOperation) {
-		assertExecutionReportOperationValuesEqual(t, gotValue.Values(), wantValue.Values())
+		assertExecutionReportOperationValuesEqual(t, checkedRead(t, gotValue.Values), checkedRead(t, wantValue.Values))
 	})
 	assertOptionBy(t, "ExecutionReport.FinancialImpact", got.FinancialImpact, want.FinancialImpact, func(gotValue ExecutionReportFinancialImpact, wantValue ExecutionReportFinancialImpact) {
 		assertExecutionReportFinancialImpactValuesEqual(t, gotValue.Values(), wantValue.Values())
@@ -873,7 +870,7 @@ func assertExecutionReportValuesEqual(
 		assertExecutionReportFillValuesEqual(t, gotValue.Values(), wantValue.Values())
 	})
 	assertOptionBy(t, "ExecutionReport.PositionImpact", got.PositionImpact, want.PositionImpact, func(gotValue ExecutionReportPositionImpact, wantValue ExecutionReportPositionImpact) {
-		assertExecutionReportPositionImpactValuesEqual(t, gotValue.Values(), wantValue.Values())
+		assertExecutionReportPositionImpactValuesEqual(t, checkedRead(t, gotValue.Values), checkedRead(t, wantValue.Values))
 	})
 }
 
@@ -881,7 +878,7 @@ func assertExecutionReportOperationUnset(t *testing.T, operation ExecutionReport
 	t.Helper()
 	assertInstrumentOptionUnset(t, operation.Instrument())
 	assertAccountIDOptionUnset(t, operation.AccountID())
-	assertSideOptionUnset(t, operation.Side())
+	assertSideOptionUnset(t, checkedRead(t, operation.Side))
 }
 
 func assertExecutionReportOperationValuesEqual(
@@ -979,8 +976,8 @@ func assertExecutionReportPositionImpactUnset(
 	impact ExecutionReportPositionImpact,
 ) {
 	t.Helper()
-	assertPositionEffectOptionUnset(t, impact.PositionEffect())
-	assertPositionSideOptionUnset(t, impact.PositionSide())
+	assertPositionEffectOptionUnset(t, checkedRead(t, impact.PositionEffect))
+	assertPositionSideOptionUnset(t, checkedRead(t, impact.PositionSide))
 }
 
 func assertExecutionReportPositionImpactValuesEqual(

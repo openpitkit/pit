@@ -333,12 +333,16 @@ func (o *ExecutionReportOperation) Reset() {
 }
 
 // Values returns a copy of the current operation fields.
-func (o ExecutionReportOperation) Values() ExecutionReportOperationValues {
+func (o ExecutionReportOperation) Values() (ExecutionReportOperationValues, error) {
+	side, err := o.Side()
+	if err != nil {
+		return ExecutionReportOperationValues{}, err
+	}
 	return ExecutionReportOperationValues{
 		Instrument: o.Instrument(),
 		AccountID:  o.AccountID(),
-		Side:       o.Side(),
-	}
+		Side:       side,
+	}, nil
 }
 
 // SetValues resets the operation and applies the provided values.
@@ -394,7 +398,7 @@ func (o *ExecutionReportOperation) UnsetAccountID() {
 }
 
 // Side returns the optional trade side of the operation.
-func (o ExecutionReportOperation) Side() optional.Option[param.Side] {
+func (o ExecutionReportOperation) Side() (optional.Option[param.Side], error) {
 	return param.NewSideFromHandle(native.ExecutionReportOperationGetSide(o.value))
 }
 
@@ -466,7 +470,7 @@ func (v *ExecutionReportOperationView) UnsetAccountID() {
 }
 
 // Side returns the optional trade side from the view.
-func (v ExecutionReportOperationView) Side() optional.Option[param.Side] {
+func (v ExecutionReportOperationView) Side() (optional.Option[param.Side], error) {
 	return param.NewSideFromHandle(native.ExecutionReportOperationGetSide(*v.ref))
 }
 
@@ -1136,11 +1140,19 @@ func (p *ExecutionReportPositionImpact) Reset() {
 }
 
 // Values returns a copy of the current position impact fields.
-func (p ExecutionReportPositionImpact) Values() ExecutionReportPositionImpactValues {
-	return ExecutionReportPositionImpactValues{
-		PositionEffect: p.PositionEffect(),
-		PositionSide:   p.PositionSide(),
+func (p ExecutionReportPositionImpact) Values() (ExecutionReportPositionImpactValues, error) {
+	positionEffect, err := p.PositionEffect()
+	if err != nil {
+		return ExecutionReportPositionImpactValues{}, err
 	}
+	positionSide, err := p.PositionSide()
+	if err != nil {
+		return ExecutionReportPositionImpactValues{}, err
+	}
+	return ExecutionReportPositionImpactValues{
+		PositionEffect: positionEffect,
+		PositionSide:   positionSide,
+	}, nil
 }
 
 // SetValues resets the position impact and applies the provided values.
@@ -1159,7 +1171,7 @@ func (p *ExecutionReportPositionImpact) setValues(values ExecutionReportPosition
 }
 
 // PositionEffect returns the optional position effect.
-func (p ExecutionReportPositionImpact) PositionEffect() optional.Option[param.PositionEffect] {
+func (p ExecutionReportPositionImpact) PositionEffect() (optional.Option[param.PositionEffect], error) {
 	return newPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(p.value))
 }
 
@@ -1177,7 +1189,7 @@ func (p *ExecutionReportPositionImpact) UnsetPositionEffect() {
 }
 
 // PositionSide returns the optional position side.
-func (p ExecutionReportPositionImpact) PositionSide() optional.Option[param.PositionSide] {
+func (p ExecutionReportPositionImpact) PositionSide() (optional.Option[param.PositionSide], error) {
 	return param.NewPositionSideFromHandle(
 		native.ExecutionReportPositionImpactGetPositionSide(p.value),
 	)
@@ -1214,7 +1226,7 @@ func (v *ExecutionReportPositionImpactView) Reset() {
 }
 
 // PositionEffect returns the optional position effect from the view.
-func (v ExecutionReportPositionImpactView) PositionEffect() optional.Option[param.PositionEffect] {
+func (v ExecutionReportPositionImpactView) PositionEffect() (optional.Option[param.PositionEffect], error) {
 	return newPositionEffectFromHandle(native.ExecutionReportPositionImpactGetPositionEffect(*v.ref))
 }
 
@@ -1229,7 +1241,7 @@ func (v *ExecutionReportPositionImpactView) UnsetPositionEffect() {
 }
 
 // PositionSide returns the optional position side from the view.
-func (v ExecutionReportPositionImpactView) PositionSide() optional.Option[param.PositionSide] {
+func (v ExecutionReportPositionImpactView) PositionSide() (optional.Option[param.PositionSide], error) {
 	return param.NewPositionSideFromHandle(native.ExecutionReportPositionImpactGetPositionSide(*v.ref))
 }
 
@@ -1243,19 +1255,13 @@ func (v *ExecutionReportPositionImpactView) UnsetPositionSide() {
 	native.ExecutionReportPositionImpactUnsetPositionSide(v.ref)
 }
 
-func newPositionEffectFromHandle(
-	value native.ParamPositionEffect,
-) optional.Option[param.PositionEffect] {
+func newPositionEffectFromHandle(value native.ParamPositionEffect) (optional.Option[param.PositionEffect], error) {
 	switch value {
-	case native.ParamPositionEffectOpen:
-		return optional.Some(param.PositionEffectOpen)
-	case native.ParamPositionEffectClose:
-		return optional.Some(param.PositionEffectClose)
+	case native.ParamPositionEffectOpen, native.ParamPositionEffectClose:
+		return optional.Some(param.PositionEffect(value)), nil
 	case native.ParamPositionEffectNotSet:
-		return optional.None[param.PositionEffect]()
+		return optional.None[param.PositionEffect](), nil
 	default:
-		// Fail fast: an unknown native enum means the Go binding is out of
-		// sync with the C ABI.
-		panic(fmt.Sprintf("unknown native ParamPositionEffect value %d", value))
+		return optional.None[param.PositionEffect](), fmt.Errorf("unknown native ParamPositionEffect value %d", value)
 	}
 }

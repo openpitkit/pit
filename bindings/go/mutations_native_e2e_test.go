@@ -228,7 +228,8 @@ func (*reviewTestPolicy) Name() string { return "review-test" }
 func (p *reviewTestPolicy) CheckPreTradeStart(_ pretrade.Context, order model.Order) []reject.Reject {
 	p.startCalls++
 	review, ok := order.Review().Get()
-	p.startConfirmed = ok && review.Confirmed().Or(false)
+	confirmed, err := review.Confirmed()
+	p.startConfirmed = ok && err == nil && confirmed.Or(false)
 	return p.start
 }
 

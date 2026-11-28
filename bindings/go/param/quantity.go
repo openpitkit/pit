@@ -162,7 +162,7 @@ func NewQuantityFromFloatRounded(
 	return NewQuantityFromHandle(nativeValue), nil
 }
 
-// NewQuantityFromDecimalRounded rounds the original coefficient once in the core.
+// NewQuantityFromDecimalRounded rounds the original coefficient once.
 func NewQuantityFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

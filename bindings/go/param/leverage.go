@@ -63,23 +63,24 @@ type Leverage struct {
 // state).
 func NewLeverageZero() Leverage { return Leverage{} }
 
-// NewLeverageFromHandle wraps native leverage payload as Leverage.
-//
-// No business validation is performed.
-func NewLeverageFromHandle(v native.ParamLeverage) Leverage {
-	return Leverage{native: v}
+// NewLeverageFromHandle validates a required fixed-point multiplier.
+func NewLeverageFromHandle(v native.ParamLeverage) (Leverage, error) {
+	if v < native.ParamLeverage(LeverageMin)*LeverageScale || v > native.ParamLeverage(LeverageMax)*LeverageScale {
+		return Leverage{}, ErrInvalidLeverage
+	}
+	return Leverage{native: v}, nil
 }
 
-// NewLeverageOptionFromHandle converts native leverage payload into optional
-// Leverage.
-//
-// `native.ParamLeverageNotSet` maps to empty option; any other value maps to
-// `Some(Leverage)`.
-func NewLeverageOptionFromHandle(v native.ParamLeverage) optional.Option[Leverage] {
+// NewLeverageOptionFromHandle treats only the native sentinel as missing.
+func NewLeverageOptionFromHandle(v native.ParamLeverage) (optional.Option[Leverage], error) {
 	if v == native.ParamLeverageNotSet {
-		return optional.None[Leverage]()
+		return optional.None[Leverage](), nil
 	}
-	return optional.Some(NewLeverageFromHandle(v))
+	result, err := NewLeverageFromHandle(v)
+	if err != nil {
+		return optional.None[Leverage](), err
+	}
+	return optional.Some(result), nil
 }
 
 // NewLeverageFromUint16 validates the range before fixed-point encoding.
@@ -90,7 +91,7 @@ func NewLeverageFromUint16(multiplier uint16) (Leverage, error) {
 	return Leverage{native: native.ParamLeverage(multiplier) * LeverageScale}, nil
 }
 
-// NewLeverageFromFloat32 accepts only representable tenths in the business range.
+// NewLeverageFromFloat32 accepts only valid tenths in range.
 func NewLeverageFromFloat32(multiplier float32) (Leverage, error) {
 	if !(multiplier >= float32(LeverageMin) && multiplier <= float32(LeverageMax)) {
 		return Leverage{}, ErrInvalidLeverage

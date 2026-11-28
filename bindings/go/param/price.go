@@ -154,7 +154,7 @@ func NewPriceFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy
 	return NewPriceFromHandle(nativeValue), nil
 }
 
-// NewPriceFromDecimalRounded rounds the original coefficient once in the core.
+// NewPriceFromDecimalRounded rounds the original coefficient once.
 func NewPriceFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

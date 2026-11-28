@@ -595,14 +595,22 @@ func (o *AccountAdjustmentPositionOperation) Reset() {
 // Values returns a copy of the current position operation fields.
 func (
 	o AccountAdjustmentPositionOperation,
-) Values() AccountAdjustmentPositionOperationValues {
+) Values() (AccountAdjustmentPositionOperationValues, error) {
+	leverage, err := o.Leverage()
+	if err != nil {
+		return AccountAdjustmentPositionOperationValues{}, err
+	}
+	mode, err := o.Mode()
+	if err != nil {
+		return AccountAdjustmentPositionOperationValues{}, err
+	}
 	return AccountAdjustmentPositionOperationValues{
 		Instrument:        o.Instrument(),
 		CollateralAsset:   o.CollateralAsset(),
 		AverageEntryPrice: o.AverageEntryPrice(),
-		Leverage:          o.Leverage(),
-		Mode:              o.Mode(),
-	}
+		Leverage:          leverage,
+		Mode:              mode,
+	}, nil
 }
 
 // SetValues resets the position operation and applies the provided values.
@@ -696,7 +704,7 @@ func (o *AccountAdjustmentPositionOperation) UnsetAverageEntryPrice() {
 }
 
 // Leverage returns the optional leverage for the position operation.
-func (o AccountAdjustmentPositionOperation) Leverage() optional.Option[param.Leverage] {
+func (o AccountAdjustmentPositionOperation) Leverage() (optional.Option[param.Leverage], error) {
 	return param.NewLeverageOptionFromHandle(
 		native.AccountAdjustmentPositionOperationGetLeverage(o.value),
 	)
@@ -713,7 +721,7 @@ func (o *AccountAdjustmentPositionOperation) UnsetLeverage() {
 }
 
 // Mode returns the optional position mode for the position operation.
-func (o AccountAdjustmentPositionOperation) Mode() optional.Option[param.PositionMode] {
+func (o AccountAdjustmentPositionOperation) Mode() (optional.Option[param.PositionMode], error) {
 	return param.NewPositionModeFromHandle(native.AccountAdjustmentPositionOperationGetMode(o.value))
 }
 
@@ -819,7 +827,7 @@ func (o *AccountAdjustmentPositionOperationView) UnsetAverageEntryPrice() {
 }
 
 // Leverage returns the optional leverage from the view.
-func (o AccountAdjustmentPositionOperationView) Leverage() optional.Option[param.Leverage] {
+func (o AccountAdjustmentPositionOperationView) Leverage() (optional.Option[param.Leverage], error) {
 	return param.NewLeverageOptionFromHandle(
 		native.AccountAdjustmentPositionOperationGetLeverage(*o.ref),
 	)
@@ -836,7 +844,7 @@ func (o *AccountAdjustmentPositionOperationView) UnsetLeverage() {
 }
 
 // Mode returns the optional position mode from the view.
-func (o AccountAdjustmentPositionOperationView) Mode() optional.Option[param.PositionMode] {
+func (o AccountAdjustmentPositionOperationView) Mode() (optional.Option[param.PositionMode], error) {
 	return param.NewPositionModeFromHandle(native.AccountAdjustmentPositionOperationGetMode(*o.ref))
 }
 

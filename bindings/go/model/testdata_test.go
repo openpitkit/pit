@@ -99,7 +99,7 @@ func assertOrderValuesEqual(t *testing.T, got OrderValues, want OrderValues) {
 		t.Fatalf("OrderValues.Operation().IsSet() = %v, want %v", gotOperationIsSet, wantOperationIsSet)
 	}
 	if gotOperationIsSet {
-		assertOrderOperationValuesEqual(t, gotOperation.Values(), wantOperation.Values())
+		assertOrderOperationValuesEqual(t, checkedRead(t, gotOperation.Values), checkedRead(t, wantOperation.Values))
 	}
 
 	gotPosition, gotPositionIsSet := got.Position.Get()
@@ -108,7 +108,7 @@ func assertOrderValuesEqual(t *testing.T, got OrderValues, want OrderValues) {
 		t.Fatalf("OrderValues.Position().IsSet() = %v, want %v", gotPositionIsSet, wantPositionIsSet)
 	}
 	if gotPositionIsSet {
-		assertOrderPositionValuesEqual(t, gotPosition.Values(), wantPosition.Values())
+		assertOrderPositionValuesEqual(t, checkedRead(t, gotPosition.Values), checkedRead(t, wantPosition.Values))
 	}
 
 	gotMargin, gotMarginIsSet := got.Margin.Get()
@@ -117,13 +117,13 @@ func assertOrderValuesEqual(t *testing.T, got OrderValues, want OrderValues) {
 		t.Fatalf("OrderValues.Margin().IsSet() = %v, want %v", gotMarginIsSet, wantMarginIsSet)
 	}
 	if gotMarginIsSet {
-		assertOrderMarginValuesEqual(t, gotMargin.Values(), wantMargin.Values())
+		assertOrderMarginValuesEqual(t, checkedRead(t, gotMargin.Values), checkedRead(t, wantMargin.Values))
 	}
 }
 
 func assertOrderOperationMatchesFixture(t *testing.T, operation OrderOperation, fixture orderFixture) {
 	t.Helper()
-	assertOrderOperationValuesEqual(t, operation.Values(), expectedOrderOperationValues(fixture))
+	assertOrderOperationValuesEqual(t, checkedRead(t, operation.Values), expectedOrderOperationValues(fixture))
 }
 
 func assertOrderOperationValuesMatchFixture(t *testing.T, values OrderOperationValues, fixture orderFixture) {
@@ -137,7 +137,7 @@ func assertOrderOperationUnset(t *testing.T, operation OrderOperation) {
 	assertInstrumentOptionUnset(t, operation.Instrument())
 	assertPriceOptionUnset(t, operation.Price())
 	assertAccountIDOptionUnset(t, operation.AccountID())
-	assertSideOptionUnset(t, operation.Side())
+	assertSideOptionUnset(t, checkedRead(t, operation.Side))
 }
 
 func assertOrderOperationViewUnset(t *testing.T, operation OrderOperationView) {
@@ -146,7 +146,7 @@ func assertOrderOperationViewUnset(t *testing.T, operation OrderOperationView) {
 	assertInstrumentOptionUnset(t, operation.Instrument())
 	assertPriceOptionUnset(t, operation.Price())
 	assertAccountIDOptionUnset(t, operation.AccountID())
-	assertSideOptionUnset(t, operation.Side())
+	assertSideOptionUnset(t, checkedRead(t, operation.Side))
 }
 
 func assertOrderOperationValuesEqual(t *testing.T, got OrderOperationValues, want OrderOperationValues) {
@@ -160,7 +160,7 @@ func assertOrderOperationValuesEqual(t *testing.T, got OrderOperationValues, wan
 
 func assertOrderPositionMatchesFixture(t *testing.T, position OrderPosition, fixture orderFixture) {
 	t.Helper()
-	assertOrderPositionValuesEqual(t, position.Values(), expectedOrderPositionValues(fixture))
+	assertOrderPositionValuesEqual(t, checkedRead(t, position.Values), expectedOrderPositionValues(fixture))
 }
 
 func assertOrderPositionValuesMatchFixture(t *testing.T, values OrderPositionValues, fixture orderFixture) {
@@ -170,16 +170,16 @@ func assertOrderPositionValuesMatchFixture(t *testing.T, values OrderPositionVal
 
 func assertOrderPositionUnset(t *testing.T, position OrderPosition) {
 	t.Helper()
-	assertPositionSideOptionUnset(t, position.Side())
-	assertOptionalBoolUnset(t, position.ReduceOnly())
-	assertOptionalBoolUnset(t, position.ClosePosition())
+	assertPositionSideOptionUnset(t, checkedRead(t, position.Side))
+	assertOptionalBoolUnset(t, checkedRead(t, position.ReduceOnly))
+	assertOptionalBoolUnset(t, checkedRead(t, position.ClosePosition))
 }
 
 func assertOrderPositionViewUnset(t *testing.T, position OrderPositionView) {
 	t.Helper()
-	assertPositionSideOptionUnset(t, position.Side())
-	assertOptionalBoolUnset(t, position.ReduceOnly())
-	assertOptionalBoolUnset(t, position.ClosePosition())
+	assertPositionSideOptionUnset(t, checkedRead(t, position.Side))
+	assertOptionalBoolUnset(t, checkedRead(t, position.ReduceOnly))
+	assertOptionalBoolUnset(t, checkedRead(t, position.ClosePosition))
 }
 
 func assertOrderPositionValuesEqual(t *testing.T, got OrderPositionValues, want OrderPositionValues) {
@@ -191,7 +191,7 @@ func assertOrderPositionValuesEqual(t *testing.T, got OrderPositionValues, want 
 
 func assertOrderMarginMatchesFixture(t *testing.T, margin OrderMargin, fixture orderFixture) {
 	t.Helper()
-	assertOrderMarginValuesEqual(t, margin.Values(), expectedOrderMarginValues(fixture))
+	assertOrderMarginValuesEqual(t, checkedRead(t, margin.Values), expectedOrderMarginValues(fixture))
 }
 
 func assertOrderMarginValuesMatchFixture(t *testing.T, values OrderMarginValues, fixture orderFixture) {
@@ -202,8 +202,8 @@ func assertOrderMarginValuesMatchFixture(t *testing.T, values OrderMarginValues,
 func assertOrderMarginUnset(t *testing.T, margin OrderMargin) {
 	t.Helper()
 	assertAssetOptionUnset(t, margin.CollateralAsset())
-	assertOptionalBoolUnset(t, margin.AutoBorrow())
-	if got := margin.Leverage(); got.IsSet() {
+	assertOptionalBoolUnset(t, checkedRead(t, margin.AutoBorrow))
+	if got := checkedRead(t, margin.Leverage); got.IsSet() {
 		t.Fatalf("OrderMargin.Leverage() = %v, want %v", got, native.ParamLeverageNotSet)
 	}
 }
@@ -211,8 +211,8 @@ func assertOrderMarginUnset(t *testing.T, margin OrderMargin) {
 func assertOrderMarginViewUnset(t *testing.T, margin OrderMarginView) {
 	t.Helper()
 	assertAssetOptionUnset(t, margin.CollateralAsset())
-	assertOptionalBoolUnset(t, margin.AutoBorrow())
-	if got := margin.Leverage(); got.IsSet() {
+	assertOptionalBoolUnset(t, checkedRead(t, margin.AutoBorrow))
+	if got := checkedRead(t, margin.Leverage); got.IsSet() {
 		t.Fatalf("OrderMarginView.Leverage() = %v, want %v", got, native.ParamLeverageNotSet)
 	}
 }
@@ -483,4 +483,13 @@ func expectedOrderMarginValues(fixture orderFixture) OrderMarginValues {
 		AutoBorrow:      optional.BoolSome(true),
 		Leverage:        optional.Some(fixture.leverage),
 	}
+}
+
+func checkedRead[Value any](t *testing.T, read func() (Value, error)) Value {
+	t.Helper()
+	v, err := read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

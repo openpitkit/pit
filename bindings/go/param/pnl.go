@@ -153,7 +153,7 @@ func NewPnlFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) 
 	return NewPnlFromHandle(nativeValue), nil
 }
 
-// NewPnlFromDecimalRounded rounds the original coefficient once in the core.
+// NewPnlFromDecimalRounded rounds the original coefficient once.
 func NewPnlFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

@@ -167,7 +167,7 @@ func NewNotionalFromFloatRounded(
 	return NewNotionalFromHandle(nativeValue), nil
 }
 
-// NewNotionalFromDecimalRounded rounds the original coefficient once in the core.
+// NewNotionalFromDecimalRounded rounds the original coefficient once.
 func NewNotionalFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

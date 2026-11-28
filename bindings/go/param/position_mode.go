@@ -18,6 +18,9 @@
 package param
 
 import (
+	"errors"
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 	"go.openpit.dev/openpit/pkg/optional"
 )
@@ -32,21 +35,42 @@ const (
 	PositionModeHedged PositionMode = native.ParamPositionModeHedged
 )
 
+// ErrInvalidPositionMode identifies a PositionMode value that is neither
+// PositionModeNetting nor PositionModeHedged.
+var ErrInvalidPositionMode = errors.New("param: invalid position mode")
+
 // NewPositionModeFromHandle creates an optional PositionMode from a native
-// handle.
-func NewPositionModeFromHandle(v native.ParamPositionMode) optional.Option[PositionMode] {
+// handle. It returns an error wrapping ErrInvalidPositionMode when v is neither
+// a position mode nor the native not-set value.
+func NewPositionModeFromHandle(
+	v native.ParamPositionMode,
+) (optional.Option[PositionMode], error) {
 	if v == native.ParamPositionModeNotSet {
-		return optional.None[PositionMode]()
+		return optional.None[PositionMode](), nil
 	}
-	return optional.Some(PositionMode(v))
+	mode := PositionMode(v)
+	if !mode.Valid() {
+		return optional.None[PositionMode](), fmt.Errorf("%w: %d", ErrInvalidPositionMode, v)
+	}
+	return optional.Some(mode), nil
 }
 
-// String returns a human-readable representation of the position mode.
+// Valid reports whether the value is PositionModeNetting or PositionModeHedged.
+func (v PositionMode) Valid() bool {
+	return v == PositionModeNetting || v == PositionModeHedged
+}
+
+// String returns a human-readable representation of the position mode:
+// "netting", "hedged", or "PositionMode(<n>)" for any other value.
 func (v PositionMode) String() string {
-	if v == PositionModeNetting {
+	switch v {
+	case PositionModeNetting:
 		return "netting"
+	case PositionModeHedged:
+		return "hedged"
+	default:
+		return fmt.Sprintf("PositionMode(%d)", uint8(v))
 	}
-	return "hedged"
 }
 
 // Handle returns the underlying native handle.

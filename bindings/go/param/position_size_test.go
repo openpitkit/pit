@@ -375,7 +375,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 	t.Parallel()
 
 	short := mustPositionSizeValue(t, "-0.5")
-	openQtyShort, openSideShort := short.OpenQuantity()
+	openQtyShort, openSideShort, err := short.OpenQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := openQtyShort.String(); got != "0.5" {
 		t.Fatalf("OpenQuantity() qty for short = %q, want %q", got, "0.5")
 	}
@@ -383,7 +386,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 		t.Fatalf("OpenQuantity() side for short = %v, want %v", openSideShort, SideSell)
 	}
 
-	closeQtyShort, closeSideShort := short.CloseQuantity()
+	closeQtyShort, closeSideShort, err := short.CloseQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := closeQtyShort.String(); got != "0.5" {
 		t.Fatalf("CloseQuantity() qty for short = %q, want %q", got, "0.5")
 	}
@@ -396,7 +402,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 	}
 
 	long := mustPositionSizeValue(t, "0.5")
-	openQtyLong, openSideLong := long.OpenQuantity()
+	openQtyLong, openSideLong, err := long.OpenQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := openQtyLong.String(); got != "0.5" {
 		t.Fatalf("OpenQuantity() qty for long = %q, want %q", got, "0.5")
 	}
@@ -404,7 +413,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 		t.Fatalf("OpenQuantity() side for long = %v, want %v", openSideLong, SideBuy)
 	}
 
-	closeQtyLong, closeSideLong := long.CloseQuantity()
+	closeQtyLong, closeSideLong, err := long.CloseQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := closeQtyLong.String(); got != "0.5" {
 		t.Fatalf("CloseQuantity() qty for long = %q, want %q", got, "0.5")
 	}
@@ -417,7 +429,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 	}
 
 	zero := mustPositionSizeValue(t, "0")
-	openQtyZero, openSideZero := zero.OpenQuantity()
+	openQtyZero, openSideZero, err := zero.OpenQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := openQtyZero.String(); got != "0" {
 		t.Fatalf("OpenQuantity() qty for zero = %q, want %q", got, "0")
 	}
@@ -425,7 +440,10 @@ func TestPositionSizeOpenAndCloseQuantity(t *testing.T) {
 		t.Fatalf("OpenQuantity() side for zero = %v, want %v", openSideZero, SideBuy)
 	}
 
-	closeQtyZero, closeSideZero := zero.CloseQuantity()
+	closeQtyZero, closeSideZero, err := zero.CloseQuantity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := closeQtyZero.String(); got != "0" {
 		t.Fatalf("CloseQuantity() qty for zero = %q, want %q", got, "0")
 	}
@@ -483,23 +501,6 @@ func TestPositionSizePanicHelpers(t *testing.T) {
 
 	assertPanicContains(t, "invalid format", func() {
 		_ = newPositionSizeOrPanic(NewPositionSizeFromString("invalid-position-size"))
-	})
-
-	quantity := mustQuantityForPosition(t, "2")
-	gotQuantity, gotSide := newPositionSizeQuantitySideOrPanic(quantity.Handle(), SideBuy.Handle(), nil)
-	if NewQuantityFromHandle(gotQuantity).String() != "2" {
-		t.Fatalf("newPositionSizeQuantitySideOrPanic() qty = %q, want %q", NewQuantityFromHandle(gotQuantity).String(), "2")
-	}
-	if gotSide != SideBuy.Handle() {
-		t.Fatalf("newPositionSizeQuantitySideOrPanic() side = %v, want %v", gotSide, SideBuy.Handle())
-	}
-
-	assertPanicContains(t, "boom", func() {
-		_, _ = newPositionSizeQuantitySideOrPanic(
-			native.ParamQuantity{},
-			native.ParamSideNotSet,
-			errors.New("boom"),
-		)
 	})
 }
 

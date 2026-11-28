@@ -164,7 +164,7 @@ func NewCashFlowFromFloatRounded(
 	return NewCashFlowFromHandle(nativeValue), nil
 }
 
-// NewCashFlowFromDecimalRounded rounds the original coefficient once in the core.
+// NewCashFlowFromDecimalRounded rounds the original coefficient once.
 func NewCashFlowFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

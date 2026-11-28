@@ -59,20 +59,6 @@ func newPositionSizeOrPanic(value PositionSize, err error) PositionSize {
 	return value
 }
 
-// newPositionSizeQuantitySideOrPanic returns decoded parts or panics on ABI
-// drift. The panic is deliberate fail-fast behavior: continuing would hide
-// wrong data.
-func newPositionSizeQuantitySideOrPanic(
-	quantity native.ParamQuantity,
-	side native.ParamSide,
-	err error,
-) (native.ParamQuantity, native.ParamSide) {
-	if err != nil {
-		panic(err)
-	}
-	return quantity, side
-}
-
 // NewPositionSizeFromDecimal converts a shopspring decimal to a PositionSize.
 //
 // Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
@@ -179,7 +165,7 @@ func NewPositionSizeFromFloatRounded(
 	return NewPositionSizeFromHandle(nativeValue), nil
 }
 
-// NewPositionSizeFromDecimalRounded rounds the original coefficient once in the core.
+// NewPositionSizeFromDecimalRounded rounds the original coefficient once.
 func NewPositionSizeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
@@ -381,28 +367,30 @@ func (v PositionSize) CheckedRemFloat(divisor float64) (PositionSize, error) {
 
 // OpenQuantity returns the absolute quantity and the side needed to open this
 // position.
-func (v PositionSize) OpenQuantity() (Quantity, Side) {
-	// invariant: native value already validated on construction; quantity/side
-	// projection cannot fail.
-	quantity, side := newPositionSizeQuantitySideOrPanic(
-		native.ParamPositionSizeToOpenQuantity(v.native),
-	)
-	return NewQuantityFromHandle(quantity), NewSideFromHandle(side).MustGet()
+func (v PositionSize) OpenQuantity() (Quantity, Side, error) {
+	quantity, raw, err := native.ParamPositionSizeToOpenQuantity(v.native)
+	if err != nil {
+		return Quantity{}, 0, err
+	}
+	side, err := newSideFromHandle(raw)
+	if err != nil {
+		return Quantity{}, 0, err
+	}
+	return NewQuantityFromHandle(quantity), side, nil
 }
 
 // CloseQuantity returns the absolute quantity and optional side needed to close
 // this position.
-func (v PositionSize) CloseQuantity() (Quantity, optional.Option[Side]) {
-	// invariant: native value already validated on construction; quantity/side
-	// projection cannot fail.
-	quantity, side := newPositionSizeQuantitySideOrPanic(
-		native.ParamPositionSizeToCloseQuantity(v.native),
-	)
-	result := NewQuantityFromHandle(quantity)
-	if side == native.ParamSideNotSet {
-		return result, optional.None[Side]()
+func (v PositionSize) CloseQuantity() (Quantity, optional.Option[Side], error) {
+	quantity, raw, err := native.ParamPositionSizeToCloseQuantity(v.native)
+	if err != nil {
+		return Quantity{}, optional.None[Side](), err
 	}
-	return result, NewSideFromHandle(side)
+	side, err := NewSideFromHandle(raw)
+	if err != nil {
+		return Quantity{}, optional.None[Side](), err
+	}
+	return NewQuantityFromHandle(quantity), side, nil
 }
 
 // CheckedAddQuantity adds the given quantity on the given side to the position

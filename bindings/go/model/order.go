@@ -290,14 +290,18 @@ func (o *OrderOperation) Reset() {
 }
 
 // Values returns a copy of the current operation fields.
-func (o OrderOperation) Values() OrderOperationValues {
+func (o OrderOperation) Values() (OrderOperationValues, error) {
+	side, err := o.Side()
+	if err != nil {
+		return OrderOperationValues{}, err
+	}
 	return OrderOperationValues{
 		TradeAmount: o.TradeAmount(),
 		Instrument:  o.Instrument(),
 		Price:       o.Price(),
 		AccountID:   o.AccountID(),
-		Side:        o.Side(),
-	}
+		Side:        side,
+	}, nil
 }
 
 // SetValues resets the operation and applies the provided values.
@@ -389,7 +393,7 @@ func (o *OrderOperation) UnsetAccountID() {
 }
 
 // Side returns the optional order side.
-func (o OrderOperation) Side() optional.Option[param.Side] {
+func (o OrderOperation) Side() (optional.Option[param.Side], error) {
 	return param.NewSideFromHandle(native.OrderOperationGetSide(o.value))
 }
 
@@ -490,7 +494,7 @@ func (v *OrderOperationView) UnsetAccountID() {
 }
 
 // Side returns the optional order side from the view.
-func (v OrderOperationView) Side() optional.Option[param.Side] {
+func (v OrderOperationView) Side() (optional.Option[param.Side], error) {
 	return param.NewSideFromHandle(native.OrderOperationGetSide(*v.ref))
 }
 
@@ -539,12 +543,24 @@ func (p *OrderPosition) Reset() {
 }
 
 // Values returns a copy of the current position fields.
-func (p OrderPosition) Values() OrderPositionValues {
-	return OrderPositionValues{
-		Side:          p.Side(),
-		ReduceOnly:    p.ReduceOnly(),
-		ClosePosition: p.ClosePosition(),
+func (p OrderPosition) Values() (OrderPositionValues, error) {
+	side, err := p.Side()
+	if err != nil {
+		return OrderPositionValues{}, err
 	}
+	reduceOnly, err := p.ReduceOnly()
+	if err != nil {
+		return OrderPositionValues{}, err
+	}
+	closePosition, err := p.ClosePosition()
+	if err != nil {
+		return OrderPositionValues{}, err
+	}
+	return OrderPositionValues{
+		Side:          side,
+		ReduceOnly:    reduceOnly,
+		ClosePosition: closePosition,
+	}, nil
 }
 
 // SetValues resets the position and applies the provided values.
@@ -566,7 +582,7 @@ func (p *OrderPosition) setValues(values OrderPositionValues) {
 }
 
 // Side returns the optional position side.
-func (p OrderPosition) Side() optional.Option[param.PositionSide] {
+func (p OrderPosition) Side() (optional.Option[param.PositionSide], error) {
 	return param.NewPositionSideFromHandle(native.OrderPositionGetSide(p.value))
 }
 
@@ -581,7 +597,7 @@ func (p *OrderPosition) UnsetSide() {
 }
 
 // ReduceOnly returns the optional reduce-only flag.
-func (p OrderPosition) ReduceOnly() optional.Bool {
+func (p OrderPosition) ReduceOnly() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderPositionGetReduceOnly(p.value))
 }
 
@@ -596,7 +612,7 @@ func (p *OrderPosition) UnsetReduceOnly() {
 }
 
 // ClosePosition returns the optional close-position flag.
-func (p OrderPosition) ClosePosition() optional.Bool {
+func (p OrderPosition) ClosePosition() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderPositionGetClosePosition(p.value))
 }
 
@@ -623,7 +639,7 @@ func (v *OrderPositionView) Reset() {
 }
 
 // Side returns the optional position side from the view.
-func (v OrderPositionView) Side() optional.Option[param.PositionSide] {
+func (v OrderPositionView) Side() (optional.Option[param.PositionSide], error) {
 	return param.NewPositionSideFromHandle(native.OrderPositionGetSide(*v.ref))
 }
 
@@ -638,7 +654,7 @@ func (v *OrderPositionView) UnsetSide() {
 }
 
 // ReduceOnly returns the optional reduce-only flag from the view.
-func (v OrderPositionView) ReduceOnly() optional.Bool {
+func (v OrderPositionView) ReduceOnly() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderPositionGetReduceOnly(*v.ref))
 }
 
@@ -653,7 +669,7 @@ func (v *OrderPositionView) UnsetReduceOnly() {
 }
 
 // ClosePosition returns the optional close-position flag from the view.
-func (v OrderPositionView) ClosePosition() optional.Bool {
+func (v OrderPositionView) ClosePosition() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderPositionGetClosePosition(*v.ref))
 }
 
@@ -704,11 +720,19 @@ func (r *OrderReview) Reset() {
 }
 
 // Values returns a copy of the current review fields.
-func (r OrderReview) Values() OrderReviewValues {
-	return OrderReviewValues{
-		Confirmed:   r.Confirmed(),
-		AlreadyHeld: r.AlreadyHeld(),
+func (r OrderReview) Values() (OrderReviewValues, error) {
+	confirmed, err := r.Confirmed()
+	if err != nil {
+		return OrderReviewValues{}, err
 	}
+	alreadyHeld, err := r.AlreadyHeld()
+	if err != nil {
+		return OrderReviewValues{}, err
+	}
+	return OrderReviewValues{
+		Confirmed:   confirmed,
+		AlreadyHeld: alreadyHeld,
+	}, nil
 }
 
 // SetValues replaces the review fields.
@@ -726,7 +750,7 @@ func (r *OrderReview) SetValues(values OrderReviewValues) {
 // order has not been confirmed. The engine still runs every policy instance
 // and discards review marks for confirmed orders. Reject-mode instances and
 // evaluation failures still reject.
-func (r OrderReview) Confirmed() optional.Bool {
+func (r OrderReview) Confirmed() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderReviewGetConfirmed(r.value))
 }
 
@@ -743,7 +767,7 @@ func (r *OrderReview) UnsetConfirmed() {
 // AlreadyHeld returns the caller's optional assertion that Spot Funds already
 // holds this order's funds from an earlier committed review. An unset flag
 // means not held.
-func (r OrderReview) AlreadyHeld() optional.Bool {
+func (r OrderReview) AlreadyHeld() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderReviewGetAlreadyHeld(r.value))
 }
 
@@ -767,7 +791,7 @@ func (v *OrderReviewView) Reset() {
 }
 
 // Confirmed returns the optional confirmation flag on the view.
-func (v OrderReviewView) Confirmed() optional.Bool {
+func (v OrderReviewView) Confirmed() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderReviewGetConfirmed(*v.ref))
 }
 
@@ -784,7 +808,7 @@ func (v *OrderReviewView) UnsetConfirmed() {
 // AlreadyHeld returns the caller's optional assertion on the view that Spot
 // Funds already holds this order's funds from an earlier committed review. An
 // unset flag means not held.
-func (v OrderReviewView) AlreadyHeld() optional.Bool {
+func (v OrderReviewView) AlreadyHeld() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderReviewGetAlreadyHeld(*v.ref))
 }
 
@@ -842,12 +866,20 @@ func (m *OrderMargin) Reset() {
 }
 
 // Values returns a copy of the current margin fields.
-func (m OrderMargin) Values() OrderMarginValues {
+func (m OrderMargin) Values() (OrderMarginValues, error) {
+	autoBorrow, err := m.AutoBorrow()
+	if err != nil {
+		return OrderMarginValues{}, err
+	}
+	leverage, err := m.Leverage()
+	if err != nil {
+		return OrderMarginValues{}, err
+	}
 	return OrderMarginValues{
 		CollateralAsset: m.CollateralAsset(),
-		AutoBorrow:      m.AutoBorrow(),
-		Leverage:        m.Leverage(),
-	}
+		AutoBorrow:      autoBorrow,
+		Leverage:        leverage,
+	}, nil
 }
 
 // SetValues resets the margin and applies the provided values.
@@ -888,7 +920,7 @@ func (m *OrderMargin) UnsetCollateralAsset() {
 }
 
 // AutoBorrow returns the optional auto-borrow flag.
-func (m OrderMargin) AutoBorrow() optional.Bool {
+func (m OrderMargin) AutoBorrow() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderMarginGetAutoBorrow(m.value))
 }
 
@@ -903,7 +935,7 @@ func (m *OrderMargin) UnsetAutoBorrow() {
 }
 
 // Leverage returns the optional leverage.
-func (m OrderMargin) Leverage() optional.Option[param.Leverage] {
+func (m OrderMargin) Leverage() (optional.Option[param.Leverage], error) {
 	return param.NewLeverageOptionFromHandle(native.OrderMarginGetLeverage(m.value))
 }
 
@@ -956,7 +988,7 @@ func (v *OrderMarginView) UnsetCollateralAsset() {
 }
 
 // AutoBorrow returns the optional auto-borrow flag from the view.
-func (v OrderMarginView) AutoBorrow() optional.Bool {
+func (v OrderMarginView) AutoBorrow() (optional.Bool, error) {
 	return convert.NewBoolOptionFromNative(native.OrderMarginGetAutoBorrow(*v.ref))
 }
 
@@ -971,7 +1003,7 @@ func (v *OrderMarginView) UnsetAutoBorrow() {
 }
 
 // Leverage returns the optional leverage from the view.
-func (v OrderMarginView) Leverage() optional.Option[param.Leverage] {
+func (v OrderMarginView) Leverage() (optional.Option[param.Leverage], error) {
 	return param.NewLeverageOptionFromHandle(native.OrderMarginGetLeverage(*v.ref))
 }
 

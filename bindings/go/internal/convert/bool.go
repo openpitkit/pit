@@ -18,9 +18,16 @@
 package convert
 
 import (
+	"errors"
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 	"go.openpit.dev/openpit/pkg/optional"
 )
+
+// ErrInvalidTriBool identifies a native tri-state bool that is neither
+// not-set, false nor true.
+var ErrInvalidTriBool = errors.New("convert: invalid tri-state bool")
 
 func NewNativeTriBool(v bool) native.TriBool {
 	if v {
@@ -29,9 +36,18 @@ func NewNativeTriBool(v bool) native.TriBool {
 	return native.TriBoolFalse
 }
 
-func NewBoolOptionFromNative(v native.TriBool) optional.Bool {
-	if v == native.TriBoolNotSet {
-		return optional.BoolNone
+// NewBoolOptionFromNative converts a native tri-state bool into an optional
+// bool: not-set maps to an empty option, false and true to a set one. Any other
+// value returns an error wrapping ErrInvalidTriBool.
+func NewBoolOptionFromNative(v native.TriBool) (optional.Bool, error) {
+	switch v {
+	case native.TriBoolNotSet:
+		return optional.BoolNone, nil
+	case native.TriBoolFalse:
+		return optional.False, nil
+	case native.TriBoolTrue:
+		return optional.True, nil
+	default:
+		return optional.BoolNone, fmt.Errorf("%w: %d", ErrInvalidTriBool, v)
 	}
-	return optional.BoolSome(v == native.TriBoolTrue)
 }

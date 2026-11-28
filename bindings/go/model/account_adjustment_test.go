@@ -220,8 +220,8 @@ func TestAccountAdjustmentPositionOperationView(t *testing.T) {
 	assertInstrumentOptionEqual(t, view.Instrument(), instrument)
 	assertAssetOptionEqual(t, view.CollateralAsset(), fixture.asset)
 	assertPriceOptionEqual(t, view.AverageEntryPrice(), fixture.averagePrice)
-	assertLeverageOptionEqual(t, view.Leverage(), fixture.leverage)
-	assertPositionModeOptionEqual(t, view.Mode(), fixture.mode)
+	assertLeverageOptionEqual(t, checkedRead(t, view.Leverage), fixture.leverage)
+	assertPositionModeOptionEqual(t, checkedRead(t, view.Mode), fixture.mode)
 
 	view.UnsetInstrument()
 	view.UnsetCollateralAsset()
@@ -232,8 +232,8 @@ func TestAccountAdjustmentPositionOperationView(t *testing.T) {
 	assertInstrumentOptionUnset(t, view.Instrument())
 	assertAssetOptionUnset(t, view.CollateralAsset())
 	assertPriceOptionUnset(t, view.AverageEntryPrice())
-	assertLeverageOptionUnset(t, view.Leverage())
-	assertPositionModeOptionUnset(t, view.Mode())
+	assertLeverageOptionUnset(t, checkedRead(t, view.Leverage))
+	assertPositionModeOptionUnset(t, checkedRead(t, view.Mode))
 
 	view.SetInstrument(instrument)
 	view.SetCollateralAsset(fixture.asset)
@@ -658,8 +658,8 @@ func assertAccountAdjustmentPositionOperationOptionValuesEqual(
 		assertInstrumentOptionValuesEqual(t, gotValue.Instrument(), wantValue.Instrument())
 		assertAssetOptionValuesEqual(t, gotValue.CollateralAsset(), wantValue.CollateralAsset())
 		assertPriceOptionValuesEqual(t, gotValue.AverageEntryPrice(), wantValue.AverageEntryPrice())
-		assertLeverageOptionValuesEqual(t, gotValue.Leverage(), wantValue.Leverage())
-		assertPositionModeOptionValuesEqual(t, gotValue.Mode(), wantValue.Mode())
+		assertLeverageOptionValuesEqual(t, checkedRead(t, gotValue.Leverage), checkedRead(t, wantValue.Leverage))
+		assertPositionModeOptionValuesEqual(t, checkedRead(t, gotValue.Mode), checkedRead(t, wantValue.Mode))
 	})
 }
 

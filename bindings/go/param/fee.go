@@ -153,7 +153,7 @@ func NewFeeFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) 
 	return NewFeeFromHandle(nativeValue), nil
 }
 
-// NewFeeFromDecimalRounded rounds the original coefficient once in the core.
+// NewFeeFromDecimalRounded rounds the original coefficient once.
 func NewFeeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

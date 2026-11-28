@@ -18,6 +18,8 @@
 package param
 
 import (
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 )
 
@@ -37,7 +39,7 @@ const (
 	FillTypeFunding FillType = native.ParamFillTypeFunding
 )
 
-// String returns the stable wire name.
+// String returns the stable wire name, or "FillType(<n>)" for any other value.
 func (value FillType) String() string {
 	switch value {
 	case FillTypeTrade:
@@ -51,6 +53,6 @@ func (value FillType) String() string {
 	case FillTypeFunding:
 		return "FUNDING"
 	default:
-		return ""
+		return fmt.Sprintf("FillType(%d)", uint8(value))
 	}
 }

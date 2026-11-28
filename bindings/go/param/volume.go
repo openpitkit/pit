@@ -154,7 +154,7 @@ func NewVolumeFromFloatRounded(v float64, scale uint32, strategy RoundingStrateg
 	return NewVolumeFromHandle(nativeValue), nil
 }
 
-// NewVolumeFromDecimalRounded rounds the original coefficient once in the core.
+// NewVolumeFromDecimalRounded rounds the original coefficient once.
 func NewVolumeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,

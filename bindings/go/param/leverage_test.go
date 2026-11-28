@@ -43,7 +43,10 @@ func TestLeverageZeroValueUsesNotSetSentinel(t *testing.T) {
 func TestNewLeverageFromHandleRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	leverage := NewLeverageFromHandle(1005)
+	leverage, err := NewLeverageFromHandle(1005)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if leverage.Handle() != 1005 {
 		t.Fatalf("Handle() = %d, want %d", leverage.Handle(), 1005)
 	}
@@ -75,12 +78,18 @@ func TestLeverageConstantsAreSourcedFromHandle(t *testing.T) {
 func TestNewLeverageOptionFromHandle(t *testing.T) {
 	t.Parallel()
 
-	none := NewLeverageOptionFromHandle(native.ParamLeverageNotSet)
+	none, err := NewLeverageOptionFromHandle(native.ParamLeverageNotSet)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if none.IsSet() {
 		t.Fatal("not-set native leverage should map to empty option")
 	}
 
-	some := NewLeverageOptionFromHandle(11)
+	some, err := NewLeverageOptionFromHandle(11)
+	if err != nil {
+		t.Fatal(err)
+	}
 	value, ok := some.Get()
 	if !ok {
 		t.Fatal("set native leverage should map to present option")
@@ -152,6 +161,14 @@ func TestLeverageRejectsInvalidMultipliers(t *testing.T) {
 		value, err := NewLeverageFromFloat32(float32(i) / 10)
 		if err != nil || int(value.Raw()) != i {
 			t.Fatalf("raw %d: %v %v", i, value, err)
+		}
+	}
+}
+
+func TestInvalidLeverageHandleIsNotMissing(t *testing.T) {
+	for _, raw := range []native.ParamLeverage{1, 9, 30001, 65535} {
+		if _, err := NewLeverageOptionFromHandle(raw); !errors.Is(err, ErrInvalidLeverage) {
+			t.Fatalf("raw %d: %v", raw, err)
 		}
 	}
 }

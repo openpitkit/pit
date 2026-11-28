@@ -18,6 +18,7 @@
 package param
 
 import (
+	"errors"
 	"fmt"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -34,20 +35,35 @@ const (
 	SideSell Side = native.ParamSideSell
 )
 
-// NewSideFromHandle creates an optional Side from a native handle.
-func NewSideFromHandle(v native.ParamSide) optional.Option[Side] {
-	switch v {
-	case native.ParamSideSell:
-		return optional.Some(SideSell)
-	case native.ParamSideBuy:
-		return optional.Some(SideBuy)
-	case native.ParamSideNotSet:
-		return optional.None[Side]()
-	default:
-		// Fail fast: an unknown native enum means the Go binding is out of
-		// sync with the C ABI.
-		panic(fmt.Sprintf("unknown native ParamSide value %d", v))
+// ErrInvalidSide identifies a Side value that is neither SideBuy nor SideSell.
+var ErrInvalidSide = errors.New("param: invalid side")
+
+// NewSideFromHandle creates an optional Side from a native handle. It returns
+// an error wrapping ErrInvalidSide when v is neither a side nor the native
+// not-set value.
+func NewSideFromHandle(v native.ParamSide) (optional.Option[Side], error) {
+	if v == native.ParamSideNotSet {
+		return optional.None[Side](), nil
 	}
+	side, err := newSideFromHandle(v)
+	if err != nil {
+		return optional.None[Side](), err
+	}
+	return optional.Some(side), nil
+}
+
+// newSideFromHandle decodes a native side that must be set.
+func newSideFromHandle(v native.ParamSide) (Side, error) {
+	side := Side(v)
+	if !side.Valid() {
+		return 0, fmt.Errorf("%w: %d", ErrInvalidSide, v)
+	}
+	return side, nil
+}
+
+// Valid reports whether the value is SideBuy or SideSell.
+func (v Side) Valid() bool {
+	return v == SideBuy || v == SideSell
 }
 
 // IsBuy returns true when side is buy.
@@ -60,23 +76,34 @@ func (v Side) IsSell() bool {
 	return v == SideSell
 }
 
-// Opposite returns the opposite side.
-func (v Side) Opposite() Side {
-	if v == SideBuy {
-		return SideSell
+// Opposite returns the opposite side. It returns the zero Side and an error
+// wrapping ErrInvalidSide when the side is neither SideBuy nor SideSell.
+func (v Side) Opposite() (Side, error) {
+	switch v {
+	case SideBuy:
+		return SideSell, nil
+	case SideSell:
+		return SideBuy, nil
+	default:
+		return 0, fmt.Errorf("%w: %d", ErrInvalidSide, v)
 	}
-	return SideBuy
 }
 
-// Sign returns +1 for buy and -1 for sell.
-func (v Side) Sign() int8 {
-	if v == SideBuy {
-		return 1
+// Sign returns +1 for buy and -1 for sell. It returns 0 and an error wrapping
+// ErrInvalidSide when the side is neither SideBuy nor SideSell.
+func (v Side) Sign() (int8, error) {
+	switch v {
+	case SideBuy:
+		return 1, nil
+	case SideSell:
+		return -1, nil
+	default:
+		return 0, fmt.Errorf("%w: %d", ErrInvalidSide, v)
 	}
-	return -1
 }
 
-// String returns a human-readable representation of the side.
+// String returns a human-readable representation of the side: "buy", "sell",
+// or "Side(<n>)" for any other value.
 func (v Side) String() string {
 	switch v {
 	case SideBuy:
