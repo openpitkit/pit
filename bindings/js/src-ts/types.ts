@@ -302,7 +302,7 @@ export const RejectCode = {
   MarkPriceUnavailable: "MarkPriceUnavailable",
   /** An account adjustment would violate its configured bounds. */
   AccountAdjustmentBoundsExceeded: "AccountAdjustmentBoundsExceeded",
-  /** Underlying decimal arithmetic overflowed during evaluation. */
+  /** Decimal arithmetic overflowed or could not represent a required exact result. */
   ArithmeticOverflow: "ArithmeticOverflow",
   /** Custom reject code; meaning depends on the policy implementation. */
   Custom: "Custom",

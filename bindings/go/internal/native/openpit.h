@@ -1003,7 +1003,8 @@ typedef uint8_t OpenPitSettlementUnit;
     ((OpenPitPretradeRejectCode) 41)
 
 /**
- * Underlying decimal arithmetic overflowed during evaluation.
+ * Decimal arithmetic overflowed or could not represent a required exact
+ * result.
  */
 #define OPENPIT_PRETRADE_REJECT_CODE_ARITHMETIC_OVERFLOW \
     ((OpenPitPretradeRejectCode) 42)

@@ -207,7 +207,7 @@ pub enum RejectCode {
     MarkPriceUnavailable,
     /// Account adjustment would violate its configured bounds.
     AccountAdjustmentBoundsExceeded,
-    /// Underlying decimal arithmetic overflowed during evaluation.
+    /// Decimal arithmetic overflowed or could not represent a required exact result.
     ///
     /// Distinct from [`Self::OrderValueCalculationFailed`]: that code
     /// signals that an order value could not be produced for any
