@@ -3055,10 +3055,17 @@ class Configurator:
         entries; each pins the entry's ``mode`` for that scope, or clears the
         pin (deferring to the next cascade tier) when ``mode`` is ``None``.
 
-        *short_limits* uses the same keys as *position_limits*. A value
-        authorizes sales beyond inventory within the short depth. Use
-        ``None`` as the limit to clear that mode. With no remaining short
-        limit the ordinary funds check applies again.
+        *short_limits* uses the same entries as *position_limits*. A value
+        authorizes sales beyond inventory while the projected position stays
+        at or above minus the depth; the depth also applies in track-only
+        mode and never authorizes spending the quote asset. The mode defaults
+        to ``RuleMode.REJECT``; use ``None`` as the limit to clear that mode.
+        Repeated (account, asset, mode) keys raise ``PolicyConfigureError``
+        without applying any changes. A Reject breach is
+        ``PositionLimitExceeded`` at Order scope; a review breach adds a
+        ``PositionLimitExceeded`` review mark with the depth's mode. With no
+        remaining short limit the ordinary funds check applies again. A
+        change applies from the next order.
 
         *position_limits* contains
         :class:`~openpit.pretrade.policies.SpotFundsPositionLimitEntry`

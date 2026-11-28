@@ -1848,8 +1848,16 @@ impl PyConfigurator {
     /// pin or clear per-account and per-account-group limit-mode overrides via
     /// the named entities from ``openpit.pretrade.policies``.
     /// ``short_limits`` takes the same entry type as ``position_limits`` and
-    /// bounds only short sales. Setting it allows sales beyond inventory.
+    /// bounds only short sales. Setting it allows sales beyond inventory
+    /// while the projected position stays at or above minus the depth; the
+    /// depth also applies in track-only mode and never authorizes spending
+    /// the quote asset. The mode defaults to ``RuleMode.REJECT``; explicit
+    /// ``None`` as the limit clears only that mode. A repeated key raises
+    /// ``PolicyConfigureError`` without applying any changes. A Reject breach
+    /// rejects with ``PositionLimitExceeded`` at Order scope; a review breach
+    /// adds a ``PositionLimitExceeded`` review mark with the depth's mode.
     /// Clearing the last entry restores ordinary funds checks for the asset.
+    /// A change applies from the next order.
     ///
     /// ``position_limits`` pins, replaces, or clears a bound keyed by account,
     /// asset and rule mode. The mode defaults to ``RuleMode.REJECT``. Each
