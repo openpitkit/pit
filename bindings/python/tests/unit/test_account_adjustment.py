@@ -116,7 +116,7 @@ def test_position_operation_accepts_plain_multiplier_float_leverage() -> None:
 @pytest.mark.unit
 def test_position_operation_rejects_bool_leverage() -> None:
     with pytest.raises(
-        ValueError, match="leverage must be openpit.param.Leverage, int, or float"
+        TypeError, match="leverage must be openpit.param.Leverage, int, or float"
     ):
         openpit.AccountAdjustmentPositionOperation(
             instrument=openpit.Instrument(

@@ -25,7 +25,7 @@ use std::thread_local;
 use std::time::Duration;
 
 use openpit::marketdata::QuoteResolution;
-use openpit::param::{AccountGroupId, AccountGroupIdError, DEFAULT_ACCOUNT_GROUP};
+use openpit::param::{AccountGroupId, AccountGroupIdError, ErrorCode, DEFAULT_ACCOUNT_GROUP};
 use openpit::param::{
     AccountId, AdjustmentAmount, Asset, CashFlow, Fee, Leverage, MonetaryAmount, Notional, Pnl,
     PositionEffect, PositionMode, PositionSide, PositionSize, Price, Quantity, RoundingStrategy,
@@ -90,7 +90,7 @@ use pyo3::basic::CompareOp;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyInt, PyModule, PyString};
+use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyModule, PyString};
 use rust_decimal::prelude::ToPrimitive;
 
 create_exception!(openpit, RejectError, PyException);
@@ -208,8 +208,21 @@ where
     py.detach(|| DetachedFromGil(f())).0
 }
 
-fn create_param_error(message: impl Into<String>) -> PyErr {
-    ParamError::new_err(message.into())
+fn create_param_error(error: openpit::param::Error) -> PyErr {
+    create_param_error_with_code(error.to_string(), error.code())
+}
+
+/// Builds a `ParamError` with `message` and the machine code `code` in its
+/// `code` attribute.
+///
+/// No `ParamError` leaves the binding without a code: when the attribute
+/// cannot be set, the error setting it raised is returned instead.
+fn create_param_error_with_code(message: String, code: ErrorCode) -> PyErr {
+    let error = ParamError::new_err(message);
+    Python::attach(|py| match error.value(py).setattr("code", code.as_str()) {
+        Ok(()) => error,
+        Err(set_error) => set_error,
+    })
 }
 
 fn create_already_registered_error(error: openpit::AlreadyRegistered) -> PyErr {
@@ -3933,9 +3946,11 @@ fn parse_policy_reject(value: &Bound<'_, PyAny>, policy_name: &str) -> PyResult<
         Err(error) => return Err(error),
     };
     let user_data = if value.hasattr("user_data")? {
-        value.getattr("user_data")?.extract::<u64>().map_err(|_| {
-            PyValueError::new_err("reject.user_data must be an integer token (default 0)")
+        const MESSAGE: &str = "reject.user_data must be an integer token (default 0)";
+        python_index::<u64>(&value.getattr("user_data")?, "reject.user_data", || {
+            PyValueError::new_err(MESSAGE)
         })?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?
     } else {
         0
     };
@@ -4083,9 +4098,13 @@ fn parse_account_block(value: &Bound<'_, PyAny>) -> PyResult<openpit::pretrade::
         .extract::<String>()
         .map_err(|_| PyValueError::new_err("account_block.details must be a string"))?;
     let user_data = if value.hasattr("user_data")? {
-        value.getattr("user_data")?.extract::<u64>().map_err(|_| {
-            PyValueError::new_err("account_block.user_data must be an integer token")
-        })?
+        const MESSAGE: &str = "account_block.user_data must be an integer token";
+        python_index::<u64>(
+            &value.getattr("user_data")?,
+            "account_block.user_data",
+            || PyValueError::new_err(MESSAGE),
+        )?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?
     } else {
         0
     };
@@ -6579,27 +6598,25 @@ fn clone_order_review(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Py<P
 #[pymethods]
 impl PyLeverage {
     #[new]
-    fn new(multiplier: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn new(value: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
-            inner: parse_leverage_input(multiplier)?,
+            inner: parse_leverage_input(value)?,
         })
     }
 
     #[staticmethod]
-    fn from_int(multiplier: i64) -> PyResult<Self> {
-        let multiplier = u16::try_from(multiplier)
-            .map_err(|_| PyValueError::new_err("invalid leverage value"))?;
+    fn from_int(value: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
-            inner: Leverage::from_u16(multiplier)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?,
+            inner: parse_leverage_integer(value)?
+                .ok_or_else(|| PyTypeError::new_err("Leverage.from_int expects an integer"))?,
         })
     }
 
     #[staticmethod]
-    fn from_float(multiplier: f64) -> PyResult<Self> {
+    fn from_float(value: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
-            inner: Leverage::from_f64(multiplier)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?,
+            inner: Leverage::from_f64(python_float(value, "leverage")?)
+                .map_err(create_param_error)?,
         })
     }
 
@@ -6615,7 +6632,7 @@ impl PyLeverage {
             inner: self
                 .inner
                 .calculate_margin_required(notional)
-                .map_err(|error| create_param_error(error.to_string()))?,
+                .map_err(create_param_error)?,
         })
     }
 
@@ -6633,11 +6650,12 @@ impl PyAccountId {
     /// Raises ``OverflowError`` for negative values.
     #[staticmethod]
     fn from_int(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let raw = value.extract::<u64>().map_err(|_| {
-            pyo3::exceptions::PyOverflowError::new_err(
-                "account id must be a non-negative integer in range 0..=18446744073709551615",
-            )
-        })?;
+        const MESSAGE: &str =
+            "account id must be a non-negative integer in range 0..=18446744073709551615";
+        let raw = python_index::<u64>(value, "account id", || {
+            pyo3::exceptions::PyOverflowError::new_err(MESSAGE)
+        })?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?;
         Ok(Self {
             inner: AccountId::from_u64(raw),
         })
@@ -6723,11 +6741,11 @@ impl PyAccountGroupId {
     /// ``1..=4294967295``.
     #[staticmethod]
     fn from_int(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let raw = value.extract::<u32>().map_err(|_| {
-            pyo3::exceptions::PyOverflowError::new_err(
-                "account_group_id must be an integer in range 1..=4294967295",
-            )
-        })?;
+        const MESSAGE: &str = "account_group_id must be an integer in range 1..=4294967295";
+        let raw = python_index::<u32>(value, "account_group_id", || {
+            pyo3::exceptions::PyOverflowError::new_err(MESSAGE)
+        })?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?;
         Ok(Self {
             inner: AccountGroupId::from_u32(raw).map_err(convert_account_group_id_error)?,
         })
@@ -6782,28 +6800,26 @@ impl PyAccountGroupId {
 }
 
 fn parse_account_group_id_input(value: &Bound<'_, PyAny>) -> PyResult<AccountGroupId> {
+    const MESSAGE: &str =
+        "account_group_id must be an AccountGroupId or integer in range 1..=4294967295";
     if let Ok(group) = value.extract::<PyRef<'_, PyAccountGroupId>>() {
         return Ok(group.inner);
     }
-    let raw = value.extract::<u32>().map_err(|_| {
-        PyValueError::new_err(
-            "account_group_id must be an AccountGroupId or integer in range 1..=4294967295",
-        )
-    })?;
+    let raw = python_index::<u32>(value, "account_group_id", || PyValueError::new_err(MESSAGE))?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?;
     AccountGroupId::from_u32(raw).map_err(convert_account_group_id_error)
 }
 
 fn parse_account_group_id_input_allow_default(
     value: &Bound<'_, PyAny>,
 ) -> PyResult<AccountGroupId> {
+    const MESSAGE: &str =
+        "account_group_id must be an AccountGroupId or integer in range 0..=4294967295";
     if let Ok(group) = value.extract::<PyRef<'_, PyAccountGroupId>>() {
         return Ok(group.inner);
     }
-    let raw = value.extract::<u32>().map_err(|_| {
-        PyValueError::new_err(
-            "account_group_id must be an AccountGroupId or integer in range 0..=4294967295",
-        )
-    })?;
+    let raw = python_index::<u32>(value, "account_group_id", || PyValueError::new_err(MESSAGE))?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?;
     if raw == DEFAULT_ACCOUNT_GROUP.as_u32() {
         Ok(DEFAULT_ACCOUNT_GROUP)
     } else {
@@ -6829,10 +6845,10 @@ macro_rules! impl_decimal_pymethods {
 
             #[staticmethod]
             fn from_decimal(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                let decimal = parse_python_decimal(value, $py_name)?;
+                let text = python_decimal_text(value, $py_name)?;
                 Ok(Self {
-                    inner: <$domain>::from_str(decimal.to_string().as_str())
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                    inner: <$domain>::from_str(text.to_str()?)
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -6840,16 +6856,18 @@ macro_rules! impl_decimal_pymethods {
             fn from_string(value: &str) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_str(value)
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                        .map_err(create_param_error)?,
                 })
             }
 
             #[staticmethod]
             fn from_int(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                let value = extract_python_integer(value, $py_name)?;
+                let value = extract_python_integer(value, $py_name)?.ok_or_else(|| {
+                    PyTypeError::new_err(concat!($py_name, ".from_int expects an integer"))
+                })?;
                 Ok(Self {
                     inner: <$domain>::from_str(value.to_string().as_str())
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -6857,10 +6875,10 @@ macro_rules! impl_decimal_pymethods {
             /// WARNING:
             /// float values are inherently imprecise.
             /// Use decimal/string inputs for external monetary data.
-            fn from_float(value: f64) -> PyResult<Self> {
+            fn from_float(value: &Bound<'_, PyAny>) -> PyResult<Self> {
                 Ok(Self {
-                    inner: <$domain>::from_f64(value)
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                    inner: <$domain>::from_f64(python_float(value, $py_name)?)
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -6872,19 +6890,23 @@ macro_rules! impl_decimal_pymethods {
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
             #[staticmethod]
-            fn from_float_rounded(value: f64, scale: u32, strategy: &str) -> PyResult<Self> {
+            fn from_float_rounded(
+                value: &Bound<'_, PyAny>,
+                scale: u32,
+                strategy: &str,
+            ) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_f64_rounded(
-                        value,
+                        python_float(value, $py_name)?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
@@ -6894,14 +6916,14 @@ macro_rules! impl_decimal_pymethods {
                 scale: u32,
                 strategy: &str,
             ) -> PyResult<Self> {
-                let decimal = parse_python_decimal(value, $py_name)?;
+                let text = python_decimal_text(value, $py_name)?;
                 Ok(Self {
-                    inner: <$domain>::from_decimal_rounded(
-                        decimal,
+                    inner: <$domain>::from_str_rounded(
+                        text.to_str()?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
@@ -6963,7 +6985,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = self
                         .inner
                         .checked_add(other.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -6979,7 +7001,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = self
                         .inner
                         .checked_sub(other.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -6991,7 +7013,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = other
                         .inner
                         .checked_sub(self.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -7004,15 +7026,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_mul_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_mul_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_mul_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7030,15 +7052,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_div_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_div_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_div_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7052,15 +7074,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_rem_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_rem_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_rem_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7072,7 +7094,7 @@ macro_rules! impl_decimal_pymethods {
                     inner: self
                         .inner
                         .checked_neg()
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -7096,10 +7118,10 @@ macro_rules! impl_decimal_pymethods {
 
             #[staticmethod]
             fn from_decimal(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                let decimal = parse_python_decimal(value, $py_name)?;
+                let text = python_decimal_text(value, $py_name)?;
                 Ok(Self {
-                    inner: <$domain>::from_str(decimal.to_string().as_str())
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                    inner: <$domain>::from_str(text.to_str()?)
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -7107,16 +7129,18 @@ macro_rules! impl_decimal_pymethods {
             fn from_string(value: &str) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_str(value)
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                        .map_err(create_param_error)?,
                 })
             }
 
             #[staticmethod]
             fn from_int(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                let value = extract_python_integer(value, $py_name)?;
+                let value = extract_python_integer(value, $py_name)?.ok_or_else(|| {
+                    PyTypeError::new_err(concat!($py_name, ".from_int expects an integer"))
+                })?;
                 Ok(Self {
                     inner: <$domain>::from_str(value.to_string().as_str())
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -7124,10 +7148,10 @@ macro_rules! impl_decimal_pymethods {
             /// WARNING:
             /// float values are inherently imprecise.
             /// Use decimal/string inputs for external monetary data.
-            fn from_float(value: f64) -> PyResult<Self> {
+            fn from_float(value: &Bound<'_, PyAny>) -> PyResult<Self> {
                 Ok(Self {
-                    inner: <$domain>::from_f64(value)
-                        .map_err(|error| create_param_error(error.to_string()))?,
+                    inner: <$domain>::from_f64(python_float(value, $py_name)?)
+                        .map_err(create_param_error)?,
                 })
             }
 
@@ -7139,19 +7163,23 @@ macro_rules! impl_decimal_pymethods {
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
             #[staticmethod]
-            fn from_float_rounded(value: f64, scale: u32, strategy: &str) -> PyResult<Self> {
+            fn from_float_rounded(
+                value: &Bound<'_, PyAny>,
+                scale: u32,
+                strategy: &str,
+            ) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_f64_rounded(
-                        value,
+                        python_float(value, $py_name)?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
@@ -7161,14 +7189,14 @@ macro_rules! impl_decimal_pymethods {
                 scale: u32,
                 strategy: &str,
             ) -> PyResult<Self> {
-                let decimal = parse_python_decimal(value, $py_name)?;
+                let text = python_decimal_text(value, $py_name)?;
                 Ok(Self {
-                    inner: <$domain>::from_decimal_rounded(
-                        decimal,
+                    inner: <$domain>::from_str_rounded(
+                        text.to_str()?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
                 })
             }
 
@@ -7230,7 +7258,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = self
                         .inner
                         .checked_add(other.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -7246,7 +7274,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = self
                         .inner
                         .checked_sub(other.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -7258,7 +7286,7 @@ macro_rules! impl_decimal_pymethods {
                     let result = other
                         .inner
                         .checked_sub(self.inner)
-                        .map_err(|error| create_param_error(error.to_string()))?;
+                        .map_err(create_param_error)?;
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
                 Ok(py.NotImplemented().into())
@@ -7271,15 +7299,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_mul_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_mul_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_mul_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7297,15 +7325,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_div_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_div_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_div_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7319,15 +7347,15 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::I64(v) => self
                             .inner
                             .checked_rem_i64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_rem_u64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                         ScalarOperand::F64(v) => self
                             .inner
                             .checked_rem_f64(v)
-                            .map_err(|error| create_param_error(error.to_string()))?,
+                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7351,7 +7379,7 @@ impl_decimal_pymethods!(
                 inner: self
                     .inner
                     .calculate_volume(price.inner)
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
             })
         }
 
@@ -7368,7 +7396,7 @@ impl_decimal_pymethods!(PyPrice, Price, parse_price_input, "Price", signed, {
             inner: self
                 .inner
                 .calculate_volume(quantity.inner)
-                .map_err(|error| create_param_error(error.to_string()))?,
+                .map_err(create_param_error)?,
         })
     }
 
@@ -7377,7 +7405,7 @@ impl_decimal_pymethods!(PyPrice, Price, parse_price_input, "Price", signed, {
             inner: self
                 .inner
                 .calculate_position_size(quantity.inner)
-                .map_err(|error| create_param_error(error.to_string()))?,
+                .map_err(create_param_error)?,
         })
     }
 });
@@ -7443,7 +7471,7 @@ impl_decimal_pymethods!(PyVolume, Volume, parse_volume_input, "Volume", unsigned
             inner: self
                 .inner
                 .calculate_quantity(price.inner)
-                .map_err(|error| create_param_error(error.to_string()))?,
+                .map_err(create_param_error)?,
         })
     }
 
@@ -7471,7 +7499,7 @@ impl_decimal_pymethods!(
         fn from_price_quantity(price: &PyPrice, quantity: &PyQuantity) -> PyResult<Self> {
             Ok(Self {
                 inner: Notional::from_price_quantity(price.inner, quantity.inner)
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
             })
         }
 
@@ -7487,7 +7515,7 @@ impl_decimal_pymethods!(
                 inner: self
                     .inner
                     .calculate_margin_required(lev)
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
             })
         }
     }
@@ -7574,7 +7602,7 @@ impl_decimal_pymethods!(
                 inner: self
                     .inner
                     .checked_add_quantity(qty.inner, parse_side(side)?)
-                    .map_err(|error| create_param_error(error.to_string()))?,
+                    .map_err(create_param_error)?,
             })
         }
     }
@@ -8763,9 +8791,9 @@ impl PyPreTradeLock {
 }
 
 fn parse_policy_group_id_input(value: &Bound<'_, PyAny>) -> PyResult<PolicyGroupId> {
-    let raw: u16 = value.extract().map_err(|_| {
-        PyValueError::new_err("policy_group_id must be an integer in range 0..=65535")
-    })?;
+    const MESSAGE: &str = "policy_group_id must be an integer in range 0..=65535";
+    let raw = python_index::<u16>(value, "policy_group_id", || PyValueError::new_err(MESSAGE))?
+        .ok_or_else(|| PyTypeError::new_err(MESSAGE))?;
     Ok(PolicyGroupId::new(raw))
 }
 
@@ -9349,17 +9377,36 @@ struct PyAccountBlock {
     user_data: u64,
 }
 
+fn parse_user_data_argument(value: &Bound<'_, PyAny>) -> PyResult<u64> {
+    const MESSAGE: &str = "user_data must be an integer token in range 0..=18446744073709551615";
+    python_index::<u64>(value, "user_data", || {
+        pyo3::exceptions::PyOverflowError::new_err(MESSAGE)
+    })?
+    .ok_or_else(|| PyTypeError::new_err(MESSAGE))
+}
+
 #[pymethods]
 impl PyAccountBlock {
+    // `user_data` is taken untyped and read in the body. PyO3 reads `bool` as
+    // an integer for a `u64` parameter, and adds a note to every error it
+    // passes on from extracting an argument, a `from_py_with` reader's
+    // included, so an exception raised by `__index__` would not reach the
+    // caller unchanged. A default PyO3 cannot render shows as `...` in the
+    // generated signature, so `text_signature` states it.
     #[new]
-    #[pyo3(signature = (*, policy, code, reason, details, user_data = 0))]
+    #[pyo3(
+        signature = (*, policy, code, reason, details, user_data = Python::attach(|py| PyInt::new(py, 0).into_any().unbind())),
+        text_signature = "(*, policy, code, reason, details, user_data=0)"
+    )]
     fn new(
+        py: Python<'_>,
         policy: &str,
         code: &str,
         reason: &str,
         details: &str,
-        user_data: u64,
+        user_data: Py<PyAny>,
     ) -> PyResult<Self> {
+        let user_data = parse_user_data_argument(user_data.bind(py))?;
         parse_reject_code(code)?;
         Ok(Self {
             code: code.to_owned(),
@@ -9788,7 +9835,7 @@ fn parse_account_adjustment_operation(
 }
 
 fn parse_quantity(value: &str) -> PyResult<Quantity> {
-    Quantity::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Quantity::from_str(value).map_err(create_param_error)
 }
 
 fn parse_asset(value: &str) -> PyResult<Asset> {
@@ -9834,31 +9881,31 @@ fn _validate_asset(value: &str) -> PyResult<()> {
 }
 
 fn parse_price(value: &str) -> PyResult<Price> {
-    Price::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Price::from_str(value).map_err(create_param_error)
 }
 
 fn parse_pnl(value: &str) -> PyResult<Pnl> {
-    Pnl::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Pnl::from_str(value).map_err(create_param_error)
 }
 
 fn parse_fee(value: &str) -> PyResult<Fee> {
-    Fee::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Fee::from_str(value).map_err(create_param_error)
 }
 
 fn parse_volume(value: &str) -> PyResult<Volume> {
-    Volume::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Volume::from_str(value).map_err(create_param_error)
 }
 
 fn parse_notional(value: &str) -> PyResult<Notional> {
-    Notional::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    Notional::from_str(value).map_err(create_param_error)
 }
 
 fn parse_cash_flow(value: &str) -> PyResult<CashFlow> {
-    CashFlow::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    CashFlow::from_str(value).map_err(create_param_error)
 }
 
 fn parse_position_size(value: &str) -> PyResult<PositionSize> {
-    PositionSize::from_str(value).map_err(|error| create_param_error(error.to_string()))
+    PositionSize::from_str(value).map_err(create_param_error)
 }
 
 fn rust_decimal_to_python_decimal(
@@ -9877,100 +9924,108 @@ fn is_python_decimal(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     value.is_instance(&decimal_cls)
 }
 
-fn extract_python_integer(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult<i128> {
+fn python_index<'py, T>(
+    value: &Bound<'py, PyAny>,
+    type_name: &str,
+    out_of_range: impl FnOnce() -> PyErr,
+) -> PyResult<Option<T>>
+where
+    T: FromPyObjectOwned<'py>,
+{
+    // Python bool is a subclass of int, so True/False would pass as 1/0 here.
+    if value.extract::<bool>().is_ok() {
+        return Err(PyTypeError::new_err(format!(
+            "{type_name} integer must not be a bool"
+        )));
+    }
+
+    // SAFETY: `value` is a live object for the whole call, and `PyIndex_Check`
+    // only reads the number slots of its type.
+    if unsafe { pyo3::ffi::PyIndex_Check(value.as_ptr()) } == 0 {
+        return Ok(None);
+    }
+
+    // SAFETY: `value` is a live object for the whole call, and
+    // `from_owned_ptr_or_err` takes the new reference `PyNumber_Index`
+    // returns, or the error it raised when it returns null.
     let integer = unsafe {
-        Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))?
-    };
-    integer.extract::<i128>().map_err(|_| {
-        create_param_error(format!(
-            "{type_name} integer is outside the core decimal range"
-        ))
+        Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))
+    }?;
+    // An exact `int` fails to convert only when it is outside the range of
+    // `T`, which the conversion reports as an `OverflowError`.
+    match integer.extract::<T>().map_err(Into::<PyErr>::into) {
+        Ok(number) => Ok(Some(number)),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(value.py()) => {
+            Err(out_of_range())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Reads the argument of an explicit float factory through the float
+/// protocol: a `float`, or any other object it reads, such as an `int` or a
+/// `fractions.Fraction`.
+///
+/// Raises `TypeError` for `bool`, which the float protocol would read as
+/// `1.0` or `0.0`, and for an object with no float form, and `OverflowError`
+/// for a value whose conversion to `float` overflows.
+fn python_float(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult<f64> {
+    // Python bool is a subclass of int, so True/False would pass as 1.0/0.0.
+    if value.extract::<bool>().is_ok() {
+        return Err(PyTypeError::new_err(format!(
+            "{type_name} float must not be a bool"
+        )));
+    }
+
+    value.extract::<f64>()
+}
+
+/// Reads an integer - an `int`, an `int` subclass or an `__index__` object -
+/// for a decimal type, and `None` for an object that does not implement
+/// `__index__`.
+///
+/// Raises `TypeError` for `bool`, which is an `int` subclass, and `ParamError`
+/// for an integer outside the core decimal range, with the code the core gives
+/// that integer as text. An exception raised by `__index__` itself reaches the
+/// caller unchanged.
+fn extract_python_integer(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult<Option<i128>> {
+    python_index(value, type_name, || {
+        create_param_error_with_code(
+            format!("{type_name} integer is outside the core decimal range"),
+            ErrorCode::InvalidFormat,
+        )
     })
 }
 
-const DECIMAL_ERROR_EXCERPT_LENGTH: usize = 64;
+/// Returns the value of a Python `float`, subclasses included, and `None`
+/// for any other object: an object that only implements `__float__`, such
+/// as `fractions.Fraction`, is never read through a float.
+fn extract_python_float(value: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
+    if !value.is_instance_of::<PyFloat>() {
+        return Ok(None);
+    }
+    value.extract::<f64>().map(Some)
+}
 
-fn parse_python_decimal(
-    value: &Bound<'_, PyAny>,
+/// Returns the text of a `decimal.Decimal` for the core parser.
+///
+/// The text comes from the base class `__str__`, so a subclass that
+/// overrides `__str__` cannot change the value the core reads. The Python
+/// string itself is returned: callers borrow its UTF-8 text with `to_str`
+/// for the core call instead of copying it into a Rust `String`.
+fn python_decimal_text<'py>(
+    value: &Bound<'py, PyAny>,
     type_name: &str,
-) -> PyResult<rust_decimal::Decimal> {
+) -> PyResult<Bound<'py, PyString>> {
     let decimal_cls = PyModule::import(value.py(), "decimal")?.getattr("Decimal")?;
     if !value.is_instance(&decimal_cls)? {
         return Err(PyTypeError::new_err(format!(
             "{type_name}.from_decimal expects decimal.Decimal"
         )));
     }
-
-    let finite = decimal_cls
-        .call_method1("is_finite", (value,))?
-        .extract::<bool>()?;
-    let python_text = decimal_cls.call_method1("__str__", (value,))?;
-    let text = python_text.extract::<&str>()?;
-    let mut excerpt: String = text.chars().take(DECIMAL_ERROR_EXCERPT_LENGTH).collect();
-    if excerpt.len() < text.len() {
-        excerpt.push_str("...");
-    }
-    if !finite {
-        return Err(create_param_error(format!(
-            "{type_name} decimal {excerpt} is not finite"
-        )));
-    }
-
-    let range_error = || {
-        create_param_error(format!(
-            "{type_name} decimal {excerpt} exceeds the core decimal range"
-        ))
-    };
-    let negative = text.starts_with('-');
-    let mut coefficient = 0_i128;
-    let mut fractional_digits = 0_i64;
-    let mut fractional = false;
-    let mut exponent = 0_i64;
-    for (index, byte) in text.bytes().enumerate().skip(usize::from(negative)) {
-        match byte {
-            b'0'..=b'9' => {
-                coefficient = coefficient
-                    .checked_mul(10)
-                    .and_then(|number| number.checked_add(i128::from(byte - b'0')))
-                    .ok_or_else(range_error)?;
-                if fractional {
-                    fractional_digits = fractional_digits.checked_add(1).ok_or_else(range_error)?;
-                }
-            }
-            b'.' => fractional = true,
-            b'E' | b'e' => {
-                exponent = text[index + 1..]
-                    .parse::<i64>()
-                    .map_err(|_| range_error())?;
-                break;
-            }
-            _ => return Err(range_error()),
-        }
-    }
-    let exponent = exponent
-        .checked_sub(fractional_digits)
-        .ok_or_else(range_error)?;
-
-    let scale = if exponent < 0 {
-        exponent
-            .checked_neg()
-            .and_then(|scale| u32::try_from(scale).ok())
-            .ok_or_else(range_error)?
-    } else {
-        // Skipping zero keeps the fold bounded even for enormous exponents.
-        if coefficient != 0 {
-            for _ in 0..exponent {
-                coefficient = coefficient.checked_mul(10).ok_or_else(range_error)?;
-            }
-        }
-        0
-    };
-    let mantissa = if negative { -coefficient } else { coefficient };
-    rust_decimal::Decimal::try_from_i128_with_scale(mantissa, scale).map_err(|error| {
-        create_param_error(format!(
-            "{type_name} decimal {excerpt} exceeds the core decimal range: {error}"
-        ))
-    })
+    Ok(decimal_cls
+        .call_method1("__str__", (value,))?
+        .cast_into::<PyString>()?)
 }
 
 fn is_other_decimal_param_type(value: &Bound<'_, PyAny>, expected_type: &str) -> PyResult<bool> {
@@ -10030,8 +10085,9 @@ fn extract_scalar_operand(value: &Bound<'_, PyAny>) -> PyResult<Option<ScalarOpe
             }
             return Ok(Some(ScalarOperand::U64(number)));
         }
-        return Err(create_param_error(
-            "integer operand is out of range for i64/u64",
+        return Err(create_param_error_with_code(
+            "integer operand is out of range for i64/u64".to_owned(),
+            ErrorCode::Overflow,
         ));
     }
 
@@ -10039,19 +10095,35 @@ fn extract_scalar_operand(value: &Bound<'_, PyAny>) -> PyResult<Option<ScalarOpe
         return Ok(None);
     }
 
-    if let Ok(number) = value.extract::<f64>() {
+    if let Some(number) = extract_python_float(value)? {
         return Ok(Some(ScalarOperand::F64(number)));
     }
 
     Ok(None)
 }
 
+/// Reads an integer - an `int`, an `int` subclass or an `__index__` object -
+/// as a leverage multiplier, and `None` for an object that does not implement
+/// `__index__`.
+///
+/// Raises `TypeError` for `bool`, which is an `int` subclass, and `ParamError`
+/// for an integer outside the leverage range. An exception raised by
+/// `__index__` itself reaches the caller unchanged.
+fn parse_leverage_integer(value: &Bound<'_, PyAny>) -> PyResult<Option<Leverage>> {
+    // An integer outside u16 is outside the leverage range: it is refused as
+    // such and never read through a float.
+    python_index::<u16>(value, "leverage", || {
+        create_param_error(openpit::param::Error::InvalidLeverage)
+    })?
+    .map(|multiplier| Leverage::from_u16(multiplier).map_err(create_param_error))
+    .transpose()
+}
+
 fn parse_leverage_input(value: &Bound<'_, PyAny>) -> PyResult<Leverage> {
     // Python bool is a subclass of int, so True/False would pass as 1/0 here.
-    // We explicitly reject bool to avoid silently accepting it as a numeric
-    // value.
+    // We explicitly reject bool to avoid silently accepting it as a numeric value.
     if value.extract::<bool>().is_ok() || is_python_decimal(value)? {
-        return Err(PyValueError::new_err(
+        return Err(PyTypeError::new_err(
             "leverage must be openpit.param.Leverage, int, or float",
         ));
     }
@@ -10060,15 +10132,18 @@ fn parse_leverage_input(value: &Bound<'_, PyAny>) -> PyResult<Leverage> {
         return Ok(value.inner);
     }
 
-    if let Ok(value) = value.extract::<u16>() {
-        return Leverage::from_u16(value).map_err(|error| PyValueError::new_err(error.to_string()));
+    // An object that is not an integer goes on to the float and type checks
+    // below. A refused integer, or an exception raised by `__index__` itself,
+    // reaches the caller unchanged.
+    if let Some(leverage) = parse_leverage_integer(value)? {
+        return Ok(leverage);
     }
 
-    if let Ok(value) = value.extract::<f64>() {
-        return Leverage::from_f64(value).map_err(|error| PyValueError::new_err(error.to_string()));
+    if let Some(value) = extract_python_float(value)? {
+        return Leverage::from_f64(value).map_err(create_param_error);
     }
 
-    Err(PyValueError::new_err(
+    Err(PyTypeError::new_err(
         "leverage must be openpit.param.Leverage, int, or float",
     ))
 }
@@ -10081,8 +10156,7 @@ macro_rules! define_typed_decimal_input_parser {
             }
 
             if is_python_decimal(value)? {
-                let decimal = parse_python_decimal(value, $type_name)?;
-                return $parse_fn(&decimal.to_string());
+                return $parse_fn(python_decimal_text(value, $type_name)?.to_str()?);
             }
 
             let error_message = format!("{0} must be a Decimal, str, int, or float", $type_name);
@@ -10092,24 +10166,28 @@ macro_rules! define_typed_decimal_input_parser {
             }
 
             if value.extract::<bool>().is_ok() {
-                return Err(PyValueError::new_err(error_message));
+                return Err(PyTypeError::new_err(error_message));
             }
 
-            if let Ok(text) = value.extract::<String>() {
-                return $parse_fn(&text);
+            // The text is borrowed from the Python string, not copied. A str
+            // without a UTF-8 form fails with its encoding error.
+            if let Ok(text) = value.cast::<PyString>() {
+                return $parse_fn(text.to_str()?);
             }
 
-            match extract_python_integer(value, $type_name) {
-                Ok(number) => return $parse_fn(&number.to_string()),
-                Err(error) if error.is_instance_of::<PyTypeError>(value.py()) => {}
-                Err(error) => return Err(error),
+            // An object that is not an integer goes on to the float check
+            // below. An integer outside the core decimal range, or an
+            // exception raised by `__index__` itself, reaches the caller
+            // unchanged.
+            if let Some(number) = extract_python_integer(value, $type_name)? {
+                return $parse_fn(&number.to_string());
             }
 
-            if let Ok(number) = value.extract::<f64>() {
+            if let Some(number) = extract_python_float(value)? {
                 return $parse_fn(&format!("{number}"));
             }
 
-            Err(PyValueError::new_err(error_message))
+            Err(PyTypeError::new_err(error_message))
         }
     };
 }

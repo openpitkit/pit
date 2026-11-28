@@ -1039,8 +1039,15 @@ def test_barrier_exception_finalizer_may_reenter_builder(kind, finalizer_outcome
         policy = policies.build_spot_funds_pnl_bounds_killswitch().global_barriers(
             policies.SpotFundsPnlBoundsBarrier("USD", lower_bound=Number())
         )
-    with pytest.raises(ValueError, match="engine builder is no longer available"):
-        builder.builtin(policy)
+    if kind == "rate":
+        with pytest.raises(ValueError, match="engine builder is no longer available"):
+            builder.builtin(policy)
+    else:
+        # The decoder propagates __index__ exceptions without retrying as float.
+        with pytest.raises(FinalizerTypeError):
+            builder.builtin(policy)
+        gc.collect()
+        assert finalizer_outcomes == [None]
 
 
 @pytest.mark.unit

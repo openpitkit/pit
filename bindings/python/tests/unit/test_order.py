@@ -274,7 +274,7 @@ def test_order_margin_accepts_plain_multiplier_float_leverage() -> None:
 @pytest.mark.unit
 def test_order_margin_rejects_bool_leverage() -> None:
     with pytest.raises(
-        ValueError, match="leverage must be openpit.param.Leverage, int, or float"
+        TypeError, match="leverage must be openpit.param.Leverage, int, or float"
     ):
         openpit.OrderMargin(leverage=True)  # type: ignore[arg-type]
 

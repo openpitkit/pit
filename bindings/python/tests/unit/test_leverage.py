@@ -39,7 +39,7 @@ def test_leverage_rejects_zero_raw_value() -> None:
 @pytest.mark.unit
 def test_leverage_rejects_bool_input() -> None:
     with pytest.raises(
-        ValueError, match="leverage must be openpit.param.Leverage, int, or float"
+        TypeError, match="leverage must be openpit.param.Leverage, int, or float"
     ):
         openpit.Leverage(True)
 

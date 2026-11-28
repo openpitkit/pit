@@ -141,7 +141,7 @@ def test_param_exact_constructors_reject_precision_loss(value: str) -> None:
     for constructor in (openpit.param.PositionSize, openpit.param.Quantity):
         with pytest.raises(ValueError, match="invalid format"):
             constructor(value)
-        with pytest.raises(ValueError, match="exceeds the core decimal range"):
+        with pytest.raises(ValueError, match="invalid format"):
             constructor(Decimal(value))
 
 
@@ -212,79 +212,100 @@ def test_param_decimal_subclass_preserves_stored_value(entry_point: str) -> None
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "entry_point", ["constructor", "from_decimal", "from_decimal_rounded"]
-)
+@pytest.mark.parametrize("entry_point", ["constructor", "from_decimal"])
 def test_param_decimal_subclass_cannot_hide_wider_scale(entry_point: str) -> None:
     class NormalizedDecimal(Decimal):
         def __str__(self) -> str:
             return str(self.normalize())
 
     decimal = NormalizedDecimal("1." + "0" * 29)
-    with pytest.raises(openpit.param.ParamError, match="core decimal range"):
+    quantity = openpit.param.Quantity
+    with pytest.raises(openpit.param.ParamError, match="invalid format"):
         if entry_point == "constructor":
-            openpit.param.Quantity(decimal)
-        elif entry_point == "from_decimal":
-            openpit.param.Quantity.from_decimal(decimal)
+            quantity(decimal)
         else:
-            openpit.param.Quantity.from_decimal_rounded(
-                decimal, 3, "MidpointNearestEven"
-            )
+            quantity.from_decimal(decimal)
+    assert str(quantity.from_decimal_rounded(decimal, 3, "down")) == "1.000"
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "entry_point", ["constructor", "from_decimal", "from_decimal_rounded"]
-)
-@pytest.mark.parametrize(
-    "value,message",
+    "value",
     [
-        ("0." + "0" * 28 + "1", "(?i)scale"),
-        ("1." + "0" * 29, "(?i)scale"),
-        ("79228162514264337593543950336", "exceeds the core decimal range"),
-        ("1E+29", "exceeds the core decimal range"),
-        ("1E+1000000000", "exceeds the core decimal range"),
-        ("1" + "0" * 39, "exceeds the core decimal range"),
-        ("1E-4294967296", "exceeds the core decimal range"),
-        ("NaN", "is not finite"),
-        ("sNaN", "is not finite"),
-        ("Infinity", "is not finite"),
+        "79228162514264337593543950336",
+        "1E+29",
+        "1E+1000000000",
+        "1" + "0" * 39,
+        "NaN",
+        "sNaN",
+        "Infinity",
     ],
 )
-def test_param_decimal_inputs_reject_invalid_representation(
-    entry_point: str, value: str, message: str
-) -> None:
+def test_param_decimal_inputs_reject_invalid_representation(value: str) -> None:
     decimal = Decimal(value)
+    quantity = openpit.param.Quantity
     started = monotonic()
-    with pytest.raises(openpit.param.ParamError, match=message) as error:
-        if entry_point == "constructor":
-            openpit.param.Quantity(decimal)
-        elif entry_point == "from_decimal":
-            openpit.param.Quantity.from_decimal(decimal)
-        else:
-            openpit.param.Quantity.from_decimal_rounded(decimal, 2, "down")
-    assert str(decimal) in str(error.value)
+    for construct in (
+        quantity,
+        quantity.from_decimal,
+        lambda x: quantity.from_decimal_rounded(x, 2, "down"),
+    ):
+        with pytest.raises(openpit.param.ParamError) as error:
+            construct(decimal)
+        assert error.value.code == openpit.param.ParamErrorCode.INVALID_FORMAT
+        assert str(decimal) in str(error.value)
     if value == "1E+1000000000":
         assert monotonic() - started < 1
 
 
 @pytest.mark.unit
-def test_param_decimal_rounded_rejects_pre_rounding_carry() -> None:
-    value = Decimal("0.0099999999999999999999999999999")
-    with pytest.raises(openpit.param.ParamError, match="(?i)scale"):
-        openpit.param.Quantity.from_decimal_rounded(value, 2, "down")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("0.0099999999999999999999999999999", "0.00"),
+        ("1E-29", "0.00"),
+        ("1E-4294967296", "0.00"),
+        ("1." + "0" * 29, "1.00"),
+    ],
+)
+def test_param_decimal_rounds_once(text: str, expected: str) -> None:
+    quantity = openpit.param.Quantity
+    value = Decimal(text)
+    with pytest.raises(openpit.param.ParamError):
+        quantity.from_decimal(value)
+    assert str(quantity.from_decimal_rounded(value, 2, "down")) == expected
+    assert str(quantity.from_string_rounded(text, 2, "down")) == expected
 
 
 @pytest.mark.unit
-def test_param_decimal_rounded_requires_quantizing_wider_scale() -> None:
-    value = Decimal(1) / Decimal(365)
-    with pytest.raises(openpit.param.ParamError, match="(?i)scale"):
-        openpit.param.Fee.from_decimal_rounded(value, 2, "MidpointNearestEven")
-    quantized = value.quantize(Decimal("1E-28"))
-    assert (
-        str(openpit.param.Fee.from_decimal_rounded(quantized, 2, "MidpointNearestEven"))
-        == "0.00"
-    )
+def test_param_decimal_rounds_division_without_preparation() -> None:
+    with localcontext() as context:
+        context.prec = 40
+        value = Decimal(1) / Decimal(365)
+    result = openpit.param.Fee.from_decimal_rounded(value, 4, "MidpointNearestEven")
+    assert str(result) == "0.0027"
+
+
+@pytest.mark.unit
+def test_implicit_numeric_input_never_uses_an_arbitrary_float_hook() -> None:
+    from fractions import Fraction
+
+    class Approximate:
+        def __float__(self):
+            raise AssertionError("implicit conversion invoked __float__")
+
+    for value in (Fraction(1, 3), Approximate()):
+        with pytest.raises(TypeError):
+            openpit.param.Quantity(value)
+        with pytest.raises(TypeError):
+            openpit.param.Leverage(value)
+        with pytest.raises(TypeError):
+            openpit.param.Quantity(1) * value
+    assert openpit.param.Leverage(value=1.1).value == 1.1
+    assert openpit.param.Leverage.from_float(value=1.1).value == 1.1
+    with pytest.raises(openpit.param.ParamError) as invalid:
+        openpit.param.Leverage.from_int(value=6554)
+    assert invalid.value.code == openpit.param.ParamErrorCode.INVALID_LEVERAGE
 
 
 @pytest.mark.unit
@@ -296,7 +317,7 @@ def test_param_decimal_rounded_requires_quantizing_wider_scale() -> None:
 def test_param_huge_decimal_rejection_is_bounded(value: str) -> None:
     decimal = Decimal(value)
     started = monotonic()
-    with pytest.raises(openpit.param.ParamError, match="core decimal range") as error:
+    with pytest.raises(openpit.param.ParamError, match="invalid format") as error:
         openpit.param.Quantity(decimal)
     assert len(str(error.value)) < 200
     assert value[:64] + "..." in str(error.value)
@@ -403,7 +424,7 @@ def test_param_arithmetic_rejects_decimal_operands(operation: str) -> None:
 
 @pytest.mark.unit
 def test_param_leverage_rejects_decimal() -> None:
-    with pytest.raises(ValueError, match="leverage must be .*Leverage, int, or float"):
+    with pytest.raises(TypeError, match="leverage must be .*Leverage, int, or float"):
         openpit.param.Leverage(Decimal("2"))
 
 
@@ -471,7 +492,7 @@ def test_trade_amount_quantity_factory_accepts_all_supported_inputs() -> None:
     assert str(from_float.as_quantity) == "13.25"
 
     with pytest.raises(
-        ValueError, match="Quantity must be a Decimal, str, int, or float"
+        TypeError, match="Quantity must be a Decimal, str, int, or float"
     ):
         openpit.param.TradeAmount.quantity(True)  # type: ignore[arg-type]
 
@@ -499,9 +520,7 @@ def test_trade_amount_volume_factory_accepts_all_supported_inputs() -> None:
     assert from_float.as_volume is not None
     assert str(from_float.as_volume) == "103.25"
 
-    with pytest.raises(
-        ValueError, match="Volume must be a Decimal, str, int, or float"
-    ):
+    with pytest.raises(TypeError, match="Volume must be a Decimal, str, int, or float"):
         openpit.param.TradeAmount.volume(True)  # type: ignore[arg-type]
 
 

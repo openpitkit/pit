@@ -221,33 +221,12 @@ pub fn make_quote_expired_error(message: &str, quote: JsValue) -> JsValue {
     make_quote_expired_error_js(message, quote)
 }
 
-/// Maps a stable [`ErrorCode`] to its string form for the JS `code` field.
-const fn error_code_str(code: ErrorCode) -> &'static str {
-    match code {
-        ErrorCode::Unspecified => "Unspecified",
-        ErrorCode::Negative => "Negative",
-        ErrorCode::DivisionByZero => "DivisionByZero",
-        ErrorCode::Overflow => "Overflow",
-        ErrorCode::Underflow => "Underflow",
-        ErrorCode::InvalidFloat => "InvalidFloat",
-        ErrorCode::InvalidFormat => "InvalidFormat",
-        ErrorCode::InvalidPrice => "InvalidPrice",
-        ErrorCode::InvalidLeverage => "InvalidLeverage",
-        ErrorCode::AssetEmpty => "AssetEmpty",
-        ErrorCode::AccountIdEmpty => "AccountIdEmpty",
-        ErrorCode::Other => "Other",
-        // `ErrorCode` is `#[non_exhaustive]`: future codes degrade to "Other"
-        // rather than panicking on the binding boundary.
-        _ => "Other",
-    }
-}
-
 /// Converts an `openpit::param::Error` into a tagged `ParamError` `JsValue`.
 ///
 /// The message is the core `Display` text; the `code` carries the stable
 /// [`ErrorCode`] so JS callers can branch without parsing the message.
 pub fn param_error_to_js(error: ParamError) -> JsValue {
-    let code = error_code_str(error.code());
+    let code = error.code().as_str();
     let payload = Object::new();
     let param = match &error {
         ParamError::Negative { param }
@@ -285,7 +264,7 @@ pub fn asset_error_to_js(message: &str) -> JsValue {
     make_error(
         ErrorKind::Asset,
         message,
-        Some(error_code_str(ErrorCode::AssetEmpty)),
+        Some(ErrorCode::AssetEmpty.as_str()),
     )
 }
 
@@ -294,7 +273,7 @@ pub fn account_id_error_to_js(message: &str) -> JsValue {
     make_error(
         ErrorKind::AccountId,
         message,
-        Some(error_code_str(ErrorCode::AccountIdEmpty)),
+        Some(ErrorCode::AccountIdEmpty.as_str()),
     )
 }
 

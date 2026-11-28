@@ -68,6 +68,8 @@ class RejectError(Exception):
 class ParamError(ValueError):
     """Numeric parameter validation and arithmetic error."""
 
+    code: str
+
 class MarketDataError(Exception):
     """Base exception for market-data read failures."""
 
@@ -532,10 +534,8 @@ class Quantity:
         scale: int,
         strategy: str,
     ) -> Quantity:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -582,10 +582,8 @@ class Price:
         scale: int,
         strategy: str,
     ) -> Price:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -633,10 +631,8 @@ class Pnl:
         scale: int,
         strategy: str,
     ) -> Pnl:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_fee(fee: Fee) -> Pnl: ...
@@ -686,10 +682,8 @@ class Fee:
         scale: int,
         strategy: str,
     ) -> Fee:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -738,10 +732,8 @@ class Volume:
         scale: int,
         strategy: str,
     ) -> Volume:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -800,10 +792,8 @@ class Notional:
         scale: int,
         strategy: str,
     ) -> Notional:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_volume(volume: Volume) -> Notional: ...
@@ -857,10 +847,8 @@ class CashFlow:
         scale: int,
         strategy: str,
     ) -> CashFlow:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_pnl(pnl: Pnl) -> CashFlow: ...
@@ -914,10 +902,8 @@ class PositionSize:
         scale: int,
         strategy: str,
     ) -> PositionSize:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_quantity_and_side(quantity: Quantity, side: str) -> PositionSize: ...

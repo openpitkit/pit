@@ -318,6 +318,29 @@ class Kind(_enum.StrEnum):
 
 
 @enum.unique
+class ParamErrorCode(_enum.StrEnum):
+    """Stable machine-readable codes of :class:`ParamError`.
+
+    Every ``ParamError`` carries one of these values in its ``code``
+    attribute. Branch on the code rather than on the message, which is
+    human-readable text.
+    """
+
+    UNSPECIFIED = "Unspecified"
+    NEGATIVE = "Negative"
+    DIVISION_BY_ZERO = "DivisionByZero"
+    OVERFLOW = "Overflow"
+    UNDERFLOW = "Underflow"
+    INVALID_FLOAT = "InvalidFloat"
+    INVALID_FORMAT = "InvalidFormat"
+    INVALID_PRICE = "InvalidPrice"
+    INVALID_LEVERAGE = "InvalidLeverage"
+    ASSET_EMPTY = "AssetEmpty"
+    ACCOUNT_ID_EMPTY = "AccountIdEmpty"
+    OTHER = "Other"
+
+
+@enum.unique
 class RoundingStrategy(_enum.StrEnum):
     """Named rounding strategies used by the SDK value-type layer."""
 
@@ -651,6 +674,7 @@ __all__ = [
     "MonetaryAmount",
     "Notional",
     "ParamError",
+    "ParamErrorCode",
     "Pnl",
     "PositionEffect",
     "PositionMode",
