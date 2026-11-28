@@ -1781,6 +1781,29 @@ mod tests {
     }
 
     #[test]
+    fn rounded_text_accepts_equivalent_decimal_spellings() {
+        let expected = Decimal::from(100_000_000_000_i64);
+        for text in [
+            "100000000000.000000000000000000",
+            "100_000_000_000.00",
+            "1e11",
+        ] {
+            assert_eq!(
+                TestUnsigned::from_str_rounded(text, 2, RoundingStrategy::Down)
+                    .map(|value| value.to_decimal()),
+                Ok(expected),
+                "{text}"
+            );
+            assert_eq!(
+                TestSigned::from_str_rounded(text, 2, RoundingStrategy::Down)
+                    .map(|value| value.to_decimal()),
+                Ok(expected),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn unsigned_rounded_constructors_are_covered() {
         assert_eq!(
             TestUnsigned::from_str_rounded("123.125", 2, RoundingStrategy::DEFAULT)
