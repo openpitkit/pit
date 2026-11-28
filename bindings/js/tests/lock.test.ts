@@ -104,3 +104,19 @@ describe("Lock accessors", () => {
     expect(new Lock(undefined).prices()).toEqual([]);
   });
 });
+
+describe("lock input types", () => {
+  it("validates the byte array before decoding", () => {
+    for (const input of [
+      [],
+      null,
+      {},
+      new Uint16Array(2),
+      new Proxy(new Uint8Array(0), {}),
+    ]) {
+      expect(() => Lock.fromCbor(input as Uint8Array)).toThrow(TypeError);
+      expect(() => Lock.fromMsgpack(input as Uint8Array)).toThrow(TypeError);
+    }
+    expect(() => Lock.fromJson(false as unknown as string)).toThrow(TypeError);
+  });
+});

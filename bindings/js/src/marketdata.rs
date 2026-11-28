@@ -259,7 +259,14 @@ impl JsInstrument {
     ///
     /// Throws `AssetError` when either asset is empty or whitespace-only.
     #[wasm_bindgen(constructor)]
-    pub fn new(underlying_asset: &str, settlement_asset: &str) -> Result<JsInstrument, JsValue> {
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "string")] underlying_asset: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
+    ) -> Result<JsInstrument, JsValue> {
+        let underlying_asset = crate::domain::require_string(&underlying_asset, "underlyingAsset")?;
+        let underlying_asset = underlying_asset.as_str();
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         let underlying = parse_asset(underlying_asset)?;
         let settlement = parse_asset(settlement_asset)?;
         Ok(Self {
@@ -393,7 +400,10 @@ impl JsQuoteTtl {
     /// Throws `RangeError` when `durationMs` is negative, non-finite, or too
     /// large to represent as a native duration.
     #[wasm_bindgen(js_name = within)]
-    pub fn within(duration_ms: f64) -> Result<JsQuoteTtl, JsValue> {
+    pub fn within(
+        #[wasm_bindgen(unchecked_param_type = "number")] duration_ms: JsValue,
+    ) -> Result<JsQuoteTtl, JsValue> {
+        let duration_ms = crate::domain::require_number(&duration_ms, "durationMs")?;
         let duration = Duration::try_from_secs_f64(duration_ms / 1000.0).map_err(|_| {
             make_error(
                 ErrorKind::Range,
@@ -608,7 +618,11 @@ impl JsQuoteResolution {
     ///
     /// Throws `RangeError` on an unknown value.
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsQuoteResolution, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsQuoteResolution, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         Ok(Self {
             inner: parse_quote_resolution(value)?,
         })
@@ -1138,8 +1152,9 @@ impl JsMarketDataService {
         &self,
         instrument_id: InstrumentIdLike,
         quote: QuoteLike,
-        source_age_ms: f64,
+        #[wasm_bindgen(unchecked_param_type = "number")] source_age_ms: JsValue,
     ) -> Result<(), JsValue> {
+        let source_age_ms = crate::domain::require_number(&source_age_ms, "sourceAgeMs")?;
         CallbackErrorScope::ensure_not_poisoned()?;
         let instrument_id = resolve_instrument_id(instrument_id.into())?;
         let quote = JsQuote::coerce(quote.into())?;
@@ -1170,8 +1185,9 @@ impl JsMarketDataService {
         &self,
         instrument: InstrumentLike,
         quote: QuoteLike,
-        source_age_ms: f64,
+        #[wasm_bindgen(unchecked_param_type = "number")] source_age_ms: JsValue,
     ) -> Result<JsInstrumentId, JsValue> {
+        let source_age_ms = crate::domain::require_number(&source_age_ms, "sourceAgeMs")?;
         CallbackErrorScope::ensure_not_poisoned()?;
         let instrument = JsInstrument::coerce(instrument.into())?;
         let quote = JsQuote::coerce(quote.into())?;
@@ -1207,10 +1223,11 @@ impl JsMarketDataService {
         &self,
         instrument_id: InstrumentIdLike,
         quote: QuoteLike,
-        source_age_ms: f64,
+        #[wasm_bindgen(unchecked_param_type = "number")] source_age_ms: JsValue,
         account_ids: AccountIdIterable,
         account_group_ids: AccountGroupIdIterable,
     ) -> Result<(), JsValue> {
+        let source_age_ms = crate::domain::require_number(&source_age_ms, "sourceAgeMs")?;
         CallbackErrorScope::ensure_not_poisoned()?;
         let instrument_id = resolve_instrument_id(instrument_id.into())?;
         let quote = JsQuote::coerce(quote.into())?;

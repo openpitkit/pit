@@ -88,7 +88,11 @@ impl JsRateLimit {
     /// and maximum-window validation is performed by the core settings
     /// constructor when the policy is built.
     #[wasm_bindgen(constructor)]
-    pub fn new(max_orders: IntegerNumber, window_ms: f64) -> Result<JsRateLimit, JsValue> {
+    pub fn new(
+        max_orders: IntegerNumber,
+        #[wasm_bindgen(unchecked_param_type = "number")] window_ms: JsValue,
+    ) -> Result<JsRateLimit, JsValue> {
+        let window_ms = crate::domain::require_number(&window_ms, "windowMs")?;
         let max_orders =
             parse_bounded_number(max_orders.into(), usize::MAX as u64, "maxOrders")? as usize;
         Self::from_values(max_orders, window_ms)
@@ -266,10 +270,12 @@ impl JsRateLimitAssetBarrier {
     #[wasm_bindgen(constructor)]
     pub fn new(
         limit: RateLimitLike,
-        settlement_asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "import(\"../types.js\").RuleMode | null")]
         mode: Option<JsValue>,
     ) -> Result<JsRateLimitAssetBarrier, JsValue> {
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         Ok(Self {
             limit: JsRateLimit::coerce(limit.into())?,
             settlement_asset: parse_asset(settlement_asset)?,
@@ -394,10 +400,12 @@ impl JsRateLimitAccountAssetBarrier {
     pub fn new(
         limit: RateLimitLike,
         account_id: AccountIdLike,
-        settlement_asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "import(\"../types.js\").RuleMode | null")]
         mode: Option<JsValue>,
     ) -> Result<JsRateLimitAccountAssetBarrier, JsValue> {
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         Ok(Self {
             limit: JsRateLimit::coerce(limit.into())?,
             account_id: JsAccountId::from_inner(resolve_account_id(account_id.into())?),

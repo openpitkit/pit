@@ -244,12 +244,14 @@ impl JsSpotFundsPnlBoundsBarrier {
     /// for a non-string mode.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        currency: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
         lower_bound: OptionalPnlLike,
         upper_bound: OptionalPnlLike,
         #[wasm_bindgen(unchecked_optional_param_type = "import(\"../types.js\").RuleMode | null")]
         mode: JsValue,
     ) -> Result<JsSpotFundsPnlBoundsBarrier, JsValue> {
+        let currency = crate::domain::require_string(&currency, "currency")?;
+        let currency = currency.as_str();
         Ok(Self {
             currency: parse_asset(currency)?,
             lower_bound: resolve_optional_pnl(lower_bound.into())?,

@@ -34,9 +34,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, has_own_field, is_plain_object, parse_asset,
-    read_field, read_optional_string, reject_unknown_keys, resolve_optional_leverage,
-    resolve_optional_position_size, resolve_optional_price, resolve_position_size, LeverageLike,
-    OptionalPositionModeLike, OptionalPositionSizeLike, OptionalPriceLike, PositionSizeLike,
+    read_field, reject_unknown_keys, resolve_optional_leverage, resolve_optional_position_size,
+    resolve_optional_price, resolve_position_size, LeverageLike, OptionalPositionModeLike,
+    OptionalPositionSizeLike, OptionalPriceLike, PositionSizeLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::outcome::{pnl_state_to_js, resolve_pnl_state};
@@ -381,7 +381,11 @@ impl JsAccountAdjustmentBalanceOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = asset)]
-    pub fn set_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "asset")?;
         set_optional_asset(&mut self.asset, value)
     }
 
@@ -443,7 +447,7 @@ impl JsAccountAdjustmentBalanceOperation {
     /// Builds a balance operation from a plain object literal.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut operation = Self::default();
-        operation.set_asset(read_optional_string(value, "asset")?)?;
+        operation.set_asset(read_field(value, "asset")?)?;
         operation
             .set_average_entry_price(read_field(value, "averageEntryPrice")?.unchecked_into())?;
         operation.set_realized_pnl(read_field(value, "realizedPnl")?.unchecked_into())?;
@@ -545,7 +549,11 @@ impl JsAccountAdjustmentPositionOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = underlyingAsset)]
-    pub fn set_underlying_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_underlying_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "underlyingAsset")?;
         set_optional_asset(&mut self.underlying_asset, value)
     }
 
@@ -563,7 +571,11 @@ impl JsAccountAdjustmentPositionOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = settlementAsset)]
-    pub fn set_settlement_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_settlement_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "settlementAsset")?;
         set_optional_asset(&mut self.settlement_asset, value)
     }
 
@@ -581,7 +593,11 @@ impl JsAccountAdjustmentPositionOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = collateralAsset)]
-    pub fn set_collateral_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_collateral_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "collateralAsset")?;
         set_optional_asset(&mut self.collateral_asset, value)
     }
 
@@ -651,9 +667,9 @@ impl JsAccountAdjustmentPositionOperation {
     /// Builds a position operation from a plain object literal.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut operation = Self::default();
-        operation.set_underlying_asset(read_optional_string(value, "underlyingAsset")?)?;
-        operation.set_settlement_asset(read_optional_string(value, "settlementAsset")?)?;
-        operation.set_collateral_asset(read_optional_string(value, "collateralAsset")?)?;
+        operation.set_underlying_asset(read_field(value, "underlyingAsset")?)?;
+        operation.set_settlement_asset(read_field(value, "settlementAsset")?)?;
+        operation.set_collateral_asset(read_field(value, "collateralAsset")?)?;
         operation
             .set_average_entry_price(read_field(value, "averageEntryPrice")?.unchecked_into())?;
         operation.set_mode(read_field(value, "mode")?.unchecked_into())?;

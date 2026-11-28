@@ -77,11 +77,13 @@ impl JsPnlBoundsBrokerBarrier {
     /// `RangeError` for an unrecognized mode string.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        settlement_asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
         lower_bound: OptionalPnlLike,
         upper_bound: OptionalPnlLike,
         mode: Option<RuleModeLike>,
     ) -> Result<JsPnlBoundsBrokerBarrier, JsValue> {
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         Ok(Self {
             settlement_asset: parse_asset(settlement_asset)?,
             lower_bound: resolve_optional_pnl(lower_bound.into())?,
@@ -138,11 +140,13 @@ impl JsPnlBoundsAccountAssetBarrierUpdate {
     #[wasm_bindgen(constructor)]
     pub fn new(
         account_id: AccountIdLike,
-        settlement_asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
         lower_bound: OptionalPnlLike,
         upper_bound: OptionalPnlLike,
         mode: Option<RuleModeLike>,
     ) -> Result<JsPnlBoundsAccountAssetBarrierUpdate, JsValue> {
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         Ok(Self {
             account_id: JsAccountId::from_inner(resolve_account_id(account_id.into())?),
             settlement_asset: parse_asset(settlement_asset)?,
@@ -205,12 +209,14 @@ impl JsPnlBoundsAccountAssetBarrier {
     #[wasm_bindgen(constructor)]
     pub fn new(
         account_id: AccountIdLike,
-        settlement_asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] settlement_asset: JsValue,
         initial_pnl: PnlLike,
         lower_bound: OptionalPnlLike,
         upper_bound: OptionalPnlLike,
         mode: Option<RuleModeLike>,
     ) -> Result<JsPnlBoundsAccountAssetBarrier, JsValue> {
+        let settlement_asset = crate::domain::require_string(&settlement_asset, "settlementAsset")?;
+        let settlement_asset = settlement_asset.as_str();
         Ok(Self {
             account_id: JsAccountId::from_inner(resolve_account_id(account_id.into())?),
             settlement_asset: parse_asset(settlement_asset)?,

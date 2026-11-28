@@ -34,10 +34,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, is_plain_object, parse_asset, read_field,
-    read_optional_bool, read_optional_string, resolve_fee, resolve_optional_account_id,
-    resolve_optional_quantity, resolve_pnl, resolve_price, resolve_quantity, FeeLike,
-    OptionalAccountIdLike, OptionalPositionEffectLike, OptionalPositionSideLike,
-    OptionalQuantityLike, OptionalSideLike, PnlLike, PriceLike, QuantityLike,
+    read_optional_bool, resolve_fee, resolve_optional_account_id, resolve_optional_quantity,
+    resolve_pnl, resolve_price, resolve_quantity, FeeLike, OptionalAccountIdLike,
+    OptionalPositionEffectLike, OptionalPositionSideLike, OptionalQuantityLike, OptionalSideLike,
+    PnlLike, PriceLike, QuantityLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::lock::JsLock;
@@ -315,7 +315,11 @@ impl JsExecutionReportOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = underlyingAsset)]
-    pub fn set_underlying_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_underlying_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "underlyingAsset")?;
         set_optional_asset(&mut self.underlying_asset, value)
     }
 
@@ -333,7 +337,11 @@ impl JsExecutionReportOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = settlementAsset)]
-    pub fn set_settlement_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_settlement_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "settlementAsset")?;
         set_optional_asset(&mut self.settlement_asset, value)
     }
 
@@ -385,8 +393,8 @@ impl JsExecutionReportOperation {
     /// Builds an operation group from a plain object literal.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut operation = Self::default();
-        operation.set_underlying_asset(read_optional_string(value, "underlyingAsset")?)?;
-        operation.set_settlement_asset(read_optional_string(value, "settlementAsset")?)?;
+        operation.set_underlying_asset(read_field(value, "underlyingAsset")?)?;
+        operation.set_settlement_asset(read_field(value, "settlementAsset")?)?;
         operation.set_account_id(read_field(value, "accountId")?.unchecked_into())?;
         operation.set_side(read_field(value, "side")?.unchecked_into())?;
         Ok(operation)
@@ -640,8 +648,13 @@ impl JsExecutionReportFillDetails {
 
     /// Sets the finality flag.
     #[wasm_bindgen(setter, js_name = isFinal)]
-    pub fn set_is_final(&mut self, value: Option<bool>) {
+    pub fn set_is_final(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_bool(&value, "isFinal")?;
         self.is_final = value;
+        Ok(())
     }
 
     /// Returns a deep copy of this fill-details group.

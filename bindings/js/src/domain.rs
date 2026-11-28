@@ -62,10 +62,153 @@ export function isPlainRecord(value) {
     return false;
   }
 }
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
+const typedArrayName = Object.getOwnPropertyDescriptor(
+  typedArrayPrototype,
+  Symbol.toStringTag,
+).get;
+const typedArrayLength = Object.getOwnPropertyDescriptor(
+  typedArrayPrototype,
+  "length",
+).get;
+const typedArraySet = typedArrayPrototype.set;
+
+export function uint8ArrayLength(value) {
+  return typedArrayName.call(value) === "Uint8Array"
+    ? typedArrayLength.call(value)
+    : undefined;
+}
+
+export function copyUint8Array(target, source) {
+  typedArraySet.call(target, source);
+}
 "#)]
 extern "C" {
     #[wasm_bindgen(js_name = isPlainRecord)]
     fn is_plain_record_js(value: &JsValue) -> bool;
+    /// Returns the length of a `Uint8Array` of any realm, `None` for any
+    /// other value.
+    #[wasm_bindgen(js_name = uint8ArrayLength)]
+    fn uint8_array_length(value: &JsValue) -> Option<f64>;
+
+    /// Copies the `Uint8Array` `source` into `target` by its internal length,
+    /// throwing a `RangeError` when that is longer than `target`.
+    #[wasm_bindgen(js_name = copyUint8Array, catch)]
+    fn copy_uint8_array(target: &mut [u8], source: &JsValue) -> Result<(), JsValue>;
+}
+
+// Validate the original JS values before wasm-bindgen can coerce them.
+pub(crate) fn require_string(value: &JsValue, argument: &str) -> Result<String, JsValue> {
+    value.as_string().ok_or_else(|| {
+        make_error(
+            ErrorKind::Type,
+            &format!("{argument} must be a string"),
+            None,
+        )
+    })
+}
+
+/// Reads an optional `string` argument; `undefined`/`null` maps to `None`.
+///
+/// # Errors
+///
+/// Returns a native `TypeError` naming `argument` when `value` is present and
+/// not a JS `string`.
+pub(crate) fn optional_string(value: &JsValue, argument: &str) -> Result<Option<String>, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    require_string(value, argument).map(Some)
+}
+
+/// Reads a required `number` argument of a factory.
+///
+/// wasm-bindgen converts an `f64` parameter with `ToNumber`, so `null`
+/// becomes `0` and `true` becomes `1`. A factory takes the argument as a
+/// `JsValue` instead and reads it here. `NaN` and the infinities are numbers
+/// and reach the core unchanged.
+///
+/// # Errors
+///
+/// Returns a native `TypeError` naming `argument` when `value` is not a JS
+/// `number`.
+pub(crate) fn require_number(value: &JsValue, argument: &str) -> Result<f64, JsValue> {
+    value.as_f64().ok_or_else(|| {
+        make_error(
+            ErrorKind::Type,
+            &format!("{argument} must be a number"),
+            None,
+        )
+    })
+}
+
+/// Reads a required `boolean` argument.
+///
+/// # Errors
+///
+/// Returns a native `TypeError` naming `argument` when `value` is not a JS
+/// `boolean`.
+pub(crate) fn require_bool(value: &JsValue, argument: &str) -> Result<bool, JsValue> {
+    value.as_bool().ok_or_else(|| {
+        make_error(
+            ErrorKind::Type,
+            &format!("{argument} must be a boolean"),
+            None,
+        )
+    })
+}
+
+/// Reads an optional `boolean` argument; `undefined`/`null` maps to `None`.
+///
+/// # Errors
+///
+/// Returns a native `TypeError` naming `argument` when `value` is present and
+/// not a JS `boolean`.
+pub(crate) fn optional_bool(value: &JsValue, argument: &str) -> Result<Option<bool>, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    require_bool(value, argument).map(Some)
+}
+
+/// Reads a required `Uint8Array` argument as owned bytes.
+///
+/// wasm-bindgen copies a `&[u8]` parameter from any array-like: a plain
+/// `Array` of numbers is accepted and a value without a `length` arrives as
+/// empty bytes. A function takes the argument as a `JsValue` instead and
+/// reads it here. The brand and the length come from the value's internal
+/// slots: a `Uint8Array` of any realm and a subclass such as a Node `Buffer`
+/// are accepted, an object that merely inherits `Uint8Array.prototype`, a
+/// `Proxy`, another typed array and a `DataView` are not, and a `length`
+/// property, own or overridden, is never read.
+///
+/// # Errors
+///
+/// Returns a native `TypeError` naming `argument` when `value` is not a
+/// `Uint8Array`, and a native `RangeError` when it is longer than
+/// `isize::MAX` bytes, the most a `Vec` can hold. An error the copy throws,
+/// such as the `TypeError` for a detached buffer, propagates unchanged.
+pub(crate) fn require_bytes(value: &JsValue, argument: &str) -> Result<Vec<u8>, JsValue> {
+    let length = uint8_array_length(value).ok_or_else(|| {
+        make_error(
+            ErrorKind::Type,
+            &format!("{argument} must be a Uint8Array"),
+            None,
+        )
+    })?;
+    if length > isize::MAX as f64 {
+        return Err(make_error(
+            ErrorKind::Range,
+            &format!("{argument} must be at most {} bytes long", isize::MAX),
+            None,
+        ));
+    }
+    // The copy reads the source by its internal length and never writes past
+    // this buffer of the checked length: a source grown since the check, which
+    // only another thread can do to a shared buffer, makes it throw instead.
+    let mut bytes = vec![0; length as usize];
+    copy_uint8_array(&mut bytes, value)?;
+    Ok(bytes)
 }
 
 /// Validates an asset string and wraps it in the core [`Asset`] type.
@@ -255,7 +398,11 @@ where
         let raw = number_to_u64(number, on_error, on_unsafe_integer)?;
         return from_int(raw);
     }
-    Err(on_error())
+    Err(make_error(
+        ErrorKind::Type,
+        "identifier must be an identifier wrapper, string, number, or bigint",
+        None,
+    ))
 }
 
 /// Resolves an `AccountId | number | bigint | string`.
@@ -385,7 +532,7 @@ fn account_group_id_error(error: impl ToString) -> JsValue {
     make_error(ErrorKind::Param, &error.to_string(), Some("Other"))
 }
 
-/// Builds the `ParamError` for an `AccountGroupId` primitive of the wrong type.
+/// Builds the `ParamError` for an `AccountGroupId` number outside the accepted range.
 fn account_group_id_value_error() -> JsValue {
     make_error(
         ErrorKind::Param,
@@ -410,7 +557,11 @@ fn resolve_u32(value: &JsValue, on_error: impl Fn() -> JsValue + Copy) -> Result
         }
         return u32::try_from(number as u64).map_err(|_| on_error());
     }
-    Err(on_error())
+    Err(make_error(
+        ErrorKind::Type,
+        "account group id must be an AccountGroupId, string, number, or bigint",
+        None,
+    ))
 }
 
 /// Resolves a `Leverage | number | bigint | string`.
@@ -429,14 +580,7 @@ pub fn resolve_leverage(value: JsValue) -> Result<Leverage, JsValue> {
         }
     }
     if let Some(text) = value.as_string() {
-        return match text.trim().parse::<u16>() {
-            Ok(raw) => JsLeverage::from_int_raw(raw).map(|wrapped| wrapped.inner()),
-            // Non-integer multipliers (e.g. "2.5") flow through the float path.
-            Err(_) => match text.trim().parse::<f64>() {
-                Ok(number) => JsLeverage::from_float(number).map(|wrapped| wrapped.inner()),
-                Err(_) => Err(leverage_error()),
-            },
-        };
+        return Leverage::from_str(&text).map_err(crate::error::param_error_to_js);
     }
     if value.is_bigint() {
         let bigint: BigInt = value.unchecked_into();
@@ -451,14 +595,13 @@ pub fn resolve_leverage(value: JsValue) -> Result<Leverage, JsValue> {
         };
     }
     if let Some(number) = value.as_f64() {
-        // An integer-valued float routes through `fromInt`; a fractional value
-        // through `fromFloat`. Both mirror the wrapper's own factories.
-        if number.is_finite() && number.fract() == 0.0 && (0.0..=65535.0).contains(&number) {
-            return JsLeverage::from_int_raw(number as u16).map(|wrapped| wrapped.inner());
-        }
-        return JsLeverage::from_float(number).map(|wrapped| wrapped.inner());
+        return Leverage::from_f64(number).map_err(crate::error::param_error_to_js);
     }
-    Err(leverage_error())
+    Err(make_error(
+        ErrorKind::Type,
+        "leverage must be a Leverage, number, bigint, or string",
+        None,
+    ))
 }
 
 /// Resolves an optional `Leverage | number | bigint | string`;
@@ -634,30 +777,6 @@ pub fn has_own_field(value: &JsValue, field: &str) -> Result<bool, JsValue> {
         .any(|key| key.as_string().is_some_and(|key| key == field)))
 }
 
-/// Reads an optional string property off a JS object literal.
-///
-/// A missing, `undefined`, or `null` value maps to `None`. Any present
-/// non-string value throws `TypeError`. Group resolvers use this for asset
-/// strings.
-///
-/// # Errors
-///
-/// Throws `TypeError` when the present value is not a string.
-pub fn read_optional_string(value: &JsValue, field: &str) -> Result<Option<String>, JsValue> {
-    let raw = read_field(value, field)?;
-    if raw.is_undefined() || raw.is_null() {
-        return Ok(None);
-    }
-    match raw.as_string() {
-        Some(text) => Ok(Some(text)),
-        None => Err(make_error(
-            ErrorKind::Type,
-            &format!("{field} must be a string"),
-            None,
-        )),
-    }
-}
-
 /// Reads an optional boolean property off a JS object literal.
 ///
 /// A missing/`undefined`/`null` value maps to `None` (leaving the field at its
@@ -667,18 +786,7 @@ pub fn read_optional_string(value: &JsValue, field: &str) -> Result<Option<Strin
 ///
 /// Throws `TypeError` when the present value is not a boolean.
 pub fn read_optional_bool(value: &JsValue, field: &str) -> Result<Option<bool>, JsValue> {
-    let raw = read_field(value, field)?;
-    if raw.is_undefined() || raw.is_null() {
-        return Ok(None);
-    }
-    match raw.as_bool() {
-        Some(flag) => Ok(Some(flag)),
-        None => Err(make_error(
-            ErrorKind::Type,
-            &format!("{field} must be a boolean"),
-            None,
-        )),
-    }
+    optional_bool(&read_field(value, field)?, field)
 }
 
 // Shared TypeScript argument unions. Each accepts the typed wrapper plus the

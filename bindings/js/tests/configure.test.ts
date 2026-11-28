@@ -2233,9 +2233,8 @@ describe("runtime configurator", () => {
       accounts.clearGroupCurrency(AccountGroupId.DEFAULT()),
     ).toBeUndefined();
 
-    expect(() => accounts.setCurrency(null as never, "USD")).toThrow(
-      AccountIdError,
-    );
+    expect(() => accounts.setCurrency(null as never, "USD")).toThrow(TypeError);
+    expect(() => accounts.setCurrency("", "USD")).toThrow(AccountIdError);
     expect(() => accounts.setCurrency(ACCOUNT, "")).toThrow(AssetError);
     expect(() => accounts.setGroupCurrency(0, "USD")).toThrow(ParamError);
   });

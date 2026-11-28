@@ -1092,7 +1092,13 @@ impl JsAccounts {
     /// Throws `AccountIdError` on an invalid account identifier or `AssetError`
     /// on an invalid asset identifier.
     #[wasm_bindgen(js_name = setCurrency)]
-    pub fn set_currency(&self, account: AccountIdLike, asset: &str) -> Result<(), JsValue> {
+    pub fn set_currency(
+        &self,
+        account: AccountIdLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] asset: JsValue,
+    ) -> Result<(), JsValue> {
+        let asset = crate::domain::require_string(&asset, "asset")?;
+        let asset = asset.as_str();
         self.ensure_callable()?;
         let account = resolve_account_id(account.into())?;
         let asset = parse_asset(asset)?;
@@ -1147,8 +1153,10 @@ impl JsAccounts {
     pub fn set_group_currency(
         &self,
         group: AccountGroupIdLike,
-        asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] asset: JsValue,
     ) -> Result<(), JsValue> {
+        let asset = crate::domain::require_string(&asset, "asset")?;
+        let asset = asset.as_str();
         self.ensure_callable()?;
         let group = resolve_account_group_id(group.into())?;
         let asset = parse_asset(asset)?;
@@ -1188,7 +1196,12 @@ impl JsAccounts {
     ///
     /// Throws `AccountIdError` on an invalid identifier.
     #[wasm_bindgen(js_name = block)]
-    pub fn block(&self, account: AccountIdLike, reason: String) -> Result<(), JsValue> {
+    pub fn block(
+        &self,
+        account: AccountIdLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] reason: JsValue,
+    ) -> Result<(), JsValue> {
+        let reason = crate::domain::require_string(&reason, "reason")?;
         self.ensure_callable()?;
         let account = resolve_account_id(account.into())?;
         self.inner.block(account, reason);
@@ -1283,8 +1296,9 @@ impl JsAccounts {
     pub fn replace_block_reason(
         &self,
         account: AccountIdLike,
-        reason: String,
+        #[wasm_bindgen(unchecked_param_type = "string")] reason: JsValue,
     ) -> Result<(), JsValue> {
+        let reason = crate::domain::require_string(&reason, "reason")?;
         self.ensure_callable()?;
         let account = resolve_account_id(account.into())?;
         self.inner
@@ -1301,7 +1315,12 @@ impl JsAccounts {
     /// Throws `AccountBlockError` (`err.kind === "ReservedGroup"`) when `group`
     /// is the reserved default group, or `ParamError` on an invalid identifier.
     #[wasm_bindgen(js_name = blockGroup)]
-    pub fn block_group(&self, group: AccountGroupIdLike, reason: String) -> Result<(), JsValue> {
+    pub fn block_group(
+        &self,
+        group: AccountGroupIdLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] reason: JsValue,
+    ) -> Result<(), JsValue> {
+        let reason = crate::domain::require_string(&reason, "reason")?;
         self.ensure_callable()?;
         let group = resolve_account_group_id(group.into())?;
         self.inner
@@ -1340,8 +1359,9 @@ impl JsAccounts {
     pub fn replace_group_block_reason(
         &self,
         group: AccountGroupIdLike,
-        reason: String,
+        #[wasm_bindgen(unchecked_param_type = "string")] reason: JsValue,
     ) -> Result<(), JsValue> {
+        let reason = crate::domain::require_string(&reason, "reason")?;
         self.ensure_callable()?;
         let group = resolve_account_group_id(group.into())?;
         self.inner

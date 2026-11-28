@@ -156,7 +156,11 @@ pub struct JsSide {
 impl JsSide {
     /// Parses a side from its wire string (`"BUY"`/`"SELL"`).
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsSide, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsSide, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         Ok(Self {
             inner: parse_side(value)?,
         })
@@ -231,7 +235,11 @@ pub struct JsPositionSide {
 impl JsPositionSide {
     /// Parses a position side from its wire string (`"LONG"`/`"SHORT"`).
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsPositionSide, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsPositionSide, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         Ok(Self {
             inner: parse_position_side(value)?,
         })
@@ -304,7 +312,11 @@ pub struct JsPositionEffect {
 impl JsPositionEffect {
     /// Parses a position effect from its wire string (`"OPEN"`/`"CLOSE"`).
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsPositionEffect, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsPositionEffect, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         Ok(Self {
             inner: parse_position_effect(value)?,
         })
@@ -357,7 +369,11 @@ pub struct JsPositionMode {
 impl JsPositionMode {
     /// Parses a position mode from its wire string (`"netting"`/`"hedged"`).
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsPositionMode, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsPositionMode, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         Ok(Self {
             inner: parse_position_mode(value)?,
         })

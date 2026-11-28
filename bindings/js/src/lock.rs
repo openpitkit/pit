@@ -257,7 +257,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromJson)]
-    pub fn from_json(text: &str) -> Result<JsLock, JsValue> {
+    pub fn from_json(
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let text = crate::domain::require_string(&text, "text")?;
+        let text = text.as_str();
         let inner: PreTradeLock =
             serde_json::from_str(text).map_err(|error| decode_error("json", &error.to_string()))?;
         Ok(Self { inner })
@@ -281,7 +285,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromMsgpack)]
-    pub fn from_msgpack(data: &[u8]) -> Result<JsLock, JsValue> {
+    pub fn from_msgpack(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let data = crate::domain::require_bytes(&data, "data")?;
+        let data = data.as_slice();
         let inner: PreTradeLock = rmp_serde::from_slice(data)
             .map_err(|error| decode_error("msgpack", &error.to_string()))?;
         Ok(Self { inner })
@@ -306,7 +314,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromCbor)]
-    pub fn from_cbor(data: &[u8]) -> Result<JsLock, JsValue> {
+    pub fn from_cbor(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let data = crate::domain::require_bytes(&data, "data")?;
+        let data = data.as_slice();
         let inner: PreTradeLock = ciborium::de::from_reader(data)
             .map_err(|error| decode_error("cbor", &error.to_string()))?;
         Ok(Self { inner })

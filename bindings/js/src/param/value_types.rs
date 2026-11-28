@@ -138,7 +138,7 @@ macro_rules! define_decimal_value_type {
             pub fn new(value: DecimalInputLike) -> Result<$js_type, JsValue> {
                 let value: JsValue = value.into();
                 match parse_decimal_input(&value)? {
-                    DecimalInput::Text(text) => Self::from_string(&text),
+                    DecimalInput::Text(text) => <$core_type>::from_str(&text).map(Self::from_inner).map_err(param_error_to_js),
                 }
             }
 
@@ -148,7 +148,9 @@ macro_rules! define_decimal_value_type {
             ///
             /// Throws `ParamError` on an invalid format or out-of-domain value.
             #[wasm_bindgen(js_name = fromString)]
-            pub fn from_string(value: &str) -> Result<$js_type, JsValue> {
+            pub fn from_string(#[wasm_bindgen(unchecked_param_type = "string")] value: JsValue) -> Result<$js_type, JsValue> {
+let value = crate::domain::require_string(&value, "value")?;
+let value = value.as_str();
                 <$core_type>::from_str(value)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
@@ -182,7 +184,8 @@ macro_rules! define_decimal_value_type {
             ///
             /// Throws `ParamError` on a non-finite or out-of-domain value.
             #[wasm_bindgen(js_name = fromFloat)]
-            pub fn from_float(value: f64) -> Result<$js_type, JsValue> {
+            pub fn from_float(#[wasm_bindgen(unchecked_param_type = "number")] value: JsValue) -> Result<$js_type, JsValue> {
+let value = crate::domain::require_number(&value, "value")?;
                 <$core_type>::from_f64(value)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
@@ -199,10 +202,14 @@ macro_rules! define_decimal_value_type {
             /// fails.
             #[wasm_bindgen(js_name = fromStringRounded)]
             pub fn from_string_rounded(
-                value: &str,
+                #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
                 scale: IntegerNumber,
-                strategy: &str,
+                #[wasm_bindgen(unchecked_param_type = "string")] strategy: JsValue,
             ) -> Result<$js_type, JsValue> {
+let value = crate::domain::require_string(&value, "value")?;
+let value = value.as_str();
+let strategy = crate::domain::require_string(&strategy, "strategy")?;
+let strategy = strategy.as_str();
                 let scale = parse_bounded_number(
                     scale.into(),
                     u64::from(u32::MAX),
@@ -227,10 +234,13 @@ macro_rules! define_decimal_value_type {
             /// fails.
             #[wasm_bindgen(js_name = fromFloatRounded)]
             pub fn from_float_rounded(
-                value: f64,
+                #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
                 scale: IntegerNumber,
-                strategy: &str,
+                #[wasm_bindgen(unchecked_param_type = "string")] strategy: JsValue,
             ) -> Result<$js_type, JsValue> {
+let value = crate::domain::require_number(&value, "value")?;
+let strategy = crate::domain::require_string(&strategy, "strategy")?;
+let strategy = strategy.as_str();
                 let scale = parse_bounded_number(
                     scale.into(),
                     u64::from(u32::MAX),
@@ -615,8 +625,10 @@ impl JsPositionSize {
     #[wasm_bindgen(js_name = fromQuantityAndSide)]
     pub fn from_quantity_and_side(
         quantity: &JsQuantity,
-        side: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] side: JsValue,
     ) -> Result<JsPositionSize, JsValue> {
+        let side = crate::domain::require_string(&side, "side")?;
+        let side = side.as_str();
         let side: Side = parse_side(side)?;
         Ok(JsPositionSize::from_inner(
             PositionSize::from_quantity_and_side(quantity.inner(), side),
@@ -675,8 +687,10 @@ impl JsPositionSize {
     pub fn checked_add_quantity(
         &self,
         quantity: &JsQuantity,
-        side: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] side: JsValue,
     ) -> Result<JsPositionSize, JsValue> {
+        let side = crate::domain::require_string(&side, "side")?;
+        let side = side.as_str();
         let side: Side = parse_side(side)?;
         self.inner()
             .checked_add_quantity(quantity.inner(), side)

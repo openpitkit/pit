@@ -235,7 +235,12 @@ impl JsOrderSizeAssetBarrier {
     /// unsupported number, or `ParamError` for an invalid cap. An empty asset
     /// throws `AssetError`.
     #[wasm_bindgen(constructor)]
-    pub fn new(limit: OrderSizeLimitLike, asset: &str) -> Result<JsOrderSizeAssetBarrier, JsValue> {
+    pub fn new(
+        limit: OrderSizeLimitLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] asset: JsValue,
+    ) -> Result<JsOrderSizeAssetBarrier, JsValue> {
+        let asset = crate::domain::require_string(&asset, "asset")?;
+        let asset = asset.as_str();
         Ok(Self {
             limit: JsOrderSizeLimit::coerce(limit.into())?,
             asset: parse_asset(asset)?,
@@ -285,8 +290,10 @@ impl JsOrderSizeAccountAssetBarrier {
     pub fn new(
         limit: OrderSizeLimitLike,
         account_id: AccountIdLike,
-        asset: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] asset: JsValue,
     ) -> Result<JsOrderSizeAccountAssetBarrier, JsValue> {
+        let asset = crate::domain::require_string(&asset, "asset")?;
+        let asset = asset.as_str();
         Ok(Self {
             limit: JsOrderSizeLimit::coerce(limit.into())?,
             account_id: JsAccountId::from_inner(resolve_account_id(account_id.into())?),

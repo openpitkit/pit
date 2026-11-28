@@ -16,11 +16,19 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 import { describe, expect, it } from "vitest";
+import { SettlementLag, SettlementUnit } from "@openpit/engine/core";
+import {
+  OrderOperation,
+  OrderPosition,
+  OrderMargin,
+} from "@openpit/engine/model";
 import { ParamError } from "@openpit/engine";
 
 // See engine.test.ts for the import-resolution scheme. Run `npm run build`
 // first.
 import {
+  AccountId,
+  AccountGroupId,
   FillType,
   Leverage,
   ParamKind,
@@ -271,5 +279,77 @@ describe("runtime value sets", () => {
     expect(
       Price.fromStringRounded("1.015", 2, RoundingStrategies.Banker).toString(),
     ).toBe("1.02");
+  });
+});
+
+describe("primitive arguments across the wasm boundary", () => {
+  it("checks types before any coercion", () => {
+    for (const wrong of [null, true, {}, 2, 1n, new String("USD")]) {
+      for (const factory of [AccountId, AccountGroupId, Price, Quantity]) {
+        expect(() => factory.fromString(wrong as string)).toThrow(TypeError);
+      }
+    }
+    for (const wrong of [null, true, "1.1", {}, 1n, new Number(1)]) {
+      for (const factory of [Price, Quantity, Leverage]) {
+        expect(() => factory.fromFloat(wrong as number)).toThrow(TypeError);
+      }
+    }
+    expect(() =>
+      Price.fromStringRounded("1", 2, 0 as unknown as RoundingStrategy),
+    ).toThrow(TypeError);
+    expect(() => Leverage.fromFloat(1.11)).toThrow(ParamError);
+    expect(Price.fromString("1.20").toString()).toBe("1.20");
+  });
+
+  it("rounds the original decimal before crossing the carry boundary", () => {
+    expect(
+      Quantity.fromStringRounded(
+        "0.0099999999999999999999999999999",
+        2,
+        RoundingStrategies.Down,
+      ).toString(),
+    ).toBe("0.00");
+  });
+});
+
+describe("typed setters and enum arguments", () => {
+  it("rejects foreign values before mutating an existing order", () => {
+    const operation = new OrderOperation();
+    operation.accountId = 42n;
+    operation.underlyingAsset = "EUR";
+    expect(() => {
+      operation.accountId = true as unknown as bigint;
+    }).toThrow(TypeError);
+    expect(() => {
+      operation.underlyingAsset = 42 as unknown as string;
+    }).toThrow(TypeError);
+    expect(operation.accountId?.value).toBe(42n);
+    expect(operation.underlyingAsset).toBe("EUR");
+    const position = new OrderPosition();
+    position.reduceOnly = true;
+    expect(() => {
+      position.reduceOnly = 0 as unknown as boolean;
+    }).toThrow(TypeError);
+    expect(position.reduceOnly).toBe(true);
+    const margin = new OrderMargin();
+    margin.leverage = "1.1";
+    expect(() => {
+      margin.leverage = "1.10000000000000000001";
+    }).toThrow(ParamError);
+    expect(margin.leverage?.value).toBe(1.1);
+  });
+  it("validates the settlement unit without integer coercion", () => {
+    for (const unit of [
+      SettlementUnit.CalendarDays,
+      SettlementUnit.BusinessDays,
+    ]) {
+      expect(new SettlementLag(2n, unit).unit).toBe(unit);
+    }
+    expect(
+      () => new SettlementLag(2n, true as unknown as SettlementUnit),
+    ).toThrow(TypeError);
+    expect(() => new SettlementLag(2n, 1.5 as SettlementUnit)).toThrow(
+      RangeError,
+    );
   });
 });

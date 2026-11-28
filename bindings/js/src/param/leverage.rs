@@ -60,7 +60,10 @@ impl JsLeverage {
     /// Throws `ParamError` when the value is non-finite or outside the valid
     /// range/step.
     #[wasm_bindgen(js_name = fromFloat)]
-    pub fn from_float(value: f64) -> Result<JsLeverage, JsValue> {
+    pub fn from_float(
+        #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+    ) -> Result<JsLeverage, JsValue> {
+        let value = crate::domain::require_number(&value, "value")?;
         Leverage::from_f64(value)
             .map(|inner| Self { inner })
             .map_err(param_error_to_js)

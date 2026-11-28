@@ -24,8 +24,10 @@ use openpit::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::domain::{parse_u64_bigint, resolve_instrument_id, BigIntLike, InstrumentIdLike};
-use crate::error::{make_error_with, ErrorKind};
+use crate::domain::{
+    parse_u64_bigint, require_number, resolve_instrument_id, BigIntLike, InstrumentIdLike,
+};
+use crate::error::{make_error, make_error_with, ErrorKind};
 use crate::marketdata::{InstrumentLike, JsInstrument};
 use crate::param::ids::JsInstrumentId;
 use crate::policy::CallbackErrorScope;
@@ -68,9 +70,33 @@ pub struct JsSettlementLag {
 #[wasm_bindgen(js_class = SettlementLag)]
 impl JsSettlementLag {
     /// Creates a settlement delay with an exact non-negative 64-bit duration.
+    ///
+    /// # Errors
+    ///
+    /// Throws `TypeError` when `n` is not a `bigint` or `unit` is not a
+    /// `number`, and `RangeError` when `n` is outside the 64-bit range or
+    /// `unit` is not a `SettlementUnit` value.
     #[wasm_bindgen(constructor)]
-    pub fn new(n: BigIntLike, unit: JsSettlementUnit) -> Result<Self, JsValue> {
+    pub fn new(
+        n: BigIntLike,
+        #[wasm_bindgen(unchecked_param_type = "SettlementUnit")] unit: JsValue,
+    ) -> Result<Self, JsValue> {
         let n = parse_u64_bigint(n.into(), "settlement lag")?;
+        let unit = match require_number(&unit, "SettlementLag unit")? {
+            value if value == f64::from(JsSettlementUnit::BusinessDays as u32) => {
+                JsSettlementUnit::BusinessDays
+            }
+            value if value == f64::from(JsSettlementUnit::CalendarDays as u32) => {
+                JsSettlementUnit::CalendarDays
+            }
+            _ => {
+                return Err(make_error(
+                    ErrorKind::Range,
+                    "SettlementLag unit must be a SettlementUnit",
+                    None,
+                ))
+            }
+        };
         Ok(Self {
             inner: SettlementLag::new(n, unit.into()),
         })

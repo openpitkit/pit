@@ -64,7 +64,12 @@ impl JsMonetaryAmount {
     /// unsupported number, `ParamError` for an invalid fee, or `AssetError` for
     /// an invalid currency.
     #[wasm_bindgen(constructor)]
-    pub fn new(amount: FeeLike, currency: &str) -> Result<JsMonetaryAmount, JsValue> {
+    pub fn new(
+        amount: FeeLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+    ) -> Result<JsMonetaryAmount, JsValue> {
+        let currency = crate::domain::require_string(&currency, "currency")?;
+        let currency = currency.as_str();
         Ok(Self {
             inner: MonetaryAmount {
                 amount: resolve_fee(amount.into())?,

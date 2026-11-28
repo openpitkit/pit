@@ -279,9 +279,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = rateLimit)]
     pub fn rate_limit(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: RateLimitConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -355,9 +357,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = pnlBoundsKillswitch)]
     pub fn pnl_bounds_killswitch(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: PnlBoundsKillswitchConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -403,9 +407,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = setAccountPnl)]
     pub fn set_account_pnl(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SetAccountPnlOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -434,9 +440,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = orderSizeLimit)]
     pub fn order_size_limit(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: OrderSizeLimitConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -502,9 +510,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = reviewRule)]
     pub fn review_rule(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: ReviewRuleConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -580,9 +590,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = spotFunds)]
     pub fn spot_funds(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SpotFundsConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -691,9 +703,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = spotFundsPnlBoundsKillswitch)]
     pub fn spot_funds_pnl_bounds_killswitch(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SpotFundsPnlBoundsKillswitchConfigureOptionsLike,
     ) -> Result<JsAccountBlockOutcomes, JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -758,9 +772,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = setSpotFundsAccountPnl)]
     pub fn set_spot_funds_account_pnl(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SetSpotFundsAccountPnlOptionsLike,
     ) -> Result<JsPolicyConfigurationResult, JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(

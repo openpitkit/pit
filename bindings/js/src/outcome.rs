@@ -594,7 +594,7 @@ impl JsAccountOutcomeEntry {
     /// optional outcome is not the expected wrapper type.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        asset: String,
+        #[wasm_bindgen(unchecked_param_type = "string")] asset: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "OutcomeAmount | null")] balance: Option<
             JsValue,
         >,
@@ -611,6 +611,7 @@ impl JsAccountOutcomeEntry {
             JsValue,
         >,
     ) -> Result<JsAccountOutcomeEntry, JsValue> {
+        let asset = crate::domain::require_string(&asset, "asset")?;
         Ok(Self {
             asset: parse_asset(&asset)?,
             balance: optional_cloned_wrapper(balance, "balance")?,
