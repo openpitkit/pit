@@ -227,14 +227,10 @@ class Trade(_Trade):
     def __new__(cls, *args: object, **kwargs: object) -> "Trade":
         return _Trade.__new__(cls, *args, **kwargs)
 
+    # The native constructor accepts only Price and Quantity instances.
     # @typing.override
     def __init__(self, *, price: Price, quantity: Quantity) -> None:
-        if not isinstance(price, Price):
-            raise TypeError(f"price must be {Price.__module__}.{Price.__name__}")
-        if not isinstance(quantity, Quantity):
-            raise TypeError(
-                f"quantity must be {Quantity.__module__}.{Quantity.__name__}",
-            )
+        _ = (price, quantity)
 
     # @typing.override
     @property
@@ -476,8 +472,9 @@ Leverage.__doc__ = """
 Per-order leverage multiplier with `0.1` step and range `1..=3000`.
 
 Use ``Leverage(10)`` or ``Leverage(10.1)`` for direct multiplier
-construction. ``from_int`` and ``from_float`` remain available when explicit
-constructor intent is preferred.
+construction; ``Leverage(other)`` copies another ``Leverage``. ``from_int``
+and ``from_float`` remain available when explicit constructor intent is
+preferred.
 
 The normalized multiplier is exposed through ``value``. Use this type for
 explicit leverage overrides on margin orders and margin-parameter objects.

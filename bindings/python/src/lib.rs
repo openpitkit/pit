@@ -7648,13 +7648,13 @@ impl_decimal_pymethods!(
 impl PyTrade {
     #[new]
     #[pyo3(signature = (*, price, quantity))]
-    fn new(price: &Bound<'_, PyAny>, quantity: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
+    fn new(price: PyRef<'_, PyPrice>, quantity: PyRef<'_, PyQuantity>) -> Self {
+        Self {
             inner: Trade {
-                price: parse_price_input(price)?,
-                quantity: parse_quantity_input(quantity)?,
+                price: price.inner,
+                quantity: quantity.inner,
             },
-        })
+        }
     }
 
     #[getter]
@@ -10254,7 +10254,7 @@ macro_rules! define_typed_decimal_input_parser {
                 return $parse_fn(python_decimal_text(value, $type_name)?.to_str()?);
             }
 
-            let error_message = format!("{0} must be a Decimal, str, or int", $type_name);
+            let error_message = format!("{0} must be a {0}, Decimal, str, or int", $type_name);
 
             if is_other_decimal_param_type(value, $type_name)? {
                 return Err(PyTypeError::new_err(error_message));

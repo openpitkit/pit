@@ -447,7 +447,7 @@ class Leverage:
     MAX: typing.ClassVar[int]
     STEP: typing.ClassVar[float]
 
-    def __init__(self, value: int | float) -> None:
+    def __init__(self, value: Leverage | int | float) -> None:
         """WARNING: passing ``float`` is imprecise and may yield inconsistent
         results across platforms; prefer ``int`` or ``from_int``."""
 

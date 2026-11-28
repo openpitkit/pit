@@ -27,7 +27,8 @@ class _IndexedFloat(float):
 @pytest.mark.parametrize("value", [1.5, 2.0, float("nan"), _IndexedFloat(2.0)])
 def test_money_constructor_rejects_float(type_name: str, value: float) -> None:
     constructor = getattr(openpit.param, type_name)
-    with pytest.raises(TypeError, match=f"{type_name} must be a Decimal, str, or int"):
+    message = f"{type_name} must be a {type_name}, Decimal, str, or int"
+    with pytest.raises(TypeError, match=message):
         constructor(value)
 
 
@@ -49,13 +50,15 @@ def test_money_order_field_rejects_float(value: float) -> None:
         trade_amount=openpit.param.TradeAmount.quantity("1"),
         account_id=openpit.param.AccountId.from_int(1),
     )
-    with pytest.raises(TypeError, match="Price must be a Decimal, str, or int"):
+    with pytest.raises(TypeError, match="Price must be a Price, Decimal, str, or int"):
         openpit.OrderOperation(**arguments, price=value)
 
 
 @pytest.mark.unit
 def test_money_margin_notional_rejects_float() -> None:
-    with pytest.raises(TypeError, match="Notional must be a Decimal, str, or int"):
+    with pytest.raises(
+        TypeError, match="Notional must be a Notional, Decimal, str, or int"
+    ):
         openpit.param.Leverage(10).calculate_margin_required(1.5)
 
 
@@ -98,6 +101,17 @@ def test_money_float_factory_is_absent(type_name: str, factory: str) -> None:
 def test_money_constructor_accepts_same_type(type_name: str) -> None:
     constructor = getattr(openpit.param, type_name)
     assert str(constructor(constructor("1.5"))) == "1.5"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [1.5, "1.5", Decimal("1.5"), 1])
+def test_trade_requires_price_and_quantity_instances(value: object) -> None:
+    price = openpit.param.Price("1")
+    quantity = openpit.param.Quantity("1")
+    with pytest.raises(TypeError, match="is not an instance of 'Price'"):
+        openpit.param.Trade(price=value, quantity=quantity)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="is not an instance of 'Quantity'"):
+        openpit.param.Trade(price=price, quantity=value)  # type: ignore[arg-type]
 
 
 @pytest.mark.unit
@@ -586,7 +600,9 @@ def test_trade_amount_quantity_factory_accepts_all_supported_inputs() -> None:
     assert from_decimal.as_quantity is not None
     assert str(from_decimal.as_quantity) == "13.25"
 
-    with pytest.raises(TypeError, match="Quantity must be a Decimal, str, or int"):
+    with pytest.raises(
+        TypeError, match="Quantity must be a Quantity, Decimal, str, or int"
+    ):
         openpit.param.TradeAmount.quantity(True)  # type: ignore[arg-type]
 
 
@@ -613,7 +629,9 @@ def test_trade_amount_volume_factory_accepts_all_supported_inputs() -> None:
     assert from_decimal.as_volume is not None
     assert str(from_decimal.as_volume) == "103.25"
 
-    with pytest.raises(TypeError, match="Volume must be a Decimal, str, or int"):
+    with pytest.raises(
+        TypeError, match="Volume must be a Volume, Decimal, str, or int"
+    ):
         openpit.param.TradeAmount.volume(True)  # type: ignore[arg-type]
 
 
