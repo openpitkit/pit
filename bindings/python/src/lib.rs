@@ -3163,9 +3163,9 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
 
             let rejects = parse_policy_rejects(&result, &self.name, "check_pre_trade_start")
                 .map_err(|error| {
-                set_python_callback_error(error);
-                python_callback_rejects(&self.name)
-            })?;
+                    set_python_callback_error(error);
+                    python_callback_rejects(&self.name)
+                })?;
             if rejects.is_empty() {
                 Ok(())
             } else {
