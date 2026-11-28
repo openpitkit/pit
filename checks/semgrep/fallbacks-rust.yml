@@ -116,6 +116,10 @@ rules:
     patterns:
       - pattern-either:
           - pattern: $X.unwrap()
+          - pattern: $X.unwrap_err()
+          - pattern: $X.expect_err($MSG)
+          - pattern: unimplemented!(...)
+          - pattern: std::panic::panic_any(...)
           - pattern: $X.expect($MSG)
           - pattern: panic!(...)
           - pattern: unreachable!(...)

@@ -9924,13 +9924,13 @@ fn is_python_decimal(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     value.is_instance(&decimal_cls)
 }
 
-fn python_index<'py, T>(
+fn python_index<'py, Integer>(
     value: &Bound<'py, PyAny>,
     type_name: &str,
     out_of_range: impl FnOnce() -> PyErr,
-) -> PyResult<Option<T>>
+) -> PyResult<Option<Integer>>
 where
-    T: FromPyObjectOwned<'py>,
+    Integer: FromPyObjectOwned<'py>,
 {
     // Python bool is a subclass of int, so True/False would pass as 1/0 here.
     if value.extract::<bool>().is_ok() {
@@ -9952,8 +9952,8 @@ where
         Bound::from_owned_ptr_or_err(value.py(), pyo3::ffi::PyNumber_Index(value.as_ptr()))
     }?;
     // An exact `int` fails to convert only when it is outside the range of
-    // `T`, which the conversion reports as an `OverflowError`.
-    match integer.extract::<T>().map_err(Into::<PyErr>::into) {
+    // `Integer`, which the conversion reports as an `OverflowError`.
+    match integer.extract::<Integer>().map_err(Into::<PyErr>::into) {
         Ok(number) => Ok(Some(number)),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(value.py()) => {
             Err(out_of_range())
@@ -10121,7 +10121,6 @@ fn parse_leverage_integer(value: &Bound<'_, PyAny>) -> PyResult<Option<Leverage>
 
 fn parse_leverage_input(value: &Bound<'_, PyAny>) -> PyResult<Leverage> {
     // Python bool is a subclass of int, so True/False would pass as 1/0 here.
-    // We explicitly reject bool to avoid silently accepting it as a numeric value.
     if value.extract::<bool>().is_ok() || is_python_decimal(value)? {
         return Err(PyTypeError::new_err(
             "leverage must be openpit.param.Leverage, int, or float",
