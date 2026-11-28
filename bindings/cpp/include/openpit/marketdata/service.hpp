@@ -301,9 +301,10 @@ class Service {
   // Reading
 
   // Reads the latest quote for `instrumentId` with account-aware resolution.
-  // `accountInfo` supplies the reading account's group lazily - the core
-  // invokes its `AccountGroup()` only when the fallback chain reaches the
-  // per-group bucket. `resolution` selects the fallback chain.
+  // The core calls `accountInfo.AccountGroup()` under its locks at most
+  // once, when quote selection or TTL resolution reaches a group tier.
+  // Even an account quote can require a group TTL. The callback must not
+  // re-enter this service.
   // Policy callbacks pass their context's snapshotted account/group; identical
   // pair/resolution queries share one result for the engine call.
   //
@@ -613,13 +614,6 @@ class Builder {
   // safe for concurrent access. Always valid.
   Builder& FullSync() noexcept {
     m_syncPolicy = SyncPolicy::Full;
-    return *this;
-  }
-
-  // Selects no synchronization. Valid only before any upgrade; a service built
-  // for a multi-threaded engine must not be downgraded.
-  Builder& NoSync() noexcept {
-    m_syncPolicy = SyncPolicy::None;
     return *this;
   }
 

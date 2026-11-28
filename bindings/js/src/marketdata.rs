@@ -83,7 +83,7 @@ export interface QuoteInit {
  * `accountGroup` getter. The engine's policy contexts satisfy this shape.
  */
 export interface AccountInfo {
-  readonly accountGroup?: AccountGroupId | null;
+  readonly accountGroup?: AccountGroupId | null | undefined;
 }
 "#;
 

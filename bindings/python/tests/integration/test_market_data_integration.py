@@ -10,6 +10,15 @@ _NO_GROUP = types.SimpleNamespace(account_group=None)
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("sync", ["no_sync", "account_sync", "full_sync"])
+def test_market_data_cannot_disable_synchronization(sync: str) -> None:
+    engine = getattr(openpit.Engine.builder(), sync)()
+    builder = engine.market_data(openpit.marketdata.QuoteTtl.infinite())
+    assert not hasattr(builder, "no_sync")
+    assert builder.full_sync().build() is not None
+
+
+@pytest.mark.integration
 def test_market_data_quote_expired_error_carries_stale_quote() -> None:
     service = (
         openpit.Engine.builder()

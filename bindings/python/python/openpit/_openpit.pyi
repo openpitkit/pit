@@ -341,14 +341,6 @@ class MarketDataBuilder:
     ``ReadyEngineBuilder.market_data(default_ttl)``. Do not construct directly.
     """
 
-    def no_sync(self) -> MarketDataBuilder:
-        """Downgrade to no-sync mode (no-op locks, zero overhead).
-
-        Use only when the market-data service is written from a single thread
-        and never read concurrently. Returns ``self`` for chaining.
-        """
-        ...
-
     def full_sync(self) -> MarketDataBuilder:
         """Enable full synchronization with locks for concurrent feeds.
 

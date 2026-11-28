@@ -1018,15 +1018,6 @@ struct PyMarketDataBuilder {
 
 #[pymethods]
 impl PyMarketDataBuilder {
-    /// Downgrades the builder to no-sync mode (no-op locks, zero overhead).
-    ///
-    /// Use only when the market-data service is written from a single thread
-    /// and never read concurrently. No-op when the builder is already None.
-    fn no_sync(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
-        slf.mode = SyncMode::None;
-        slf
-    }
-
     /// Upgrades the builder to use full synchronization.
     ///
     /// If the builder was derived from a `no_sync()` engine (no-sync mode),

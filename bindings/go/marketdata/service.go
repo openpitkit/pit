@@ -604,9 +604,9 @@ func (s *Service) PushByInstrument(
 // resolution.
 // Policy callbacks pass their context's cheaper snapshotted account/group;
 // identical pair/resolution queries share one result for the engine call.
-// accountID is the requesting account; accountInfo supplies the account's group
-// on demand - the core invokes it lazily, only when the fallback chain reaches
-// the per-group bucket. resolution controls the fallback chain.
+// The core calls accountInfo.AccountGroup at most once, when quote selection
+// or TTL resolution reaches a group tier. Even an account quote can require
+// a group TTL. See [AccountInfo] for the callback restrictions.
 //
 // The returned option is set only when a usable quote was found. An
 // unavailable, expired, or unknown instrument yields optional.None, and so does
@@ -748,11 +748,6 @@ type ReadyBuilder struct {
 
 func newReadyBuilder(syncPolicy native.SyncPolicy, defaultTTL QuoteTTL) *ReadyBuilder {
 	return &ReadyBuilder{syncPolicy: syncPolicy, defaultTTL: defaultTTL}
-}
-
-// NoSync upgrades the builder to not synchronize with the engine.
-func (b *ReadyBuilder) NoSync() *ReadyBuilder {
-	return newReadyBuilder(native.SyncPolicyNone, b.defaultTTL)
 }
 
 // FullSync upgrades the builder to use full synchronization, making the

@@ -239,6 +239,15 @@ TEST(MarketDataBuilder, FromEngineSyncPolicyDerivesMode) {
   });
 }
 
+template <typename Builder, typename = void>
+struct CanDisableSync : std::false_type {};
+
+template <typename Builder>
+struct CanDisableSync<Builder, std::void_t<decltype(&Builder::NoSync)>>
+    : std::true_type {};
+
+static_assert(!CanDisableSync<md::Builder>::value);
+
 TEST(MarketDataBuilder, NoSyncServicePushAndReadOnSameThread) {
   // A no-sync service (free no-op locks) supports push and read on one thread.
   md::Service service = BuildService(md::SyncPolicy::None);

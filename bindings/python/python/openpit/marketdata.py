@@ -67,7 +67,7 @@ _set_doc(
 )
 _set_doc(
     MarketDataService,
-    """Thread-shareable live market-data service.
+    """Live market-data service. Concurrent feeds require full synchronization.
 
     Reads are performed with ``get(instrument_id, account_id, account_info,
     resolution)``. ``QuoteExpired`` raised by ``get`` carries the stale quote as
@@ -75,9 +75,10 @@ _set_doc(
     ``account_info`` is any object that
     exposes an ``account_group`` property returning an ``AccountGroupId`` or
     ``None`` - engine contexts (e.g. ``PreTradeContext``, ``PostTradeContext``)
-    satisfy this automatically. The group is resolved lazily: the service only
-    reads ``account_group`` when the per-account bucket misses and the
-    resolution mode needs the group.
+    satisfy this automatically. The service reads ``account_group`` at most
+    once, under its locks, when quote selection or the TTL cascade reaches
+    a group tier. Even an account quote can require a group TTL. Do not call
+    back into the same service from the getter.
     """,
 )
 _set_doc(
@@ -92,9 +93,8 @@ _set_doc(
     - ``full_sync()`` or ``account_sync()`` engine -> Full mode (real locks,
       safe for a concurrent quote feed).
 
-    Call ``.full_sync()`` on the builder to upgrade a no-sync builder to Full,
-    or ``.no_sync()`` to explicitly downgrade to no-op locks (zero overhead,
-    single-threaded use only), before calling ``.build()``.
+    Call ``.full_sync()`` before ``.build()`` to upgrade a no-sync builder
+    for a concurrent feed. Full synchronization cannot be disabled.
     """,
 )
 _set_doc(MarketDataError, """Base exception for market-data read failures.""")
