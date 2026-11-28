@@ -105,7 +105,7 @@ fn with_blocking_cause<Output>(groups: Groups) -> Option<Output> {
     groups.group_of(account)
 }
 
-fn start_pre_trade(&self, order: Trait::Order) -> Result<Request, Error> {
+fn prepare_pre_trade(&self, order: &Trait::Order) -> Result<Request, Error> {
     // ok: operation-account-read-once
     order.account_id()
 }

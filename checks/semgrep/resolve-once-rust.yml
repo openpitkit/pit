@@ -82,7 +82,7 @@ rules:
       # Only engine entry points and standalone context constructors extract
       # the routing account. Public accessor forwarding is not policy work.
       - pattern-not-inside: |
-          fn start_pre_trade(&self, order: Trait::Order) -> $R { ... }
+          fn prepare_pre_trade(&self, order: &Trait::Order) -> $R { ... }
       - pattern-not-inside: |
           fn apply_drop_copy(&self, order: Trait::Order) -> $R { ... }
       - pattern-not-inside: |

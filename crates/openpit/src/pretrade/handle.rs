@@ -15,39 +15,9 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-use super::reject::Rejects;
-use super::request::RequestHandle;
-use super::reservation::{PreTradeReservation, ReservationHandle};
+use super::reservation::ReservationHandle;
 use crate::core::mutation::MutationFailureKillSwitch;
 use crate::Mutations;
-use std::marker::PhantomData;
-
-type RequestExecutor =
-    Box<dyn FnOnce(Vec<crate::pretrade::Reject>) -> Result<PreTradeReservation, Rejects>>;
-
-pub(crate) struct RequestHandleImpl<Order> {
-    execute: RequestExecutor,
-    marker: PhantomData<fn(Order)>,
-}
-
-impl<Order> RequestHandleImpl<Order> {
-    pub(crate) fn new(execute: RequestExecutor) -> Self {
-        Self {
-            execute,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<Order> RequestHandle<Order> for RequestHandleImpl<Order> {
-    fn execute(
-        self: Box<Self>,
-        reviews: Vec<crate::pretrade::Reject>,
-    ) -> Result<PreTradeReservation, Rejects> {
-        let this = *self;
-        (this.execute)(reviews)
-    }
-}
 
 /// Owner-driven finalization of one prepared mutation batch.
 ///
@@ -110,11 +80,9 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{MutationFailureKillSwitch, RequestHandleImpl, ReservationHandleImpl};
+    use super::{MutationFailureKillSwitch, ReservationHandleImpl};
     use crate::core::mutation::MutationFailureScope;
-    use crate::pretrade::request::RequestHandle;
     use crate::pretrade::reservation::ReservationHandle;
-    use crate::pretrade::{Reject, RejectCode, RejectScope, Rejects};
     use crate::{Mutation, Mutations};
 
     fn noop_action() {}
@@ -234,27 +202,5 @@ mod tests {
         handle.rollback();
 
         assert_eq!(&*calls.borrow(), &["c", "b", "a"]);
-    }
-
-    #[test]
-    fn request_handle_execute_calls_executor() {
-        let called = Rc::new(RefCell::new(false));
-        let called_clone = Rc::clone(&called);
-        let handle: Box<RequestHandleImpl<()>> =
-            Box::new(RequestHandleImpl::new(Box::new(move |reviews| {
-                assert!(reviews.is_empty());
-                *called_clone.borrow_mut() = true;
-                Err(Rejects::new(vec![Reject::new(
-                    "test",
-                    RejectScope::Order,
-                    RejectCode::Other,
-                    "expected",
-                    "expected execute error",
-                )]))
-            })));
-
-        let result = handle.execute(Vec::new());
-        assert!(result.is_err());
-        assert!(*called.borrow());
     }
 }

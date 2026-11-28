@@ -15,7 +15,9 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-use super::reject::Rejects;
+use std::marker::PhantomData;
+
+use super::reject::{Reject, Rejects};
 use super::reservation::PreTradeReservation;
 
 /// Opaque deferred pre-trade capability produced by `start_pre_trade`.
@@ -24,23 +26,11 @@ use super::reservation::PreTradeReservation;
 /// pass. Holds a single-use capability: once [`PreTradeRequest::execute`] is
 /// called, the object is consumed and cannot be reused.
 ///
-/// The capability is single-use: once [`PreTradeRequest::execute`] is called,
-/// the request is consumed and cannot be reused.
-///
-/// The request does not expose the underlying order to the caller;
-/// those values are visible only to the engine and the policies.
+/// Only the engine and its policies can access the underlying order.
 pub struct PreTradeRequest<Order> {
-    reviews: Vec<super::Reject>,
-    inner: Box<dyn RequestHandle<Order>>,
-}
-
-/// Internal capability interface used by [`PreTradeRequest`].
-pub(crate) trait RequestHandle<Order> {
-    /// Executes deferred main-stage pre-trade checks.
-    fn execute(
-        self: Box<Self>,
-        reviews: Vec<super::Reject>,
-    ) -> Result<PreTradeReservation, Rejects>;
+    reviews: Vec<Reject>,
+    execute: Box<dyn FnOnce(Vec<Reject>) -> Result<PreTradeReservation, Rejects>>,
+    marker: PhantomData<fn(Order)>,
 }
 
 impl<Order> std::fmt::Debug for PreTradeRequest<Order> {
@@ -131,25 +121,28 @@ impl<Order> PreTradeRequest<Order> {
     /// policies return a review mark and no effective reject is rejected by the
     /// engine with [`crate::pretrade::RejectCode::MissingRequiredField`].
     pub fn execute(self) -> Result<PreTradeReservation, Rejects> {
-        self.inner.execute(self.reviews)
+        (self.execute)(self.reviews)
     }
 
-    pub(crate) fn from_handle(
-        inner: Box<dyn RequestHandle<Order>>,
-        reviews: Vec<super::Reject>,
+    pub(crate) fn new(
+        reviews: Vec<Reject>,
+        execute: impl FnOnce(Vec<Reject>) -> Result<PreTradeReservation, Rejects> + 'static,
     ) -> Self {
-        Self { reviews, inner }
+        Self {
+            reviews,
+            execute: Box::new(execute),
+            marker: PhantomData,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::PreTradeRequest;
-    use crate::pretrade::handle::RequestHandleImpl;
     use crate::pretrade::{PreTradeLock, PreTradeReservation};
 
     #[test]
-    fn execute_consumes_request_and_delegates_to_handle() {
+    fn execute_passes_start_reviews_to_the_executor() {
         let mark = crate::pretrade::Reject::new(
             "ReviewPolicy",
             crate::pretrade::RejectScope::Order,
@@ -158,17 +151,14 @@ mod tests {
             "start stage",
         )
         .with_mode(crate::pretrade::RuleMode::ReviewWithHold);
-        let request = PreTradeRequest::<()>::from_handle(
-            Box::new(RequestHandleImpl::new(Box::new(|reviews| {
-                Ok(PreTradeReservation::from_handle(
-                    Box::new(NoopReservationHandle),
-                    PreTradeLock::default(),
-                    Vec::new(),
-                    reviews,
-                ))
-            }))),
-            vec![mark.clone()],
-        );
+        let request = PreTradeRequest::<()>::new(vec![mark.clone()], |reviews| {
+            Ok(PreTradeReservation::from_handle(
+                Box::new(NoopReservationHandle),
+                PreTradeLock::default(),
+                Vec::new(),
+                reviews,
+            ))
+        });
 
         assert_eq!(request.reviews(), std::slice::from_ref(&mark));
         let mut reservation = request.execute().expect("request execution must succeed");
@@ -178,35 +168,51 @@ mod tests {
 
     #[test]
     fn execute_can_finalize_returned_reservation_with_rollback() {
-        let request = PreTradeRequest::<()>::from_handle(
-            Box::new(RequestHandleImpl::new(Box::new(|reviews| {
-                Ok(PreTradeReservation::from_handle(
-                    Box::new(NoopReservationHandle),
-                    PreTradeLock::default(),
-                    Vec::new(),
-                    reviews,
-                ))
-            }))),
-            Vec::new(),
-        );
+        let request = PreTradeRequest::<()>::new(Vec::new(), |reviews| {
+            Ok(PreTradeReservation::from_handle(
+                Box::new(NoopReservationHandle),
+                PreTradeLock::default(),
+                Vec::new(),
+                reviews,
+            ))
+        });
 
         let mut reservation = request.execute().expect("request execution must succeed");
         reservation.rollback();
     }
 
     #[test]
-    fn debug_format_is_opaque() {
-        let request = PreTradeRequest::<()>::from_handle(
-            Box::new(RequestHandleImpl::new(Box::new(|reviews| {
-                Ok(PreTradeReservation::from_handle(
-                    Box::new(NoopReservationHandle),
-                    PreTradeLock::default(),
-                    Vec::new(),
-                    reviews,
-                ))
-            }))),
-            Vec::new(),
+    fn execute_propagates_the_main_stage_reject() {
+        use crate::pretrade::{Reject, RejectCode, RejectScope};
+
+        let reject = Reject::new(
+            "test",
+            RejectScope::Order,
+            RejectCode::Other,
+            "expected",
+            "",
         );
+        let expected = reject.clone();
+        let request = PreTradeRequest::<()>::new(Vec::new(), move |reviews| {
+            assert!(reviews.is_empty());
+            Err(reject.into())
+        });
+        let Err(rejects) = request.execute() else {
+            panic!("main stage must reject");
+        };
+        assert_eq!(rejects.into_vec(), vec![expected]);
+    }
+
+    #[test]
+    fn debug_format_is_opaque() {
+        let request = PreTradeRequest::<()>::new(Vec::new(), |reviews| {
+            Ok(PreTradeReservation::from_handle(
+                Box::new(NoopReservationHandle),
+                PreTradeLock::default(),
+                Vec::new(),
+                reviews,
+            ))
+        });
         assert!(format!("{request:?}").contains("PreTradeRequest"));
         drop(request.execute());
     }
