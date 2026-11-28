@@ -83,6 +83,17 @@ TEST(ParamAsset, EmptyAndWhitespaceOnlyValuesThrowStructuredError) {
 //------------------------------------------------------------------------------
 // Decimal parameters
 
+TEST(ParamDecimal, RoundsWideInputsOnce) {
+  using openpit::param::RoundingStrategy;
+  EXPECT_EQ(Quantity::FromStringRounded("0.0099999999999999999999999999999", 2,
+                                        RoundingStrategy::Down)
+                .ToString(),
+            "0.00");
+  EXPECT_EQ(Quantity::FromDecimalRounded({1, 0, 30}, 2, RoundingStrategy::Up)
+                .ToString(),
+            "0.01");
+}
+
 TEST(ParamDecimal, RejectsPrecisionLoss) {
   for (const char* input : {
            "999999999999999999999.000000000000000001",
@@ -382,12 +393,22 @@ TEST(ParamGroupId, CarriesExplicitValue) {
   EXPECT_EQ(group, GroupId(7));
 }
 
-TEST(ParamLeverage, FloatConversionUsesRepresentableFixedPointRange) {
+TEST(ParamLeverage, ChecksBusinessRangeAndTenths) {
   EXPECT_EQ(Leverage::FromFloat(2999.9F).Value(), 2999.9F);
-  EXPECT_EQ(Leverage::FromFloat(1.26F).Value(), 1.3F);
-  EXPECT_THROW(
-      static_cast<void>(Leverage::FromFloat(std::numeric_limits<float>::max())),
-      openpit::Error);
+  const auto expectInvalidLeverage = [](const auto& construct) {
+    try {
+      static_cast<void>(construct());
+      FAIL() << "invalid leverage accepted";
+    } catch (const openpit::Error& error) {
+      EXPECT_EQ(error.Code(), openpit::ParamErrorCode::InvalidLeverage);
+      EXPECT_STREQ(error.what(), "invalid leverage value");
+    }
+  };
+  expectInvalidLeverage([] { return Leverage::FromUint16(0); });
+  expectInvalidLeverage([] { return Leverage::FromUint16(3001); });
+  expectInvalidLeverage([] { return Leverage::FromFloat(1.26F); });
+  expectInvalidLeverage(
+      [] { return Leverage::FromFloat(std::numeric_limits<float>::max()); });
   EXPECT_THROW(static_cast<void>(Leverage::FromUint16(6554)), openpit::Error);
 }
 

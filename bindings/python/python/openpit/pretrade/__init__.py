@@ -46,6 +46,7 @@ from .._openpit import (
     Reject,
     Request,
     Reservation,
+    ShortProceedsOutcome,
     StartResult,
 )
 from .._openpit import (
@@ -406,6 +407,7 @@ __all__ = [
     "RuleMode",
     "Request",
     "Reservation",
+    "ShortProceedsOutcome",
     "StartResult",
     "policies",
 ]

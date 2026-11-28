@@ -484,7 +484,7 @@ mod tests {
             account_id: openpit::param::AccountId::from_u64(1),
             side: openpit::param::Side::Buy,
             trade_amount: openpit::param::TradeAmount::Quantity(
-                openpit::param::Quantity::from_f64(1.0).expect("quantity"),
+                openpit::param::Quantity::from_str("1").expect("quantity"),
             ),
             price: None,
         });

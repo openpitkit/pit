@@ -21,17 +21,18 @@
 //! surface for each domain type. Decimals cross the boundary as canonical
 //! strings; every exported method carries an explicit camelCase `js_name`.
 //!
-//! Scalar arithmetic accepts `number | bigint`: a `bigint` routes through the
-//! exact `checked_mul_i64`/`checked_div_i64`/`checked_rem_i64` paths, while a
-//! `number` routes through the imprecise `checked_*_f64` paths. This is the
-//! single sanctioned float boundary; all stored state remains exact decimal.
+//! Scalar arithmetic accepts safe-integer `number` or signed-i64 `bigint`
+//! operands through the exact integer paths. Fractional or non-finite numbers
+//! throw `TypeError`; integers beyond the safe range throw `RangeError`.
 
 use openpit::param::{CashFlow, Fee, Notional, Pnl, PositionSize, Price, Quantity, Side, Volume};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::enums::parse_side;
-use crate::decimal::{parse_decimal_input, parse_rounding_strategy, DecimalInput};
+use crate::decimal::{
+    parse_decimal_input, parse_rounding_strategy, parse_safe_integer, DecimalInput,
+};
 use crate::domain::{parse_bounded_number, BigIntLike, IntegerNumber};
 use crate::error::{make_error, param_error_to_js, ErrorKind};
 
@@ -44,31 +45,23 @@ extern "C" {
     #[wasm_bindgen(typescript_type = "string | number | bigint")]
     pub type DecimalInputLike;
 
-    /// A scalar multiplier/divisor: a `number` (imprecise) or a `bigint`
-    /// (exact).
+    /// A scalar multiplier/divisor: a `number` (safe integer) or a `bigint`.
     #[wasm_bindgen(typescript_type = "number | bigint")]
     pub type ScalarLike;
 }
 
-/// A resolved scalar multiplier/divisor for value-type arithmetic.
-enum Scalar {
-    /// Exact integer scalar (from a JS `bigint`).
-    Int(i64),
-    /// Imprecise float scalar (from a JS `number`).
-    Float(f64),
-}
-
 /// Parses a `number | bigint` scalar argument.
 ///
-/// A `bigint` outside the `i64` range is a `RangeError`; any other
+/// Fractional or non-finite numbers throw `TypeError`; integers beyond the safe
+/// range or a `bigint` outside the `i64` range throw `RangeError`. Any other
 /// non-numeric value is a `TypeError`.
-fn parse_scalar(value: &JsValue) -> Result<Scalar, JsValue> {
+fn parse_scalar(value: &JsValue) -> Result<i64, JsValue> {
     if value.is_bigint() {
         let bigint: js_sys::BigInt = value.clone().unchecked_into();
         // i64 covers the exact-multiplier use case; wider magnitudes are
         // rejected rather than silently truncated.
         return match i64::try_from(bigint) {
-            Ok(scalar) => Ok(Scalar::Int(scalar)),
+            Ok(scalar) => Ok(scalar),
             Err(_) => Err(make_error(
                 ErrorKind::Range,
                 "scalar bigint is out of the supported i64 range",
@@ -77,11 +70,11 @@ fn parse_scalar(value: &JsValue) -> Result<Scalar, JsValue> {
         };
     }
     if let Some(number) = value.as_f64() {
-        return Ok(Scalar::Float(number));
+        return parse_safe_integer(number, "use a safe-integer number or a bigint");
     }
     Err(make_error(
         ErrorKind::Type,
-        "scalar must be a number or bigint",
+        "scalar must be a safe-integer number or a bigint",
         None,
     ))
 }
@@ -127,18 +120,21 @@ macro_rules! define_decimal_value_type {
         impl $js_type {
             /// Constructs from a `DecimalInput` (`string | number | bigint`).
             ///
-            /// A generic `number` must be a safe integer. Use `fromFloat`
-            /// explicitly for imprecise fractional input.
+            /// A `number` must be a safe integer; use a decimal string for
+            /// fractions.
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a wrong value type, `RangeError` for an
-            /// unsupported number, or `ParamError` for an invalid domain value.
+            /// Throws `TypeError` for a wrong value type or a fractional or
+            /// non-finite number, `RangeError` for an integer beyond the safe
+            /// range, or `ParamError` for an invalid domain value.
             #[wasm_bindgen(constructor)]
             pub fn new(value: DecimalInputLike) -> Result<$js_type, JsValue> {
                 let value: JsValue = value.into();
                 match parse_decimal_input(&value)? {
-                    DecimalInput::Text(text) => Self::from_string(&text),
+                    DecimalInput::Text(text) => <$core_type>::from_str(&text)
+                        .map(Self::from_inner)
+                        .map_err(param_error_to_js),
                 }
             }
 
@@ -146,9 +142,14 @@ macro_rules! define_decimal_value_type {
             ///
             /// # Errors
             ///
-            /// Throws `ParamError` on an invalid format or out-of-domain value.
+            /// Throws `TypeError` when the argument is not a string, or
+            /// `ParamError` on an invalid format or out-of-domain value.
             #[wasm_bindgen(js_name = fromString)]
-            pub fn from_string(value: &str) -> Result<$js_type, JsValue> {
+            pub fn from_string(
+                #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+            ) -> Result<$js_type, JsValue> {
+                let value = crate::domain::require_string(&value, "value")?;
+                let value = value.as_str();
                 <$core_type>::from_str(value)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
@@ -176,33 +177,26 @@ macro_rules! define_decimal_value_type {
                     .map_err(param_error_to_js)
             }
 
-            /// Constructs from a JS `number` (imprecise; prefer `fromString`).
-            ///
-            /// # Errors
-            ///
-            /// Throws `ParamError` on a non-finite or out-of-domain value.
-            #[wasm_bindgen(js_name = fromFloat)]
-            pub fn from_float(value: f64) -> Result<$js_type, JsValue> {
-                <$core_type>::from_f64(value)
-                    .map(Self::from_inner)
-                    .map_err(param_error_to_js)
-            }
-
             /// Parses a decimal string then quantizes to `scale` using
             /// `strategy`.
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a non-number scale, `RangeError` for a
+            /// Throws `TypeError` when `value` or `strategy` is not a string
+            /// or `scale` is not a number, `RangeError` for a
             /// scale outside the unsigned 32-bit integer range or an unknown
             /// strategy, or `ParamError` when decimal conversion or rounding
             /// fails.
             #[wasm_bindgen(js_name = fromStringRounded)]
             pub fn from_string_rounded(
-                value: &str,
+                #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
                 scale: IntegerNumber,
-                strategy: &str,
+                #[wasm_bindgen(unchecked_param_type = "string")] strategy: JsValue,
             ) -> Result<$js_type, JsValue> {
+                let value = crate::domain::require_string(&value, "value")?;
+                let value = value.as_str();
+                let strategy = crate::domain::require_string(&strategy, "strategy")?;
+                let strategy = strategy.as_str();
                 let scale = parse_bounded_number(
                     scale.into(),
                     u64::from(u32::MAX),
@@ -210,34 +204,6 @@ macro_rules! define_decimal_value_type {
                 )? as u32;
                 let strategy = parse_rounding_strategy(strategy)?;
                 <$core_type>::from_str_rounded(value, scale, strategy)
-                    .map(Self::from_inner)
-                    .map_err(param_error_to_js)
-            }
-
-            /// Constructs from a JS `number` then quantizes to `scale`.
-            ///
-            /// WARNING: the float source is imprecise; prefer
-            /// `fromStringRounded`.
-            ///
-            /// # Errors
-            ///
-            /// Throws `TypeError` for a non-number scale, `RangeError` for a
-            /// scale outside the unsigned 32-bit integer range or an unknown
-            /// strategy, or `ParamError` when decimal conversion or rounding
-            /// fails.
-            #[wasm_bindgen(js_name = fromFloatRounded)]
-            pub fn from_float_rounded(
-                value: f64,
-                scale: IntegerNumber,
-                strategy: &str,
-            ) -> Result<$js_type, JsValue> {
-                let scale = parse_bounded_number(
-                    scale.into(),
-                    u64::from(u32::MAX),
-                    "scale",
-                )? as u32;
-                let strategy = parse_rounding_strategy(strategy)?;
-                <$core_type>::from_f64_rounded(value, scale, strategy)
                     .map(Self::from_inner)
                     .map_err(param_error_to_js)
             }
@@ -283,55 +249,52 @@ macro_rules! define_decimal_value_type {
 
             /// Multiplies by a `number | bigint` scalar.
             ///
-            /// `bigint` is exact; `number` is imprecise.
+            /// Both `bigint` and safe-integer `number` operands are exact.
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a wrong scalar type or `RangeError` for a
-            /// bigint outside the supported range. Arithmetic errors throw
-            /// `ParamError`.
+            /// Throws `TypeError` for a wrong scalar type or a fractional or
+            /// non-finite number, or `RangeError` for an integer number beyond
+            /// the safe range or a bigint outside the supported range.
+            /// Arithmetic errors throw `ParamError`.
             #[wasm_bindgen(js_name = mul)]
             pub fn mul(&self, scalar: ScalarLike) -> Result<$js_type, JsValue> {
-                match parse_scalar(&scalar.into())? {
-                    Scalar::Int(value) => self.inner.checked_mul_i64(value),
-                    Scalar::Float(value) => self.inner.checked_mul_f64(value),
-                }
-                .map(Self::from_inner)
-                .map_err(param_error_to_js)
+                self.inner
+                    .checked_mul_i64(parse_scalar(&scalar.into())?)
+                    .map(Self::from_inner)
+                    .map_err(param_error_to_js)
             }
 
             /// Divides by a `number | bigint` scalar.
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a wrong scalar type or `RangeError` for a
-            /// bigint outside the supported range. Division by zero or
-            /// arithmetic errors throw `ParamError`.
+            /// Throws `TypeError` for a wrong scalar type or a fractional or
+            /// non-finite number, or `RangeError` for an integer number beyond
+            /// the safe range or a bigint outside the supported range.
+            /// Division by zero or arithmetic errors throw `ParamError`.
             #[wasm_bindgen(js_name = div)]
             pub fn div(&self, scalar: ScalarLike) -> Result<$js_type, JsValue> {
-                match parse_scalar(&scalar.into())? {
-                    Scalar::Int(value) => self.inner.checked_div_i64(value),
-                    Scalar::Float(value) => self.inner.checked_div_f64(value),
-                }
-                .map(Self::from_inner)
-                .map_err(param_error_to_js)
+                self.inner
+                    .checked_div_i64(parse_scalar(&scalar.into())?)
+                    .map(Self::from_inner)
+                    .map_err(param_error_to_js)
             }
 
             /// Computes the remainder against a `number | bigint` scalar.
             ///
             /// # Errors
             ///
-            /// Throws `TypeError` for a wrong scalar type or `RangeError` for a
-            /// bigint outside the supported range. Division by zero or
-            /// arithmetic errors throw `ParamError`.
+            /// Throws `TypeError` for a wrong scalar type or a fractional or
+            /// non-finite number, or `RangeError` for an integer number beyond
+            /// the safe range or a bigint outside the supported range.
+            /// Division by zero or arithmetic errors throw `ParamError`.
             #[wasm_bindgen(js_name = mod)]
             pub fn rem(&self, scalar: ScalarLike) -> Result<$js_type, JsValue> {
-                match parse_scalar(&scalar.into())? {
-                    Scalar::Int(value) => self.inner.checked_rem_i64(value),
-                    Scalar::Float(value) => self.inner.checked_rem_f64(value),
-                }
-                .map(Self::from_inner)
-                .map_err(param_error_to_js)
+                self.inner
+                    .checked_rem_i64(parse_scalar(&scalar.into())?)
+                    .map(Self::from_inner)
+                    .map_err(param_error_to_js)
             }
 
             /// Returns `true` when both values are equal.
@@ -615,8 +578,10 @@ impl JsPositionSize {
     #[wasm_bindgen(js_name = fromQuantityAndSide)]
     pub fn from_quantity_and_side(
         quantity: &JsQuantity,
-        side: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] side: JsValue,
     ) -> Result<JsPositionSize, JsValue> {
+        let side = crate::domain::require_string(&side, "side")?;
+        let side = side.as_str();
         let side: Side = parse_side(side)?;
         Ok(JsPositionSize::from_inner(
             PositionSize::from_quantity_and_side(quantity.inner(), side),
@@ -675,8 +640,10 @@ impl JsPositionSize {
     pub fn checked_add_quantity(
         &self,
         quantity: &JsQuantity,
-        side: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] side: JsValue,
     ) -> Result<JsPositionSize, JsValue> {
+        let side = crate::domain::require_string(&side, "side")?;
+        let side = side.as_str();
         let side: Side = parse_side(side)?;
         self.inner()
             .checked_add_quantity(quantity.inner(), side)

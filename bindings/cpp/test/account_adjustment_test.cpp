@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 #include <openpit.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -412,6 +413,55 @@ TEST(AccountAdjustmentEngine, ForceSetPositionPnlSurfacesOutcome) {
   const auto& pnl = *entry.realizedPnl->Amount();
   EXPECT_EQ(pnl.delta.ToString(), "20");
   EXPECT_EQ(pnl.absolute.ToString(), "50");
+}
+
+TEST(AccountAdjustmentEngine, ShortProceedsCorrectionRoundTrips) {
+  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+  builder.Add(policies::SpotFundsPolicy{});
+  const openpit::Engine engine = builder.Build();
+
+  const param::AccountId accountId = param::AccountId::FromUint64(99224416);
+  const auto correction = [&engine, &accountId](
+                              std::string_view asset,
+                              std::optional<param::AdjustmentAmount> balance,
+                              param::AdjustmentAmount proceeds) {
+    aa::AccountAdjustment adjustment;
+    aa::BalanceOperation operation;
+    operation.asset = param::Asset(asset);
+    operation.shortProceeds = aa::ShortProceeds(param::Asset("USD"), proceeds);
+    adjustment.operation = aa::Operation::OfBalance(std::move(operation));
+    if (balance) {
+      aa::Amount amount;
+      amount.balance = *balance;
+      adjustment.amount = amount;
+    }
+    return engine.ApplyAccountAdjustment(
+        accountId, std::vector<aa::AccountAdjustment>{adjustment});
+  };
+
+  const openpit::AdjustmentResult opened = correction(
+      "AAPL",
+      param::AdjustmentAmount::Absolute(param::PositionSize::FromString("-2")),
+      param::AdjustmentAmount::Absolute(
+          param::PositionSize::FromString("190")));
+  ASSERT_TRUE(opened.Passed());
+  const auto proceeds = std::find_if(
+      opened.accountAdjustmentOutcomes.begin(),
+      opened.accountAdjustmentOutcomes.end(), [](const aa::Outcome& outcome) {
+        return outcome.entry.shortProceeds.has_value();
+      });
+  ASSERT_NE(proceeds, opened.accountAdjustmentOutcomes.end());
+  EXPECT_EQ(proceeds->entry.asset.View(), "AAPL");
+  EXPECT_EQ(proceeds->entry.shortProceeds->currency.View(), "USD");
+  EXPECT_EQ(proceeds->entry.shortProceeds->amount.delta.ToString(), "190");
+  EXPECT_EQ(proceeds->entry.shortProceeds->amount.absolute.ToString(), "190");
+
+  const openpit::AdjustmentResult flat = correction(
+      "MSFT", std::nullopt,
+      param::AdjustmentAmount::Absolute(param::PositionSize::FromString("1")));
+  ASSERT_FALSE(flat.Passed());
+  EXPECT_EQ(flat.batchError->Rejects().front().code,
+            openpit::pretrade::RejectCode::InvalidFieldValue);
 }
 
 //------------------------------------------------------------------------------

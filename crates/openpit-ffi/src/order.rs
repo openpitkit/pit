@@ -90,7 +90,8 @@ fn import_margin(value: OpenPitOrderMarginOptional) -> Result<OrderMarginAccess,
     }
 
     Ok(OrderMarginAccess::Populated(PopulatedOrderMargin {
-        leverage: import_leverage(value.value.leverage),
+        leverage: import_leverage(value.value.leverage)
+            .map_err(|error| format!("margin.leverage: {error}"))?,
         collateral_asset: parse_asset_view(
             value.value.collateral_asset,
             "margin.collateral_asset",
@@ -452,6 +453,16 @@ mod tests {
                 auto_borrow: true,
             })
         );
+    }
+
+    #[test]
+    fn import_order_refuses_an_invalid_leverage() {
+        for raw in [9, 30001] {
+            let mut order = sample_order();
+            order.margin.value.leverage = raw;
+            let err = import_order(&order).expect_err("an invalid leverage must fail");
+            assert_eq!(err, "margin.leverage: invalid leverage value", "{raw}");
+        }
     }
 
     #[test]

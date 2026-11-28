@@ -19,6 +19,7 @@
 
 use crate::core::account_outcome::{
     AccountAdjustmentOutcome, AccountPnlOutcome, OutcomeAmount, PnlHaltReason, PnlOutcomeAmount,
+    ShortProceedsOutcome,
 };
 use crate::pretrade::RuleMode;
 use rust_decimal::Decimal;
@@ -45,6 +46,7 @@ struct AccountPnlApplication {
 }
 
 use super::rejects::arithmetic_overflow_account_block;
+use super::short_proceeds::{merge_changes, ShortProceedsChange, ShortProceedsFill};
 use super::views::{ExecutionRequestView, FillCancelDeltas, LegDelta, LegKind};
 use super::{HoldingsKey, SpotFundsPolicy};
 
@@ -396,6 +398,20 @@ where
         if amount.is_zero() {
             return Ok(());
         }
+        // The leg's aggregate is checked before the slot moves, so an
+        // unrepresentable outcome never leaves a fee applied that the outcome
+        // does not report.
+        let leg = deltas.asset_leg_mut(&fee.currency, underlying_asset, settlement_asset);
+        let balance_delta = leg.balance_delta.checked_add(amount).map_err(|_| {
+            arithmetic_overflow_account_block(
+                Self::NAME,
+                format!(
+                    "fee balance delta overflow: \
+                     currency {}, fee {}",
+                    fee.currency, fee.amount
+                ),
+            )
+        })?;
         let new_h = self
             .mutate_slot((account_id, fee.currency.clone()), |h| {
                 h.apply_fill_inflow(amount)
@@ -410,17 +426,8 @@ where
                     ),
                 )
             })?;
-        let leg = deltas.fee_leg_mut(&fee.currency, underlying_asset, settlement_asset);
-        leg.balance_delta = leg.balance_delta.checked_add(amount).map_err(|_| {
-            arithmetic_overflow_account_block(
-                Self::NAME,
-                format!(
-                    "fee balance delta overflow: \
-                     currency {}, fee {}",
-                    fee.currency, fee.amount
-                ),
-            )
-        })?;
+        let leg = deltas.asset_leg_mut(&fee.currency, underlying_asset, settlement_asset);
+        leg.balance_delta = balance_delta;
         leg.final_holdings = Some(new_h);
         Ok(())
     }
@@ -971,6 +978,18 @@ where
             Side::Buy => [settlement_leg, underlying_leg],
             Side::Sell => [underlying_leg, settlement_leg],
         };
+        // An instrument settling in the asset it trades holds no proceeds
+        // apart: its sale proceeds are the asset itself.
+        let short_proceeds_fill = (underlying_asset != settlement_asset).then_some(match side {
+            Side::Sell => ShortProceedsFill::Sale {
+                quantity: trade.quantity,
+                price: trade.price,
+                currency: settlement_asset,
+            },
+            Side::Buy => ShortProceedsFill::Cover {
+                quantity: trade.quantity,
+            },
+        });
         let mut account_position_pnl_contribution = None;
         for (
             kind,
@@ -982,6 +1001,26 @@ where
             position_pnl_halt_reason,
         ) in ordered
         {
+            let flow = match (kind, side) {
+                // A sell settles its underlying leg first. The proceeds of the
+                // part that went below a flat position are held for the
+                // short, so only the rest of the sale reaches free cash.
+                (LegKind::Settlement, Side::Sell) => {
+                    let held = Self::short_proceeds_delta(deltas, settlement_asset);
+                    flow.checked_sub(held).map_err(|_| {
+                        arithmetic_overflow_account_block(
+                            Self::NAME,
+                            format!(
+                                "fill proceeds split overflow: asset {asset}, \
+                                 flow {flow}, held proceeds {held}"
+                            ),
+                        )
+                    })?
+                }
+                (LegKind::Settlement, Side::Buy)
+                | (LegKind::Underlying, Side::Buy)
+                | (LegKind::Underlying, Side::Sell) => flow,
+            };
             let contribution = self.settle_fill_leg(
                 account_id,
                 asset,
@@ -991,11 +1030,20 @@ where
                 incoming_consume,
                 realize_price,
                 position_pnl_halt_reason,
+                short_proceeds_fill.filter(|_| kind == LegKind::Underlying),
                 deltas,
             )?;
             if kind == LegKind::Underlying {
                 account_position_pnl_contribution = contribution;
             }
+        }
+        if side == Side::Buy {
+            self.credit_released_short_proceeds(
+                account_id,
+                underlying_asset,
+                settlement_asset,
+                deltas,
+            )?;
         }
         let account_pnl_fill_engaged = matches!(
             account_position_pnl_contribution,
@@ -1142,16 +1190,26 @@ where
         })
     }
 
-    /// Reconciles one asset leg of a fill: `held -= consume`,
-    /// `available += consume + flow_received`, and
-    /// `incoming -= incoming_consume`,
+    /// Reconciles one asset leg of a fill: `held -= covered`,
+    /// `available += covered + flow_received`, and `incoming -= drained`,
     /// recorded into `deltas`.
     ///
-    /// `consume` is the (non-negative) reserved portion this fill releases from
-    /// `held`; `flow_received` is the signed cash/asset flow into `available`
-    /// (positive inflow, negative outflow); `incoming_consume` drains the
-    /// acquiring leg's projected inflow (never folded into `available`). When
-    /// all three are zero the leg is left untouched and no outcome is emitted.
+    /// `consume` is the (non-negative) reservation this fill is priced to
+    /// release from `held`; `flow_received` is the signed cash/asset flow into
+    /// `available` (positive inflow, negative outflow); `incoming_consume` is
+    /// the acquiring leg's projected inflow this fill drains (never folded
+    /// into `available`). Only the positive part of each bucket is drained:
+    /// `covered = min(consume, max(held, 0))` and
+    /// `drained = min(incoming_consume, max(incoming, 0))`, so a fill never
+    /// drives `held` or `incoming` negative. The uncovered outflow leaves
+    /// `available` through `flow_received`, and `available + held` still moves
+    /// by exactly `flow_received`. When all three inputs are zero the leg is
+    /// left untouched and no outcome is emitted.
+    ///
+    /// `short_proceeds` is set for the underlying leg: within the same slot
+    /// mutation it adds a sale's proceeds below a flat position to the held
+    /// short-sale proceeds, or releases a cover's share of them, judged by the
+    /// position before this fill. The changes are recorded into `deltas`.
     #[allow(clippy::too_many_arguments)]
     fn settle_fill_leg(
         &self,
@@ -1163,32 +1221,20 @@ where
         incoming_consume: PositionSize,
         realize_price: Option<Price>,
         position_pnl_halt_reason: Option<PnlHaltReason>,
+        short_proceeds: Option<ShortProceedsFill<'_>>,
         deltas: &mut FillCancelDeltas,
     ) -> Result<Option<Result<Option<Pnl>, PnlHaltReason>>, AccountBlock>
     where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
-        // `balance_credit = consume + flow_received` is the net change to
-        // available: the reservation handed back, plus (or minus) the real
-        // signed flow. For a fully reserved outflow this is the price-
-        // improvement savings; for an unreserved inflow it is the whole flow.
-        // `incoming_consume` is reconciled separately and never enters this
-        // sum.
-        let balance_credit = consume.checked_add(flow_received).map_err(|_| {
-            arithmetic_overflow_account_block(
-                Self::NAME,
-                format!(
-                    "fill balance credit overflow: asset {asset}, \
-                     consume {consume}, flow {flow_received}"
-                ),
-            )
-        })?;
-        if consume.is_zero() && balance_credit.is_zero() && incoming_consume.is_zero() {
+        if consume.is_zero() && flow_received.is_zero() && incoming_consume.is_zero() {
             return Ok(None);
         }
 
         let mut pnl_operation = None;
         let mut account_pnl_delta = None;
+        let mut applied = (PositionSize::ZERO, PositionSize::ZERO, PositionSize::ZERO);
+        let mut proceeds_changes = Vec::new();
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
                 if kind == LegKind::Underlying {
@@ -1219,29 +1265,58 @@ where
                     (LegKind::Underlying, None, None) => h.with_avg_entry_price(None),
                     (LegKind::Settlement, _, _) => h,
                 };
-                let after_outflow = realized.apply_fill_outflow(consume)?;
+                // Only the positive part of `held` is this slot's open
+                // reservation; the rest of the outflow is taken from
+                // `available` below, so the fill never leaves `held` negative.
+                let covered = covered_part(consume, realized.held());
+                // `balance_credit` is the net change to available: the covered
+                // reservation handed back, plus (or minus) the real signed
+                // flow. For a fully reserved outflow this is the price-
+                // improvement savings; for an unreserved inflow it is the
+                // whole flow.
+                let balance_credit = covered
+                    .checked_add(flow_received)
+                    .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+                let after_outflow = realized.apply_fill_outflow(covered)?;
                 let after_credit = if balance_credit.is_zero() {
                     after_outflow
                 } else {
                     after_outflow.apply_fill_inflow(balance_credit)?
                 };
                 // Drain the projected inflow independently of the available
-                // credit; this never adds back to available.
-                if incoming_consume.is_zero() {
-                    Ok(after_credit)
+                // credit; this never adds back to available and never drains
+                // past zero.
+                let drained = covered_part(incoming_consume, after_credit.incoming());
+                applied = (covered, balance_credit, drained);
+                let after = if drained.is_zero() {
+                    after_credit
                 } else {
-                    after_credit.consume_incoming(incoming_consume)
+                    after_credit.consume_incoming(drained)?
+                };
+                // Last, so a failure above leaves the proceeds untouched; a
+                // failure here leaves the slot unwritten.
+                if let Some(fill) = short_proceeds {
+                    proceeds_changes =
+                        self.fill_short_proceeds((account_id, asset.clone()), &h, fill)?;
                 }
+                Ok(after)
             })
             .map_err(|_| {
                 arithmetic_overflow_account_block(
                     Self::NAME,
                     format!(
                         "fill leg mutation overflow: asset {asset}, \
-                         consume {consume}, credit {balance_credit}"
+                         consume {consume}, flow {flow_received}"
                     ),
                 )
             })?;
+        let (consume, balance_credit, incoming_consume) = applied;
+        merge_changes(&mut deltas.short_proceeds, proceeds_changes).map_err(|_| {
+            arithmetic_overflow_account_block(
+                Self::NAME,
+                format!("fill short-sale proceeds delta overflow: asset {asset}"),
+            )
+        })?;
 
         if let Some(operation) = pnl_operation {
             if Self::record_position_pnl_operation(deltas, operation) {
@@ -1287,6 +1362,63 @@ where
         })?;
         leg.final_holdings = Some(new_h);
         Ok(account_pnl_delta)
+    }
+
+    /// Short-sale proceeds this report has added in `currency` so far.
+    fn short_proceeds_delta(deltas: &FillCancelDeltas, currency: &Asset) -> PositionSize {
+        deltas
+            .short_proceeds
+            .iter()
+            .find(|change| &change.currency == currency)
+            .map_or(PositionSize::ZERO, |change| change.delta)
+    }
+
+    /// Credits to free cash the short-sale proceeds a cover released.
+    ///
+    /// The cover's cost was debited by its settlement leg without a funds gate,
+    /// so free cash moves by the released share minus the cost: the cover's
+    /// gain or loss, which may take it below zero.
+    fn credit_released_short_proceeds(
+        &self,
+        account_id: AccountId,
+        underlying_asset: &Asset,
+        settlement_asset: &Asset,
+        deltas: &mut FillCancelDeltas,
+    ) -> Result<(), AccountBlock>
+    where
+        <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
+    {
+        let released: Vec<(Asset, PositionSize)> = deltas
+            .short_proceeds
+            .iter()
+            .filter(|change| change.delta < PositionSize::ZERO)
+            .map(|change| (change.currency.clone(), -change.delta))
+            .collect();
+        for (currency, amount) in released {
+            let overflow = || {
+                arithmetic_overflow_account_block(
+                    Self::NAME,
+                    format!(
+                        "released short-sale proceeds overflow: \
+                         currency {currency}, amount {amount}"
+                    ),
+                )
+            };
+            let leg = deltas.asset_leg_mut(&currency, underlying_asset, settlement_asset);
+            let balance_delta = leg
+                .balance_delta
+                .checked_add(amount)
+                .map_err(|_| overflow())?;
+            let new_h = self
+                .mutate_slot((account_id, currency.clone()), |h| {
+                    h.apply_fill_inflow(amount)
+                })
+                .map_err(|_| overflow())?;
+            let leg = deltas.asset_leg_mut(&currency, underlying_asset, settlement_asset);
+            leg.balance_delta = balance_delta;
+            leg.final_holdings = Some(new_h);
+        }
+        Ok(())
     }
 
     /// Computes the settlement `held` consumed by one fill.
@@ -1445,11 +1577,14 @@ where
         )
     }
 
-    /// Reconciles one asset leg of a cancel: `held -= held_release`,
-    /// `available += held_release`, and `incoming -= incoming_release`,
-    /// recorded into `deltas`. When both releases are zero the leg is a no-op.
-    /// Held and incoming are folded into a single slot mutation so no
-    /// concurrent check observes a half-released leg.
+    /// Reconciles one asset leg of a cancel: `held -= released`,
+    /// `available += released`, and `incoming -= drained`, recorded into
+    /// `deltas`. Only the positive part of each bucket is released:
+    /// `released = min(held_release, max(held, 0))` and
+    /// `drained = min(incoming_release, max(incoming, 0))`, so a cancel never
+    /// drives `held` or `incoming` negative. When both requested releases are
+    /// zero the leg is a no-op. Held and incoming are folded into a single slot
+    /// mutation so no concurrent check observes a half-released leg.
     fn release_leg(
         &self,
         account_id: AccountId,
@@ -1465,13 +1600,17 @@ where
         if held_release.is_zero() && incoming_release.is_zero() {
             return Ok(());
         }
+        let mut applied = (PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
-                let after_held = h.release(held_release)?;
-                if incoming_release.is_zero() {
+                let released = covered_part(held_release, h.held());
+                let after_held = h.release(released)?;
+                let drained = covered_part(incoming_release, after_held.incoming());
+                applied = (released, drained);
+                if drained.is_zero() {
                     Ok(after_held)
                 } else {
-                    after_held.consume_incoming(incoming_release)
+                    after_held.consume_incoming(drained)
                 }
             })
             .map_err(|_| {
@@ -1483,6 +1622,7 @@ where
                     ),
                 )
             })?;
+        let (held_release, incoming_release) = applied;
         let leg = deltas.leg_mut(kind);
         leg.held_delta = leg.held_delta.checked_sub(held_release).map_err(|_| {
             arithmetic_overflow_account_block(
@@ -1658,27 +1798,50 @@ where
 
         let group_id = self.group_id();
         let mut adjustments: Vec<AccountAdjustmentOutcome> = Vec::with_capacity(2);
+        let mut short_proceeds = deltas
+            .short_proceeds
+            .into_iter()
+            .filter(|change| !change.delta.is_zero())
+            .map(short_proceeds_outcome);
         push_leg_outcome(
             &mut adjustments,
             group_id,
-            underlying_asset,
+            underlying_asset.clone(),
             &deltas.underlying,
             LegKind::Underlying,
+            short_proceeds.next(),
         );
+        // Further currencies of the same short go on entries of their own.
+        for outcome in short_proceeds {
+            adjustments.push(AccountAdjustmentOutcome {
+                policy_group_id: group_id,
+                entry: AccountOutcomeEntry {
+                    asset: underlying_asset.clone(),
+                    balance: None,
+                    held: None,
+                    incoming: None,
+                    realized_pnl: None,
+                    average_entry_price: None,
+                    short_proceeds: Some(outcome),
+                },
+            });
+        }
         push_leg_outcome(
             &mut adjustments,
             group_id,
             settlement_asset,
             &deltas.settlement,
             LegKind::Settlement,
+            None,
         );
-        if let Some((fee_asset, fee_delta)) = deltas.fee {
+        for (asset, delta) in deltas.other {
             push_leg_outcome(
                 &mut adjustments,
                 group_id,
-                fee_asset,
-                &fee_delta,
+                asset,
+                &delta,
                 LegKind::Settlement,
+                None,
             );
         }
 
@@ -1823,6 +1986,17 @@ fn non_negative(value: PositionSize) -> PositionSize {
     value.max(PositionSize::ZERO)
 }
 
+/// Returns `min(requested, max(bucket, 0))`: the part of a non-negative
+/// `requested` drain that a reservation bucket (`held` or `incoming`) covers.
+///
+/// Execution and the pre-trade hold rollback drain only the bucket's positive
+/// part, so a fill, a release or a rollback never drives the bucket negative; a
+/// negative bucket, written by an account adjustment, covers nothing and is
+/// left as recorded.
+pub(super) fn covered_part(requested: PositionSize, bucket: PositionSize) -> PositionSize {
+    requested.min(non_negative(bucket))
+}
+
 /// Negates a position size.
 fn neg(value: PositionSize) -> PositionSize {
     -value
@@ -1849,6 +2023,7 @@ fn push_leg_outcome(
     asset: Asset,
     leg: &LegDelta,
     kind: LegKind,
+    short_proceeds: Option<ShortProceedsOutcome>,
 ) {
     if let Some(h) = leg.final_holdings {
         let (realized_pnl, average_entry_price) = match kind {
@@ -1867,6 +2042,7 @@ fn push_leg_outcome(
             && incoming.is_none()
             && realized_pnl.is_none()
             && average_entry_price.is_none()
+            && short_proceeds.is_none()
         {
             return;
         }
@@ -1879,8 +2055,19 @@ fn push_leg_outcome(
                 incoming,
                 realized_pnl,
                 average_entry_price,
+                short_proceeds,
             },
         });
+    }
+}
+
+pub(super) fn short_proceeds_outcome(change: ShortProceedsChange) -> ShortProceedsOutcome {
+    ShortProceedsOutcome {
+        currency: change.currency,
+        amount: OutcomeAmount {
+            delta: change.delta,
+            absolute: change.absolute,
+        },
     }
 }
 fn nonzero_outcome(delta: PositionSize, absolute: PositionSize) -> Option<OutcomeAmount> {

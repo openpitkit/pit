@@ -111,7 +111,11 @@ pub(crate) fn parse_reject_code(value: &str) -> Result<RejectCode, JsValue> {
 ///
 /// Throws `ParamError` when `value` is not a recognized reject code.
 #[wasm_bindgen(js_name = isRejectCodeEvaluationFailure)]
-pub fn is_reject_code_evaluation_failure(value: &str) -> Result<bool, JsValue> {
+pub fn is_reject_code_evaluation_failure(
+    #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+) -> Result<bool, JsValue> {
+    let value = crate::domain::require_string(&value, "value")?;
+    let value = value.as_str();
     Ok(parse_reject_code(value)?.is_evaluation_failure())
 }
 
@@ -236,12 +240,16 @@ impl JsAccountBlock {
     /// when it is outside the supported token range.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        policy: String,
-        code: String,
-        reason: String,
-        details: String,
+        #[wasm_bindgen(unchecked_param_type = "string")] policy: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] code: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] reason: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] details: JsValue,
         user_data: Option<BigIntLike>,
     ) -> Result<JsAccountBlock, JsValue> {
+        let policy = crate::domain::require_string(&policy, "policy")?;
+        let code = crate::domain::require_string(&code, "code")?;
+        let reason = crate::domain::require_string(&reason, "reason")?;
+        let details = crate::domain::require_string(&details, "details")?;
         parse_reject_code(&code)?;
         let user_data = if let Some(user_data) = user_data {
             let value = parse_u64_bigint(user_data.into(), "userData")?;

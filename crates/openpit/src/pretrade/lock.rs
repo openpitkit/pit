@@ -71,12 +71,10 @@ use crate::param::Price;
 /// group identifier, the remaining elements are the prices stored for that
 /// group.
 ///
-/// Because the format only uses `serialize_seq`, the same compactness applies
-/// to every self-describing serde format: JSON (the canonical FFI exchange
-/// format), MessagePack (`rmp-serde`), CBOR (`ciborium`), BSON, YAML
-/// (`serde_yaml`), TOML, RON, Apache Avro, and FlexBuffers. Rust-only
-/// formats such as Bincode and postcard work too but remain outside the
-/// cross-language compatibility contract. The format-specific overhead per
+/// The decoder reads prices through `deserialize_any`. Use self-describing
+/// formats such as JSON, MessagePack or CBOR. Schemas that require the caller
+/// to specify the next token type cannot decode this representation.
+/// The format-specific overhead per
 /// sublist is the array header only (one byte for short arrays in
 /// MessagePack/CBOR, two characters `[` and `]` in JSON), so the wire size is
 /// dominated by the [`Price`] encoding itself.

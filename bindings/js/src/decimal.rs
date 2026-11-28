@@ -19,10 +19,11 @@
 //!
 //! `DecimalInput = string | number | bigint`. A decimal crosses the boundary
 //! as one of those JS types and is normalized to a canonical decimal `String`
-//! that the value-type factories feed into the core `from_str`/`from_f64`
-//! constructors. Strings and `bigint` are lossless. The generic `number` form
-//! is accepted only for safe integers; callers that intentionally need an
-//! imprecise fractional float must use the explicit `fromFloat` factory.
+//! that the value-type factories feed into the core `from_str` constructor.
+//! Strings and `bigint` are lossless. A `number` is accepted only for safe
+//! integers. Fractional or non-finite numbers throw `TypeError`; integers
+//! beyond the safe range throw `RangeError`. Use a decimal string for
+//! fractions.
 //!
 //! Rounding strategy parsing maps the public string aliases onto
 //! [`openpit::param::RoundingStrategy`].
@@ -38,8 +39,8 @@ use crate::error::{make_error, ErrorKind};
 ///
 /// The recommended form is a decimal `string` ("100.50"); a `number` must be
 /// a safe integer, while `bigint` is exact for larger integer magnitudes.
-/// Intentional imprecise fractional input uses the explicit `fromFloat`
-/// factories rather than this generic boundary.
+/// Fractional or non-finite numbers throw `TypeError`; integers beyond the safe
+/// range throw `RangeError`. A decimal string is the exact form for fractions.
 pub enum DecimalInput {
     /// A canonical decimal string parsed losslessly via `from_str`.
     Text(String),
@@ -49,15 +50,36 @@ pub enum DecimalInput {
 /// (`Number.MAX_SAFE_INTEGER`, `2^53 - 1`).
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
+/// Reads a money number as an exact safe integer for parsing or arithmetic.
+///
+/// Fractional or non-finite numbers throw `TypeError`; integers beyond the safe
+/// range throw `RangeError`.
+pub(crate) fn parse_safe_integer(number: f64, exact_form: &str) -> Result<i64, JsValue> {
+    if !number.is_finite() || number.fract() != 0.0 {
+        return Err(make_error(
+            ErrorKind::Type,
+            &format!("fractional or non-finite number input is not accepted; {exact_form}"),
+            None,
+        ));
+    }
+    if number.abs() > MAX_SAFE_INTEGER {
+        return Err(make_error(
+            ErrorKind::Range,
+            &format!("integer number input exceeds the safe range; {exact_form}"),
+            None,
+        ));
+    }
+    Ok(number as i64)
+}
+
 /// Classifies a `JsValue` argument as one of the `DecimalInput` forms.
 ///
 /// `string` -> `DecimalInput::Text` (lossless), `bigint` -> a decimal string
 /// (exact). A `number` that is an integer within the safe-integer range is
 /// routed to `DecimalInput::Text` as well (the value is exact, matching the
-/// documented promise that integers are presented exactly). Fractional,
-/// non-finite, and unsafe `number` values are rejected so an overloaded generic
-/// boundary never silently selects an imprecise conversion path. Any other JS
-/// type is a native `TypeError`.
+/// documented promise that integers are presented exactly). Fractional or
+/// non-finite numbers throw `TypeError`; integers beyond the safe range throw
+/// `RangeError`. Any other JS type is a native `TypeError`.
 pub fn parse_decimal_input(value: &JsValue) -> Result<DecimalInput, JsValue> {
     if let Some(text) = value.as_string() {
         return Ok(DecimalInput::Text(text));
@@ -68,16 +90,8 @@ pub fn parse_decimal_input(value: &JsValue) -> Result<DecimalInput, JsValue> {
         return Ok(DecimalInput::Text(text));
     }
     if let Some(number) = value.as_f64() {
-        // A safe-integer-valued double is exact; render it through the lossless
-        // string path so the boundary never drops to the imprecise float route
-        // for values JS itself represents exactly.
-        if number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER {
-            return Ok(DecimalInput::Text(format!("{}", number as i64)));
-        }
-        return Err(make_error(
-            ErrorKind::Range,
-            "decimal number input must be a finite safe integer; use a decimal string or the explicit fromFloat factory",
-            None,
+        return Ok(DecimalInput::Text(
+            parse_safe_integer(number, "a decimal string is the exact form")?.to_string(),
         ));
     }
     Err(invalid_decimal_input())

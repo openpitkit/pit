@@ -1,4 +1,5 @@
 import dataclasses
+import decimal
 import enum
 
 from . import _enum
@@ -226,14 +227,10 @@ class Trade(_Trade):
     def __new__(cls, *args: object, **kwargs: object) -> "Trade":
         return _Trade.__new__(cls, *args, **kwargs)
 
+    # The native constructor accepts only Price and Quantity instances.
     # @typing.override
     def __init__(self, *, price: Price, quantity: Quantity) -> None:
-        if not isinstance(price, Price):
-            raise TypeError(f"price must be {Price.__module__}.{Price.__name__}")
-        if not isinstance(quantity, Quantity):
-            raise TypeError(
-                f"quantity must be {Quantity.__module__}.{Quantity.__name__}",
-            )
+        _ = (price, quantity)
 
     # @typing.override
     @property
@@ -255,9 +252,9 @@ class TradeAmount(_TradeAmount):
 
     Use factory methods :meth:`quantity` and :meth:`volume` to construct.
     Factory arguments accept either value objects (:class:`Quantity` /
-    :class:`Volume`) or primitive numeric/string literals.
+    :class:`Volume`) or ``Decimal``, ``str`` or ``int`` values.
 
-    inspect the variant with :attr:`is_quantity` / :attr:`is_volume` and
+    Inspect the variant with :attr:`is_quantity` / :attr:`is_volume` and
     extract the inner value with :attr:`as_quantity` / :attr:`as_volume`.
     """
 
@@ -266,13 +263,13 @@ class TradeAmount(_TradeAmount):
         return _TradeAmount.__new__(cls, *args, **kwargs)
 
     @staticmethod
-    def quantity(value: "Quantity | str | int | float") -> "TradeAmount":
+    def quantity(value: "Quantity | decimal.Decimal | str | int") -> "TradeAmount":
         """Create a quantity-based trade amount."""
         base = _TradeAmount.quantity(value)
         return TradeAmount.__new__(TradeAmount, base)
 
     @staticmethod
-    def volume(value: "Volume | str | int | float") -> "TradeAmount":
+    def volume(value: "Volume | decimal.Decimal | str | int") -> "TradeAmount":
         """Create a volume-based trade amount."""
         base = _TradeAmount.volume(value)
         return TradeAmount.__new__(TradeAmount, base)
@@ -315,6 +312,28 @@ class Kind(_enum.StrEnum):
     POSITION_SIZE = "PositionSize"
     FEE = "Fee"
     LEVERAGE = "Leverage"
+
+
+@enum.unique
+class ParamErrorCode(_enum.StrEnum):
+    """Stable machine-readable codes of :class:`ParamError`.
+
+    Every ``ParamError`` carries one of these values in its ``code``
+    attribute. Branch on the code rather than on the message, which is
+    human-readable text.
+    """
+
+    UNSPECIFIED = "Unspecified"
+    NEGATIVE = "Negative"
+    DIVISION_BY_ZERO = "DivisionByZero"
+    OVERFLOW = "Overflow"
+    UNDERFLOW = "Underflow"
+    INVALID_FORMAT = "InvalidFormat"
+    INVALID_PRICE = "InvalidPrice"
+    INVALID_LEVERAGE = "InvalidLeverage"
+    ASSET_EMPTY = "AssetEmpty"
+    ACCOUNT_ID_EMPTY = "AccountIdEmpty"
+    OTHER = "Other"
 
 
 @enum.unique
@@ -415,17 +434,14 @@ direct numeric ID, and then two distinct accounts become one logical key.
 CashFlow.__doc__ = """
 Signed cash-flow amount expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``CashFlow`` operands of the same type.
-Cross-type arithmetic (for example ``CashFlow + Fee``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``CashFlow`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``CashFlow + Fee``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``CashFlow``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -437,17 +453,14 @@ Positive values represent inflow and negative values represent outflow.
 Fee.__doc__ = """
 Execution fee or rebate expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Fee`` operands of the same type.
-Cross-type arithmetic (for example ``Fee + Pnl``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Fee`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Fee + Pnl``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Fee``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -459,8 +472,9 @@ Leverage.__doc__ = """
 Per-order leverage multiplier with `0.1` step and range `1..=3000`.
 
 Use ``Leverage(10)`` or ``Leverage(10.1)`` for direct multiplier
-construction. ``from_int`` and ``from_float`` remain available when explicit
-constructor intent is preferred.
+construction; ``Leverage(other)`` copies another ``Leverage``. ``from_int``
+and ``from_float`` remain available when explicit constructor intent is
+preferred.
 
 The normalized multiplier is exposed through ``value``. Use this type for
 explicit leverage overrides on margin orders and margin-parameter objects.
@@ -473,17 +487,14 @@ Leverage.STEP = _LEVERAGE_STEP
 Pnl.__doc__ = """
 Signed profit-and-loss amount expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Pnl`` operands of the same type.
-Cross-type arithmetic (for example ``Pnl + Fee``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Pnl`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Pnl + Fee``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Pnl``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -496,18 +507,14 @@ realized loss.
 PositionSize.__doc__ = """
 Signed position size in instrument units.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``PositionSize`` operands of the same type.
-Cross-type arithmetic (for example ``PositionSize + Quantity``) returns
-``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``PositionSize`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``PositionSize + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``PositionSize``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -520,17 +527,14 @@ position workflows.
 Price.__doc__ = """
 Per-unit instrument price.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Price`` operands of the same type.
-Cross-type arithmetic (for example ``Price + Quantity``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Price`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Price + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Price``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -542,17 +546,14 @@ same exact arithmetic as the SDK core instead of multiplying raw numbers.
 Quantity.__doc__ = """
 Unsigned order or fill size in instrument units.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Quantity`` operands of the same type.
-Cross-type arithmetic (for example ``Quantity + Price``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Quantity`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Quantity + Price``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Quantity``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -567,17 +568,14 @@ Monetary position exposure in the settlement currency.
 Represents the absolute face value of a position: ``|price| × quantity``.
 Always non-negative. Used to calculate required margin and evaluate risk.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Notional`` operands of the same type.
-Cross-type arithmetic (for example ``Notional + Volume``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Notional`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Notional + Volume``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Notional``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -589,17 +587,14 @@ use :meth:`calculate_margin_required` to derive the required margin.
 Volume.__doc__ = """
 Unsigned notional volume in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Volume`` operands of the same type.
-Cross-type arithmetic (for example ``Volume + Quantity``) returns ``TypeError``.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Volume`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Volume + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts a ``Volume``, ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -651,6 +646,7 @@ __all__ = [
     "MonetaryAmount",
     "Notional",
     "ParamError",
+    "ParamErrorCode",
     "Pnl",
     "PositionEffect",
     "PositionMode",

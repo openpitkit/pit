@@ -386,8 +386,15 @@ lint-go: check-golangci-lint _ensure-python-env
 # Run the invariant rule set (checks/semgrep) over the whole repository.
 check-semgrep: _ensure-python-env
     {{ semgrep_path }} scan --config checks/semgrep --error --quiet --metrics=off --disable-version-check .
+    {{ semgrep_path }} --test --config checks/semgrep/ci-versions.yml --metrics=off --disable-version-check checks/semgrep/tests/ci-versions.test.yml
     {{ semgrep_path }} --test --config checks/semgrep/financial-types-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-rust.rs
+    {{ semgrep_path }} --test --config checks/semgrep/financial-types-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-rust.py
+    {{ semgrep_path }} --test --config checks/semgrep/financial-types-go.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-go.go
+    {{ semgrep_path }} --test --config checks/semgrep/financial-types-cpp.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-cpp.cpp
+    {{ semgrep_path }} --test --config checks/semgrep/financial-types-python.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-python.rs
+    {{ semgrep_path }} --test --config checks/semgrep/financial-types-python.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-python.pyi
     {{ semgrep_path }} --test --config checks/semgrep/fallbacks-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/fallbacks-rust.rs
+    {{ semgrep_path }} --test --config checks/semgrep/js-binding-arguments.yml --metrics=off --disable-version-check checks/semgrep/tests/js-binding-arguments.rs
     {{ semgrep_path }} --test --config checks/semgrep/async-exceptions-cpp.yml --metrics=off --disable-version-check checks/semgrep/tests/async-exceptions-cpp.cpp
     {{ semgrep_path }} --test --config checks/semgrep/resolve-once-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/resolve-once-rust.rs
     {{ semgrep_path }} --test --config checks/semgrep/unknown-keys-js.yml --metrics=off --disable-version-check checks/semgrep/tests/unknown-keys-js.rs

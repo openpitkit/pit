@@ -58,22 +58,13 @@ func newQuantityOrPanic(value Quantity, err error) Quantity {
 	return value
 }
 
-// NewQuantityFromDecimal converts a shopspring decimal to a Quantity.
+// NewQuantityFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewQuantityFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewQuantityFromDecimal(v decimal.Decimal) (Quantity, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Quantity{}, err
-	}
-	nativeValue, err := native.CreateParamQuantity(nativeDecimal)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
+	return NewQuantityFromString(decimalText(v))
 }
 
 // NewQuantityFromString creates a Quantity from a decimal string.
@@ -97,23 +88,6 @@ func NewQuantityFromInt64(v int64) (Quantity, error) {
 // NewQuantityFromUint64 creates a Quantity from an unsigned integer.
 func NewQuantityFromUint64(v uint64) (Quantity, error) {
 	nativeValue, err := native.CreateParamQuantityFromUint64(v)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
-}
-
-// NewQuantityFromFloat constructs a Quantity from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewQuantityFromString or NewQuantityFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewQuantityFromFloat(v float64) (Quantity, error) {
-	nativeValue, err := native.CreateParamQuantityFromF64(v)
 	if err != nil {
 		return Quantity{}, err
 	}
@@ -148,45 +122,13 @@ func NewQuantityFromStringRounded(
 	return NewQuantityFromHandle(nativeValue), nil
 }
 
-// NewQuantityFromFloatRounded creates a Quantity from a float64, rounded to the
-// given scale.
-func NewQuantityFromFloatRounded(
-	v float64,
-	scale uint32,
-	strategy RoundingStrategy,
-) (Quantity, error) {
-	nativeValue, err := native.CreateParamQuantityFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
-}
-
-// NewQuantityFromDecimalRounded converts a shopspring decimal to a rounded
-// Quantity.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewQuantityFromDecimalRounded rounds the original coefficient once.
 func NewQuantityFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Quantity, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Quantity{}, err
-	}
-	nativeValue, err := native.CreateParamQuantityFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
+	return NewQuantityFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // Decimal returns the value as a shopspring decimal.
@@ -197,23 +139,6 @@ func (v Quantity) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Quantity) Handle() native.ParamQuantity {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewQuantityFromFloat constructs a Quantity from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewQuantityFromString or NewQuantityFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Quantity) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamQuantityToF64(v.native))
 }
 
 // String returns the decimal string representation of the quantity.
@@ -280,15 +205,6 @@ func (v Quantity) CheckedMulUint(scalar uint64) (Quantity, error) {
 	return NewQuantityFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Quantity) CheckedMulFloat(scalar float64) (Quantity, error) {
-	result, err := native.ParamQuantityCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Quantity) CheckedDivInt(divisor int64) (Quantity, error) {
@@ -308,16 +224,6 @@ func (v Quantity) CheckedDivUint(divisor uint64) (Quantity, error) {
 	return NewQuantityFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Quantity) CheckedDivFloat(divisor float64) (Quantity, error) {
-	result, err := native.ParamQuantityCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Quantity) CheckedRemInt(divisor int64) (Quantity, error) {
 	result, err := native.ParamQuantityCheckedRemI64(v.native, divisor)
@@ -330,15 +236,6 @@ func (v Quantity) CheckedRemInt(divisor int64) (Quantity, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Quantity) CheckedRemUint(divisor uint64) (Quantity, error) {
 	result, err := native.ParamQuantityCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Quantity) CheckedRemFloat(divisor float64) (Quantity, error) {
-	result, err := native.ParamQuantityCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Quantity{}, err
 	}

@@ -2028,6 +2028,31 @@ void SeedSpotFundsLifecycleAccount(const openpit::Engine& engine,
       Price::FromString("150"));
 }
 
+TEST(EngineConfigure, SpotFundsShortLimitRoundTrip) {
+  const auto account = openpit::param::AccountId::FromUint64(83023);
+  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+  builder.Add(policies::SpotFundsPolicy{});
+  openpit::Engine engine = builder.Build();
+  const auto configure = [&](std::optional<Quantity> limit) {
+    engine.Configure().SpotFundsShortLimit(
+        policies::SpotFundsPolicyName, account, openpit::param::Asset("AAPL"),
+        openpit::pretrade::RuleMode::Reject, limit);
+  };
+  configure(Quantity::FromString("2"));
+  auto allowed = engine.ExecutePreTrade(SpotFundsSellLifecycleOrder(account));
+  ASSERT_TRUE(allowed.Passed());
+  ASSERT_TRUE(allowed.reservation.has_value());
+  allowed.reservation->Rollback();
+  configure(Quantity::FromString("1"));
+  auto denied = engine.ExecutePreTrade(SpotFundsSellLifecycleOrder(account));
+  ASSERT_EQ(denied.rejects.size(), 1u);
+  EXPECT_EQ(denied.rejects.front().code, RejectCode::PositionLimitExceeded);
+  configure(std::nullopt);
+  auto cleared = engine.ExecutePreTrade(SpotFundsSellLifecycleOrder(account));
+  ASSERT_EQ(cleared.rejects.size(), 1u);
+  EXPECT_EQ(cleared.rejects.front().code, RejectCode::InsufficientFunds);
+}
+
 [[nodiscard]] std::vector<openpit::accounts::AccountBlock>
 ApplySpotFundsLifecycleFill(const openpit::Engine& engine,
                             const openpit::param::AccountId accountId) {

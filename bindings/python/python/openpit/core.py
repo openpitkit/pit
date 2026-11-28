@@ -771,6 +771,7 @@ def __getattr__(name: str) -> typing.Any:
         "AccountAdjustmentBalanceOperation": "BalanceOperation",
         "AccountAdjustmentBounds": "Bounds",
         "AccountAdjustmentPositionOperation": "PositionOperation",
+        "AccountAdjustmentShortProceeds": "ShortProceeds",
     }
     if name in account_adjustment_names:
         from . import account_adjustment
@@ -798,6 +799,9 @@ if typing.TYPE_CHECKING:
     from .account_adjustment import (
         PositionOperation as AccountAdjustmentPositionOperation,
     )
+    from .account_adjustment import (
+        ShortProceeds as AccountAdjustmentShortProceeds,
+    )
 __all__ = [
     "AccountAdjustment",
     "AccountAdjustmentAccountPnlOperation",
@@ -806,6 +810,7 @@ __all__ = [
     "AccountAdjustmentBounds",
     "AccountAdjustmentContext",
     "AccountAdjustmentPositionOperation",
+    "AccountAdjustmentShortProceeds",
     "AccountControl",
     "ExecutionReport",
     "ExecutionReportFillDetails",

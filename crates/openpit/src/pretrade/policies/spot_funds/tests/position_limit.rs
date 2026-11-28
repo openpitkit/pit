@@ -32,7 +32,7 @@ fn review_position_engine(
                 .map(|&(mode, limit)| (account(ACCOUNT), asset("AAPL"), mode, Some(qty(limit)))),
         )
         .unwrap();
-    let engine = position_limit_engine(configured);
+    let engine = order_review_engine(configured);
     seed_balance_via_engine(&engine, account(ACCOUNT), asset("USD"), ps("10"));
     engine
 }
@@ -189,7 +189,7 @@ fn duplicate_position_limits_are_atomic_and_display_asset_and_mode() {
                 error.to_string(),
                 format!("duplicate position limit for asset AAPL, mode {mode:?}")
             );
-            let engine = position_limit_engine(configured);
+            let engine = order_review_engine(configured);
             seed_balance_via_engine(&engine, account(ACCOUNT), asset("USD"), PositionSize::ZERO);
             let request = order(account(ACCOUNT), Side::Buy, "2", "1");
             let report = engine.execute_pre_trade_dry_run(request.clone());
@@ -219,6 +219,61 @@ fn duplicate_position_limits_are_atomic_and_display_asset_and_mode() {
                 );
                 live.rollback();
             }
+        }
+    }
+}
+
+#[test]
+fn duplicate_short_limits_are_atomic_and_display_asset_and_mode() {
+    let acc = account(ACCOUNT);
+    for mode in RuleMode::ALL {
+        for first in [None, Some(qty("100"))] {
+            let mut configured = settings(0);
+            configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("1")));
+            let error = configured
+                .set_short_limits([
+                    (acc, asset("MSFT"), RuleMode::Reject, Some(qty("5"))),
+                    (acc, asset("AAPL"), mode, first),
+                    (acc, asset("AAPL"), mode, Some(qty("100"))),
+                ])
+                .unwrap_err();
+            assert_eq!(
+                error,
+                SpotFundsConfigError::DuplicateShortLimit {
+                    account_id: acc,
+                    asset: asset("AAPL"),
+                    mode,
+                }
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("duplicate short limit for asset AAPL, mode {mode:?}")
+            );
+            let engine = order_review_engine(configured);
+            assert!(
+                engine
+                    .execute_pre_trade_dry_run(order(acc, Side::Sell, "1", "1"))
+                    .is_pass(),
+                "the previous short limit must survive"
+            );
+            let rejects = engine
+                .execute_pre_trade(order(acc, Side::Sell, "2", "1"))
+                .err()
+                .unwrap();
+            assert_position_limit_reject(&rejects);
+            let msft = make_order(
+                acc,
+                instr("MSFT", "USD"),
+                Side::Sell,
+                TradeAmount::Quantity(qty("1")),
+                Some(px("1")),
+            );
+            let refusal = engine.execute_pre_trade(msft).err().unwrap();
+            assert_eq!(
+                refusal[0].code,
+                RejectCode::InsufficientFunds,
+                "no entry of a rejected batch may apply"
+            );
         }
     }
 }
@@ -693,6 +748,169 @@ fn partial_fill_then_final_cancel_keeps_fill_and_releases_incoming() {
 }
 
 #[test]
+fn short_limit_only_grants_credit_on_the_sold_asset() {
+    let acc = account(ACCOUNT);
+    for mode in [SpotFundsLimitMode::Enforce, SpotFundsLimitMode::TrackOnly] {
+        for (depth, symmetric, boundary) in [
+            ("10", None, "10"),
+            ("10", Some("6"), "6"),
+            ("6", Some("10"), "6"),
+        ] {
+            let builder = engine_builder();
+            let mut configured = settings(0);
+            configured.set_global_limit_mode(mode);
+            configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty(depth)));
+            configured.set_short_limit(acc, asset("USD"), RuleMode::Reject, Some(qty("1000")));
+            configured.set_position_limit(acc, asset("AAPL"), RuleMode::Reject, symmetric.map(qty));
+            let policy: TestPolicy =
+                SpotFundsPolicy::new(configured, None, builder.storage_builder());
+            let mut mutations = Mutations::with_capacity(2);
+            let rejects = pre_trade_check(
+                &policy,
+                &order(acc, Side::Sell, "11", "100"),
+                &mut mutations,
+            )
+            .unwrap_err();
+            assert_position_limit_reject(&rejects);
+            let _ = mutations.rollback_all();
+            if mode == SpotFundsLimitMode::Enforce {
+                for request in [
+                    order(acc, Side::Buy, "1", "1"),
+                    order(acc, Side::Sell, "1", "-1"),
+                ] {
+                    let mut mutations = Mutations::with_capacity(2);
+                    let rejects = pre_trade_check(&policy, &request, &mut mutations).unwrap_err();
+                    assert_eq!(rejects[0].code, RejectCode::InsufficientFunds);
+                    let _ = mutations.rollback_all();
+                }
+            }
+            let mut mutations = Mutations::with_capacity(2);
+            pre_trade_check(
+                &policy,
+                &order(acc, Side::Sell, boundary, "100"),
+                &mut mutations,
+            )
+            .unwrap();
+            let _ = mutations.commit_all();
+            let mut mutations = Mutations::with_capacity(2);
+            let rejects =
+                pre_trade_check(&policy, &order(acc, Side::Sell, "1", "100"), &mut mutations)
+                    .unwrap_err();
+            assert_position_limit_reject(&rejects);
+            let _ = mutations.rollback_all();
+            let cancel = make_report(
+                acc,
+                instr("AAPL", "USD"),
+                Side::Sell,
+                None,
+                qty(boundary),
+                true,
+                Some(PreTradeLock::from_entries([(
+                    DEFAULT_POLICY_GROUP_ID,
+                    px("100"),
+                )])),
+            );
+            assert!(report_blocks(&policy, &cancel).is_empty());
+            assert_balance(&policy, acc, "AAPL", "0", "0");
+            let mut mutations = Mutations::with_capacity(2);
+            pre_trade_check(
+                &policy,
+                &order(acc, Side::Sell, boundary, "100"),
+                &mut mutations,
+            )
+            .unwrap();
+            let _ = mutations.rollback_all();
+        }
+    }
+}
+
+#[test]
+fn short_limit_review_modes_match_the_dry_run_and_leave_buys_alone() {
+    let acc = account(ACCOUNT);
+    for mode in [RuleMode::ReviewWithHold, RuleMode::ReviewWithoutHold] {
+        let mut configured = settings(0);
+        configured.set_short_limit(acc, asset("AAPL"), mode, Some(Quantity::ZERO));
+        let engine = order_review_engine(configured);
+        seed_balance_via_engine(&engine, acc, asset("USD"), ps("10"));
+        let buy = engine.execute_pre_trade_dry_run(order(acc, Side::Buy, "2", "1"));
+        assert!(buy.is_pass() && buy.reviews().is_empty());
+        let sale = order(acc, Side::Sell, "1", "1");
+        let dry = engine.execute_pre_trade_dry_run(sale.clone());
+        assert!(dry.is_pass());
+        assert_eq!(dry.reviews().len(), 1);
+        assert_eq!(dry.reviews()[0].mode, mode);
+        assert_eq!(dry.reviews()[0].code, RejectCode::PositionLimitExceeded);
+        let live = engine.execute_pre_trade(sale).unwrap();
+        assert_eq!(live.reviews(), dry.reviews());
+    }
+}
+
+#[test]
+fn short_limit_replaces_only_the_underlying_review_funds_gate() {
+    let acc = account(ACCOUNT);
+    for (funds_mode, mark_mode) in [
+        (SpotFundsLimitMode::ReviewWithHold, RuleMode::ReviewWithHold),
+        (
+            SpotFundsLimitMode::ReviewWithoutHold,
+            RuleMode::ReviewWithoutHold,
+        ),
+    ] {
+        let mut configured = settings(0);
+        configured.set_global_limit_mode(funds_mode);
+        configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+        let engine = order_review_engine(configured);
+
+        let sale = order(acc, Side::Sell, "10", "100");
+        let dry = engine.execute_pre_trade_dry_run(sale.clone());
+        assert!(dry.is_pass(), "a sale within the depth must pass");
+        assert!(
+            dry.reviews().is_empty(),
+            "the depth replaces the underlying funds review"
+        );
+        let mut live = engine.execute_pre_trade(sale).unwrap();
+        assert!(live.reviews().is_empty());
+        live.rollback();
+
+        let beyond = order(acc, Side::Sell, "11", "100");
+        let dry = engine.execute_pre_trade_dry_run(beyond.clone());
+        assert!(!dry.is_pass(), "a Reject depth must reject past the depth");
+        let rejects = engine.execute_pre_trade(beyond).err().unwrap();
+        assert_position_limit_reject(&rejects);
+
+        for request in [
+            order(acc, Side::Buy, "1", "1"),
+            order(acc, Side::Sell, "1", "-1"),
+        ] {
+            let dry = engine.execute_pre_trade_dry_run(request.clone());
+            assert!(dry.is_pass(), "a funds shortfall stays a review");
+            assert_eq!(dry.reviews().len(), 1);
+            assert_eq!(dry.reviews()[0].code, RejectCode::InsufficientFunds);
+            assert_eq!(dry.reviews()[0].mode, mark_mode);
+            let mut live = engine.execute_pre_trade(request).unwrap();
+            assert_eq!(live.reviews(), dry.reviews());
+            live.rollback();
+        }
+    }
+}
+
+#[test]
+fn clearing_the_last_short_limit_restores_enforcement() {
+    let acc = account(ACCOUNT);
+    let mut configured = settings(0);
+    configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    assert!(configured.references_account(acc));
+    configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, None);
+    assert!(!configured.references_account(acc));
+    configured.set_position_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    let builder = engine_builder();
+    let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+    let mut mutations = Mutations::with_capacity(2);
+    let refusal =
+        pre_trade_check(&policy, &order(acc, Side::Sell, "1", "1"), &mut mutations).unwrap_err();
+    assert_eq!(refusal[0].code, RejectCode::InsufficientFunds);
+}
+
+#[test]
 fn track_only_short_boundary_is_inclusive() {
     let account_id = account(ACCOUNT);
     let policy = policy_with_position_limit(
@@ -1138,50 +1356,391 @@ fn same_asset_net_delta_overflow_is_an_order_reject() {
     let _ = mutations.rollback_all();
 }
 
+fn adjust_slot(
+    policy: &TestPolicy,
+    account_id: AccountId,
+    slot_asset: &str,
+    available: &str,
+    held: &str,
+    incoming: &str,
+) {
+    let adjustment = all_fields_adj(
+        asset(slot_asset),
+        Some(AdjustmentAmount::Absolute(ps(available))),
+        Some(AdjustmentAmount::Absolute(ps(held))),
+        Some(AdjustmentAmount::Absolute(ps(incoming))),
+    );
+    let mut mutations = Mutations::with_capacity(1);
+    let _ = run_adjustment(policy, account_id, &adjustment, &mut mutations);
+    let _ = mutations.commit_all();
+}
+
+fn aapl_fill(account_id: AccountId, side: Side, quantity: &str, price: &str) -> TestReport {
+    make_report(
+        account_id,
+        instr("AAPL", "USD"),
+        side,
+        Some(Trade {
+            price: px(price),
+            quantity: qty(quantity),
+        }),
+        Quantity::ZERO,
+        true,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px(price),
+        )])),
+    )
+}
+
+fn assert_projection_undefined(rejects: &Rejects, side: &str, field: &str, value: &str) {
+    assert_eq!(rejects[0].scope, RejectScope::Order);
+    assert_eq!(rejects[0].code, RejectCode::PositionLimitExceeded);
+    assert_eq!(rejects[0].reason, "position projection undefined");
+    assert!(
+        rejects[0].details.starts_with(&format!(
+            "asset AAPL, side {side}, negative {field} residual {value}, limit "
+        )),
+        "unexpected details: {}",
+        rejects[0].details
+    );
+}
+
 #[test]
-fn negative_held_residual_is_taken_at_face_value() {
+fn unreserved_sell_fill_moves_available_and_still_counts() {
     let account_id = account(ACCOUNT);
-    let instrument = instr("AAPL", "USD");
+    for (limit, passes) in [("10", false), ("20", true)] {
+        let policy = policy_with_position_limit(
+            account_id,
+            asset("AAPL"),
+            limit,
+            SpotFundsLimitMode::TrackOnly,
+        );
+        // A sell the engine never reserved: the fill takes the sold quantity
+        // from available and leaves held at zero, never negative.
+        let report = aapl_fill(account_id, Side::Sell, "10", "1");
+        assert!(report_blocks(&policy, &report).is_empty());
+        assert_balance(&policy, account_id, "AAPL", "-10", "0");
+
+        let mut mutations = Mutations::with_capacity(2);
+        let verdict = pre_trade_check(
+            &policy,
+            &order(account_id, Side::Sell, "1", "1"),
+            &mut mutations,
+        );
+        if passes {
+            verdict.expect("-10 - 1 stays within a short limit of 20");
+            let _ = mutations.rollback_all();
+        } else {
+            let rejects = verdict.expect_err("-10 - 1 must exceed a short limit of 10");
+            assert_position_limit_reject(&rejects);
+            assert!(mutations.is_empty());
+        }
+        assert_balance(&policy, account_id, "AAPL", "-10", "0");
+    }
+}
+
+#[test]
+fn over_fill_drains_held_to_zero_and_leaves_later_orders_checkable() {
+    let account_id = account(ACCOUNT);
+    let policy = policy_with_position_limit(
+        account_id,
+        asset("AAPL"),
+        "20",
+        SpotFundsLimitMode::TrackOnly,
+    );
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut mutations,
+    )
+    .expect("a sale of 10 within the limit must pass");
+    let _ = mutations.commit_all();
+    assert_balance(&policy, account_id, "AAPL", "-10", "10");
+
+    // The venue fills 11 against a reservation of 10: the reservation is
+    // consumed whole and the extra unit leaves available.
+    let report = aapl_fill(account_id, Side::Sell, "11", "1");
+    assert!(report_blocks(&policy, &report).is_empty());
+    assert_balance(&policy, account_id, "AAPL", "-11", "0");
+
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "9", "1"),
+        &mut mutations,
+    )
+    .expect("-11 - 9 reaches the limit of 20 exactly");
+    let _ = mutations.rollback_all();
+    let mut mutations = Mutations::with_capacity(2);
+    let rejects = pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut mutations,
+    )
+    .expect_err("-11 - 10 must exceed the limit of 20");
+    assert_position_limit_reject(&rejects);
+}
+
+#[test]
+fn negative_held_from_adjustment_makes_the_short_projection_undefined() {
+    let account_id = account(ACCOUNT);
+    for mode in [
+        RuleMode::Reject,
+        RuleMode::ReviewWithHold,
+        RuleMode::ReviewWithoutHold,
+    ] {
+        let mut configured = settings(0);
+        configured.set_short_limit(account_id, asset("AAPL"), mode, Some(qty("10")));
+        let engine = order_review_engine(configured);
+        // Position 0 recorded as available 1 and held -1. Taken at face value,
+        // sales of 10 and then 1 would both pass: the open sale of 10 absorbs
+        // the residual, and once both fill the position is -11.
+        engine
+            .apply_account_adjustment(
+                account_id,
+                &[all_fields_adj(
+                    asset("AAPL"),
+                    Some(AdjustmentAmount::Absolute(ps("1"))),
+                    Some(AdjustmentAmount::Absolute(ps("-1"))),
+                    None,
+                )],
+            )
+            .expect("the residual adjustment must apply");
+        seed_balance_via_engine(&engine, account_id, asset("USD"), ps("100"));
+
+        let sale = order(account_id, Side::Sell, "10", "1");
+        let dry = engine.execute_pre_trade_dry_run(sale.clone());
+        if mode == RuleMode::Reject {
+            assert!(!dry.is_pass());
+            let rejects = engine
+                .execute_pre_trade(sale)
+                .err()
+                .expect("an undefined short projection must reject");
+            assert_projection_undefined(&rejects, "short", "held", "-1");
+        } else {
+            assert!(dry.is_pass());
+            assert_eq!(dry.reviews().len(), 1);
+            assert_eq!(dry.reviews()[0].mode, mode);
+            assert_projection_undefined(
+                &Rejects::new(dry.reviews().to_vec()),
+                "short",
+                "held",
+                "-1",
+            );
+            let mut live = engine.execute_pre_trade(sale).unwrap();
+            assert_eq!(live.reviews(), dry.reviews());
+            live.rollback();
+        }
+
+        // The other side is judged as usual.
+        let buy = engine.execute_pre_trade_dry_run(order(account_id, Side::Buy, "1", "1"));
+        assert!(buy.is_pass() && buy.reviews().is_empty());
+
+        // An adjustment that makes held non-negative restores the check.
+        engine
+            .apply_account_adjustment(
+                account_id,
+                &[all_fields_adj(
+                    asset("AAPL"),
+                    Some(AdjustmentAmount::Absolute(ps("0"))),
+                    Some(AdjustmentAmount::Absolute(ps("0"))),
+                    None,
+                )],
+            )
+            .expect("the reset adjustment must apply");
+        let sale = engine.execute_pre_trade_dry_run(order(account_id, Side::Sell, "10", "1"));
+        assert!(sale.is_pass() && sale.reviews().is_empty());
+    }
+}
+
+#[test]
+fn negative_incoming_from_adjustment_makes_the_long_projection_undefined() {
+    let account_id = account(ACCOUNT);
     let policy = policy_with_position_limit(
         account_id,
         asset("AAPL"),
         "10",
         SpotFundsLimitMode::TrackOnly,
     );
-    let report = make_report(
-        account_id,
-        instrument,
-        Side::Sell,
-        Some(Trade {
-            price: px("1"),
-            quantity: qty("10"),
-        }),
-        Quantity::ZERO,
-        true,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("1"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &report).is_empty());
-    let residual = holdings_of(&policy, account_id, &asset("AAPL")).expect("slot must exist");
-    assert_eq!(residual.held(), ps("-10"));
+    adjust_slot(&policy, account_id, "AAPL", "5", "0", "-2");
 
+    let mut mutations = Mutations::with_capacity(2);
+    let rejects = pre_trade_check(
+        &policy,
+        &order(account_id, Side::Buy, "1", "1"),
+        &mut mutations,
+    )
+    .expect_err("an undefined long projection must reject");
+    assert_projection_undefined(&rejects, "long", "incoming", "-2");
+    let _ = mutations.rollback_all();
+    assert_balance(&policy, account_id, "USD", "0", "0");
+
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "1", "1"),
+        &mut mutations,
+    )
+    .expect("a sale is not on the undefined side");
+    let _ = mutations.rollback_all();
+}
+
+#[test]
+fn enforce_funds_gate_spends_an_adjusted_negative_held_without_the_guard() {
+    let account_id = account(ACCOUNT);
+    // Enforce with no position or short limit: the funds gate alone decides.
+    // A negative held comes only from an adjustment; the gate counts it, and
+    // the guard of the position barrier does not apply.
+    let builder = engine_builder();
+    let policy: TestPolicy = SpotFundsPolicy::new(settings(0), None, builder.storage_builder());
+    adjust_slot(&policy, account_id, "AAPL", "5", "-1", "0");
+
+    for quantity in ["4", "1"] {
+        let mut mutations = Mutations::with_capacity(2);
+        pre_trade_check(
+            &policy,
+            &order(account_id, Side::Sell, quantity, "1"),
+            &mut mutations,
+        )
+        .expect("available plus the negative held covers the sale");
+        let _ = mutations.commit_all();
+    }
+    assert_balance(&policy, account_id, "AAPL", "0", "4");
     let mut mutations = Mutations::with_capacity(2);
     let rejects = pre_trade_check(
         &policy,
         &order(account_id, Side::Sell, "1", "1"),
         &mut mutations,
     )
-    .expect_err("the residual plus a further sell must exceed the short limit");
-    assert_position_limit_reject(&rejects);
-    assert!(mutations.is_empty());
-    assert_eq!(
-        holdings_of(&policy, account_id, &asset("AAPL"))
-            .expect("slot must remain")
-            .held(),
-        ps("-10")
+    .expect_err("nothing is left to spend");
+    assert_eq!(rejects[0].code, RejectCode::InsufficientFunds);
+
+    // The operator's residual was absorbed by the first reservation, so the
+    // fills end one unit short; the slot itself ends clean.
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "4", "1")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "1", "1")).is_empty());
+    assert_balance(&policy, account_id, "AAPL", "-1", "0");
+}
+
+#[test]
+fn over_fill_against_other_open_sales_is_the_documented_window() {
+    let account_id = account(ACCOUNT);
+    let mut configured = settings(0);
+    configured.set_short_limit(account_id, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    let builder = engine_builder();
+    let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+    adjust_slot(&policy, account_id, "AAPL", "21", "0", "0");
+
+    for quantity in ["10", "10"] {
+        let mut mutations = Mutations::with_capacity(2);
+        pre_trade_check(
+            &policy,
+            &order(account_id, Side::Sell, quantity, "1"),
+            &mut mutations,
+        )
+        .expect("each sale of 10 stays within the depth");
+        let _ = mutations.commit_all();
+    }
+    assert_balance(&policy, account_id, "AAPL", "1", "20");
+
+    // The second sale fills 11: one unit comes out of the first sale's share
+    // of held, so the open sales are under-counted by one until it closes.
+    let report = aapl_fill(account_id, Side::Sell, "11", "1");
+    assert!(report_blocks(&policy, &report).is_empty());
+    assert_balance(&policy, account_id, "AAPL", "1", "9");
+
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "11", "1"),
+        &mut mutations,
+    )
+    .expect("10 - 9 - 11 = -10 is at the depth");
+    let _ = mutations.commit_all();
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "10", "1")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
+    // Only the caller's per-fill reserved portion would close this window.
+    assert_balance(&policy, account_id, "AAPL", "-11", "0");
+}
+
+#[test]
+fn rollback_after_another_orders_over_fill_keeps_reservations_non_negative() {
+    let account_id = account(ACCOUNT);
+    let mut configured = settings(0);
+    configured.set_short_limit(account_id, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    configured.set_position_limit(
+        account_id,
+        asset("AAPL"),
+        RuleMode::Reject,
+        Some(qty("100")),
     );
+    let builder = engine_builder();
+    let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+
+    // Sell side: sale X is committed, sale A is held but not yet committed,
+    // and X fills 11 - one unit out of A's share of held.
+    adjust_slot(&policy, account_id, "AAPL", "21", "0", "0");
+    let mut committed = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut committed,
+    )
+    .expect("sale X stays within the depth");
+    let _ = committed.commit_all();
+    let mut pending = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut pending,
+    )
+    .expect("sale A stays within the depth");
+    assert_balance(&policy, account_id, "AAPL", "1", "20");
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
+    assert_balance(&policy, account_id, "AAPL", "1", "9");
+
+    // A's rollback takes back only the 9 still held: the slot ends clean and
+    // the next sale is judged by the projection, not as undefined.
+    let _ = pending.rollback_all();
+    assert_balance(&policy, account_id, "AAPL", "10", "0");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "20", "1"),
+        &mut mutations,
+    )
+    .expect("10 - 20 = -10 is at the depth");
+    let _ = mutations.rollback_all();
+    assert_balance(&policy, account_id, "AAPL", "10", "0");
+
+    // Buy side: the same interleaving drains incoming and settlement held.
+    adjust_slot(&policy, account_id, "AAPL", "0", "0", "0");
+    adjust_slot(&policy, account_id, "USD", "3000", "0", "0");
+    let mut committed = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Buy, "10", "100"),
+        &mut committed,
+    )
+    .expect("buy X is funded");
+    let _ = committed.commit_all();
+    let mut pending = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Buy, "10", "100"),
+        &mut pending,
+    )
+    .expect("buy A is funded");
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Buy, "11", "100")).is_empty());
+    let _ = pending.rollback_all();
+    assert_balance(&policy, account_id, "USD", "1900", "0");
+    assert_balance(&policy, account_id, "AAPL", "11", "0");
+    let aapl = holdings_of(&policy, account_id, &asset("AAPL")).expect("AAPL slot must exist");
+    assert_eq!(aapl.incoming(), PositionSize::ZERO);
+    let buy = dry_run_check(&policy, &order(account_id, Side::Buy, "89", "1"));
+    assert!(buy.is_ok(), "11 + 89 = 100 is at the long bound");
 }
 
 #[test]
@@ -1261,20 +1820,6 @@ fn dry_run_matches_mutating_reject_and_changes_no_state() {
     assert!(holdings_of(&policy, account_id, &asset("AAPL")).is_none());
 }
 
-fn position_limit_engine(
-    settings: SpotFundsSettings,
-) -> crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment> {
-    let builder = crate::Engine::builder::<TestOrder, TestReport, TestAdjustment>()
-        .with_order_review()
-        .full_sync();
-    let policy: SpotFundsPolicy<FullSync, FullSync> =
-        SpotFundsPolicy::new(settings, None, builder.storage_builder());
-    builder
-        .pre_trade(policy)
-        .build()
-        .expect("engine must build")
-}
-
 #[test]
 fn drop_copy_bypasses_limit_and_matches_no_limit_bookkeeping() {
     let account_id = account(ACCOUNT);
@@ -1282,8 +1827,8 @@ fn drop_copy_bypasses_limit_and_matches_no_limit_bookkeeping() {
     for mode in RuleMode::ALL {
         limited_settings.set_position_limit(account_id, asset("AAPL"), mode, Some(Quantity::ZERO));
     }
-    let limited = position_limit_engine(limited_settings);
-    let unlimited = position_limit_engine(settings(0));
+    let limited = order_review_engine(limited_settings);
+    let unlimited = order_review_engine(settings(0));
     let copied_order = order(account_id, Side::Buy, "2", "1");
 
     let mut limited_operation = limited

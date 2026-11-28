@@ -319,7 +319,7 @@ func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data-Pricing/
 // - Pricing Market Orders
-func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
+func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
 	eb := NewEngineBuilder().FullSync()
 
 	// A shared market-data service feeds the policy's market-order pricing.

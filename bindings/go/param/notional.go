@@ -63,22 +63,13 @@ func newNotionalOrPanic(value Notional, err error) Notional {
 	return value
 }
 
-// NewNotionalFromDecimal converts a shopspring decimal to a Notional.
+// NewNotionalFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewNotionalFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewNotionalFromDecimal(v decimal.Decimal) (Notional, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Notional{}, err
-	}
-	nativeValue, err := native.CreateParamNotional(nativeDecimal)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(nativeValue), nil
+	return NewNotionalFromString(decimalText(v))
 }
 
 // NewNotionalFromString creates a Notional from a decimal string.
@@ -102,23 +93,6 @@ func NewNotionalFromInt64(v int64) (Notional, error) {
 // NewNotionalFromUint64 creates a Notional from an unsigned integer.
 func NewNotionalFromUint64(v uint64) (Notional, error) {
 	nativeValue, err := native.CreateParamNotionalFromUint64(v)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(nativeValue), nil
-}
-
-// NewNotionalFromFloat constructs a Notional from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewNotionalFromString or NewNotionalFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewNotionalFromFloat(v float64) (Notional, error) {
-	nativeValue, err := native.CreateParamNotionalFromF64(v)
 	if err != nil {
 		return Notional{}, err
 	}
@@ -153,45 +127,13 @@ func NewNotionalFromStringRounded(
 	return NewNotionalFromHandle(nativeValue), nil
 }
 
-// NewNotionalFromFloatRounded creates a Notional from a float64, rounded to the
-// given scale.
-func NewNotionalFromFloatRounded(
-	v float64,
-	scale uint32,
-	strategy RoundingStrategy,
-) (Notional, error) {
-	nativeValue, err := native.CreateParamNotionalFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(nativeValue), nil
-}
-
-// NewNotionalFromDecimalRounded converts a shopspring decimal to a rounded
-// Notional.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewNotionalFromDecimalRounded rounds the original coefficient once.
 func NewNotionalFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Notional, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Notional{}, err
-	}
-	nativeValue, err := native.CreateParamNotionalFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(nativeValue), nil
+	return NewNotionalFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // NewNotionalFromVolume converts trade volume into position notional.
@@ -214,21 +156,6 @@ func (v Notional) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Notional) Handle() native.ParamNotional {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewNotionalFromString or NewNotionalFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Notional) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamNotionalToF64(v.native))
 }
 
 // String returns the decimal string representation of the notional.
@@ -295,15 +222,6 @@ func (v Notional) CheckedMulUint(scalar uint64) (Notional, error) {
 	return NewNotionalFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Notional) CheckedMulFloat(scalar float64) (Notional, error) {
-	result, err := native.ParamNotionalCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Notional) CheckedDivInt(divisor int64) (Notional, error) {
@@ -323,16 +241,6 @@ func (v Notional) CheckedDivUint(divisor uint64) (Notional, error) {
 	return NewNotionalFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Notional) CheckedDivFloat(divisor float64) (Notional, error) {
-	result, err := native.ParamNotionalCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Notional) CheckedRemInt(divisor int64) (Notional, error) {
 	result, err := native.ParamNotionalCheckedRemI64(v.native, divisor)
@@ -345,15 +253,6 @@ func (v Notional) CheckedRemInt(divisor int64) (Notional, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Notional) CheckedRemUint(divisor uint64) (Notional, error) {
 	result, err := native.ParamNotionalCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Notional) CheckedRemFloat(divisor float64) (Notional, error) {
-	result, err := native.ParamNotionalCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Notional{}, err
 	}

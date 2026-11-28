@@ -18,16 +18,16 @@
 // Package optional provides optional value types for the SDK.
 package optional
 
-// Bool is a tri-state boolean: BoolNone (unset), False, or True.
+// Bool is unset at zero. False and True are explicit values.
 type Bool int8
 
 const (
 	// BoolNone returns a Bool no value set.
-	BoolNone Bool = -1
+	BoolNone Bool = iota
 	// False returns a Bool false value set.
-	False Bool = 0
+	False
 	// True returns a Bool true value set.
-	True Bool = 1
+	True
 )
 
 // BoolSome returns an Bool with the given value set.

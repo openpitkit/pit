@@ -114,16 +114,37 @@ func (a TradeAmount) String() string {
 		return "qty: " + a.MustQuantity().String()
 	case native.ParamTradeAmountKindVolume:
 		return "vol: " + a.MustVolume().String()
-	default:
+	case native.ParamTradeAmountKindNotSet:
 		return "not set"
+	default:
+		return fmt.Sprintf("TradeAmount(%d)", native.ParamTradeAmountGetKind(a.native))
 	}
 }
 
-// Choose calls getQuantity or getVolume depending on the trade amount kind.
-func (a TradeAmount) Choose(getQuantity func(Quantity), getVolume func(Volume)) {
-	if a.IsQuantity() {
-		getQuantity(a.MustQuantity())
-		return
+// Choose calls the matching callback. It returns an error for an unset
+// or invalid amount or a missing callback for the active variant.
+func (a TradeAmount) Choose(getQuantity func(Quantity), getVolume func(Volume)) error {
+	switch native.ParamTradeAmountGetKind(a.native) {
+	case native.ParamTradeAmountKindQuantity:
+		if getQuantity == nil {
+			return fmt.Errorf("missing quantity callback")
+		}
+		v, err := native.CreateParamQuantity(native.ParamTradeAmountGetValue(a.native))
+		if err != nil {
+			return err
+		}
+		getQuantity(NewQuantityFromHandle(v))
+	case native.ParamTradeAmountKindVolume:
+		if getVolume == nil {
+			return fmt.Errorf("missing volume callback")
+		}
+		v, err := native.CreateParamVolume(native.ParamTradeAmountGetValue(a.native))
+		if err != nil {
+			return err
+		}
+		getVolume(NewVolumeFromHandle(v))
+	default:
+		return fmt.Errorf("invalid trade amount kind: %d", native.ParamTradeAmountGetKind(a.native))
 	}
-	getVolume(a.MustVolume())
+	return nil
 }

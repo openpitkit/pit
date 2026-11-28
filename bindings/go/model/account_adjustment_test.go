@@ -180,29 +180,69 @@ func TestAccountAdjustmentBalanceOperationView(t *testing.T) {
 	assertAssetOptionUnset(t, view.Asset())
 	assertPriceOptionUnset(t, view.AverageEntryPrice())
 	assertPnlStateOptionUnset(t, view.RealizedPnl())
+	assertShortProceedsOptionValuesEqual(t, view.ShortProceeds(), optional.None[AccountAdjustmentShortProceeds]())
 
+	proceeds := AccountAdjustmentShortProceeds{Currency: fixture.altAsset, Amount: fixture.deltaAmount}
 	view.SetAsset(fixture.asset)
 	view.SetAverageEntryPrice(fixture.averagePrice)
 	view.SetRealizedPnl(NewPnlState(fixture.pnl))
+	view.SetShortProceeds(proceeds)
 
 	assertAssetOptionEqual(t, view.Asset(), fixture.asset)
 	assertPriceOptionEqual(t, view.AverageEntryPrice(), fixture.averagePrice)
 	assertPnlStateOptionEqual(t, view.RealizedPnl(), NewPnlState(fixture.pnl))
+	assertShortProceedsOptionValuesEqual(t, view.ShortProceeds(), optional.Some(proceeds))
+	assertShortProceedsOptionValuesEqual(
+		t,
+		adjustment.BalanceOperation().MustGet().ShortProceeds(),
+		optional.Some(proceeds),
+	)
 
 	view.UnsetAsset()
 	view.UnsetAverageEntryPrice()
 	view.UnsetRealizedPnl()
+	view.UnsetShortProceeds()
 	assertAssetOptionUnset(t, view.Asset())
 	assertPriceOptionUnset(t, view.AverageEntryPrice())
 	assertPnlStateOptionUnset(t, view.RealizedPnl())
+	assertShortProceedsOptionValuesEqual(t, view.ShortProceeds(), optional.None[AccountAdjustmentShortProceeds]())
 
 	view.SetAsset(fixture.altAsset)
 	view.SetAverageEntryPrice(fixture.altPrice)
 	view.SetRealizedPnl(NewPnlState(fixture.altPnl))
+	view.SetShortProceeds(proceeds)
 	view.Reset()
 	assertAssetOptionUnset(t, view.Asset())
 	assertPriceOptionUnset(t, view.AverageEntryPrice())
 	assertPnlStateOptionUnset(t, view.RealizedPnl())
+	assertShortProceedsOptionValuesEqual(t, view.ShortProceeds(), optional.None[AccountAdjustmentShortProceeds]())
+}
+
+func TestAccountAdjustmentBalanceOperationShortProceedsLifecycle(t *testing.T) {
+	fixture := newAccountAdjustmentFixture(t)
+	proceeds := AccountAdjustmentShortProceeds{Currency: fixture.altAsset, Amount: fixture.absoluteAmount}
+	values := AccountAdjustmentBalanceOperationValues{
+		Asset:         optional.Some(fixture.asset),
+		ShortProceeds: optional.Some(proceeds),
+	}
+
+	operation := NewAccountAdjustmentBalanceOperationFromValues(values)
+	assertShortProceedsOptionValuesEqual(t, operation.ShortProceeds(), optional.Some(proceeds))
+	assertShortProceedsOptionValuesEqual(t, operation.Values().ShortProceeds, optional.Some(proceeds))
+
+	adjustment := NewAccountAdjustment()
+	adjustment.SetBalanceOperationAndUnsetOtherOperations(operation)
+	assertShortProceedsOptionValuesEqual(
+		t,
+		adjustment.BalanceOperation().MustGet().ShortProceeds(),
+		optional.Some(proceeds),
+	)
+
+	operation.UnsetShortProceeds()
+	assertShortProceedsOptionValuesEqual(t, operation.ShortProceeds(), optional.None[AccountAdjustmentShortProceeds]())
+	operation.SetShortProceeds(proceeds)
+	operation.Reset()
+	assertShortProceedsOptionValuesEqual(t, operation.ShortProceeds(), optional.None[AccountAdjustmentShortProceeds]())
 }
 
 func TestAccountAdjustmentPositionOperationView(t *testing.T) {
@@ -220,8 +260,8 @@ func TestAccountAdjustmentPositionOperationView(t *testing.T) {
 	assertInstrumentOptionEqual(t, view.Instrument(), instrument)
 	assertAssetOptionEqual(t, view.CollateralAsset(), fixture.asset)
 	assertPriceOptionEqual(t, view.AverageEntryPrice(), fixture.averagePrice)
-	assertLeverageOptionEqual(t, view.Leverage(), fixture.leverage)
-	assertPositionModeOptionEqual(t, view.Mode(), fixture.mode)
+	assertLeverageOptionEqual(t, checkedRead(t, view.Leverage), fixture.leverage)
+	assertPositionModeOptionEqual(t, checkedRead(t, view.Mode), fixture.mode)
 
 	view.UnsetInstrument()
 	view.UnsetCollateralAsset()
@@ -232,8 +272,8 @@ func TestAccountAdjustmentPositionOperationView(t *testing.T) {
 	assertInstrumentOptionUnset(t, view.Instrument())
 	assertAssetOptionUnset(t, view.CollateralAsset())
 	assertPriceOptionUnset(t, view.AverageEntryPrice())
-	assertLeverageOptionUnset(t, view.Leverage())
-	assertPositionModeOptionUnset(t, view.Mode())
+	assertLeverageOptionUnset(t, checkedRead(t, view.Leverage))
+	assertPositionModeOptionUnset(t, checkedRead(t, view.Mode))
 
 	view.SetInstrument(instrument)
 	view.SetCollateralAsset(fixture.asset)
@@ -415,6 +455,10 @@ func newAccountAdjustmentFixture(t *testing.T) accountAdjustmentFixture {
 	if err != nil {
 		t.Fatalf("NewPositionSizeFromString() error = %v", err)
 	}
+	leverage, err := param.NewLeverageFromUint16(5)
+	if err != nil {
+		t.Fatalf("NewLeverageFromUint16() error = %v", err)
+	}
 
 	return accountAdjustmentFixture{
 		asset:          mustModelAsset(t, "USD"),
@@ -424,7 +468,7 @@ func newAccountAdjustmentFixture(t *testing.T) accountAdjustmentFixture {
 		altPrice:       altPrice,
 		pnl:            pnl,
 		altPnl:         altPnl,
-		leverage:       param.NewLeverageFromUint16(5),
+		leverage:       leverage,
 		mode:           param.PositionModeHedged,
 		deltaAmount:    param.NewDeltaAdjustmentAmount(balanceUpper),
 		absoluteAmount: param.NewAbsoluteAdjustmentAmount(balanceLower),
@@ -562,6 +606,26 @@ func assertAccountAdjustmentBalanceOperationOptionValuesEqual(
 			wantValue.RealizedPnl(),
 			func(got PnlState, want PnlState) { assertPnlStateEqual(t, got, want) },
 		)
+		assertShortProceedsOptionValuesEqual(t, gotValue.ShortProceeds(), wantValue.ShortProceeds())
+	})
+}
+
+func assertShortProceedsOptionValuesEqual(
+	t *testing.T,
+	got optional.Option[AccountAdjustmentShortProceeds],
+	want optional.Option[AccountAdjustmentShortProceeds],
+) {
+	t.Helper()
+	assertOptionBy(t, "ShortProceeds", got, want, func(
+		gotValue AccountAdjustmentShortProceeds,
+		wantValue AccountAdjustmentShortProceeds,
+	) {
+		assertAssetOptionValuesEqual(t, optional.Some(gotValue.Currency), optional.Some(wantValue.Currency))
+		assertAdjustmentAmountOptionValuesEqual(
+			t,
+			optional.Some(gotValue.Amount),
+			optional.Some(wantValue.Amount),
+		)
 	})
 }
 
@@ -654,8 +718,8 @@ func assertAccountAdjustmentPositionOperationOptionValuesEqual(
 		assertInstrumentOptionValuesEqual(t, gotValue.Instrument(), wantValue.Instrument())
 		assertAssetOptionValuesEqual(t, gotValue.CollateralAsset(), wantValue.CollateralAsset())
 		assertPriceOptionValuesEqual(t, gotValue.AverageEntryPrice(), wantValue.AverageEntryPrice())
-		assertLeverageOptionValuesEqual(t, gotValue.Leverage(), wantValue.Leverage())
-		assertPositionModeOptionValuesEqual(t, gotValue.Mode(), wantValue.Mode())
+		assertLeverageOptionValuesEqual(t, checkedRead(t, gotValue.Leverage), checkedRead(t, wantValue.Leverage))
+		assertPositionModeOptionValuesEqual(t, checkedRead(t, gotValue.Mode), checkedRead(t, wantValue.Mode))
 	})
 }
 

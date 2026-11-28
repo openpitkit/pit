@@ -21,6 +21,35 @@ def test_balance_operation_construction() -> None:
 
 
 @pytest.mark.unit
+def test_balance_operation_carries_short_proceeds_correction() -> None:
+    proceeds = openpit.account_adjustment.ShortProceeds(
+        currency=openpit.param.Asset("USD"),
+        amount=openpit.param.AdjustmentAmount.absolute(
+            openpit.param.PositionSize("250")
+        ),
+    )
+    operation = openpit.account_adjustment.BalanceOperation(
+        asset=openpit.param.Asset("AAPL"),
+        short_proceeds=proceeds,
+    )
+    plain = openpit.account_adjustment.BalanceOperation(
+        asset=openpit.param.Asset("AAPL"),
+    )
+
+    assert plain.short_proceeds is None
+    assert operation.short_proceeds is not None
+    assert operation.short_proceeds.currency == "USD"
+    assert operation.short_proceeds.amount.is_absolute
+    assert str(operation.short_proceeds.amount.as_absolute) == "250"
+    assert "short_proceeds=" in repr(operation)
+    with pytest.raises(TypeError):
+        openpit.account_adjustment.BalanceOperation(
+            asset=openpit.param.Asset("AAPL"),
+            short_proceeds="USD",  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.unit
 def test_account_pnl_operation_round_trips_value_and_halt() -> None:
     value = openpit.AccountAdjustmentAccountPnlOperation(
         state=openpit.param.Pnl("12.5"),
@@ -116,7 +145,7 @@ def test_position_operation_accepts_plain_multiplier_float_leverage() -> None:
 @pytest.mark.unit
 def test_position_operation_rejects_bool_leverage() -> None:
     with pytest.raises(
-        ValueError, match="leverage must be openpit.param.Leverage, int, or float"
+        TypeError, match="leverage must be openpit.param.Leverage, int, or float"
     ):
         openpit.AccountAdjustmentPositionOperation(
             instrument=openpit.Instrument(

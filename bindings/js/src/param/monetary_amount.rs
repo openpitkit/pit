@@ -60,11 +60,17 @@ impl JsMonetaryAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed monetary amount, `RangeError` for an
-    /// unsupported number, `ParamError` for an invalid fee, or `AssetError` for
-    /// an invalid currency.
+    /// Throws `TypeError` for a malformed monetary amount or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range, `ParamError` for an invalid fee, or `AssetError` for an invalid
+    /// currency.
     #[wasm_bindgen(constructor)]
-    pub fn new(amount: FeeLike, currency: &str) -> Result<JsMonetaryAmount, JsValue> {
+    pub fn new(
+        amount: FeeLike,
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+    ) -> Result<JsMonetaryAmount, JsValue> {
+        let currency = crate::domain::require_string(&currency, "currency")?;
+        let currency = currency.as_str();
         Ok(Self {
             inner: MonetaryAmount {
                 amount: resolve_fee(amount.into())?,
@@ -113,9 +119,10 @@ impl JsMonetaryAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed monetary amount, `RangeError` for an
-    /// unsupported number, `ParamError` for an invalid fee, or `AssetError` for
-    /// an invalid currency.
+    /// Throws `TypeError` for a malformed monetary amount or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range, `ParamError` for an invalid fee, or `AssetError` for an invalid
+    /// currency.
     pub fn resolve_optional(value: JsValue) -> Result<Option<MonetaryAmount>, JsValue> {
         if value.is_undefined() || value.is_null() {
             return Ok(None);

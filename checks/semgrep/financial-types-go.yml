@@ -24,11 +24,50 @@
 # package.
 #
 # bindings/go/param holds the value types and the boundary constructors that
-# take an external float and convert immediately; bindings/go/internal/native is
-# the C ABI seam, where the representation is dictated by the generated header.
-# Both are out of scope.
+# take exact text, decimal or integer inputs; bindings/go/internal/native is
+# the C ABI seam. The money-specific rules below guard both surfaces.
 
 rules:
+  # Known limits: text signatures, not aliases; a comment/string in a signature
+  # can produce a hit, and braces in an anonymous struct type end the match.
+  # Only the multiplier factory/getter signatures of Leverage are exempt.
+  # Lowercase private helpers are not public API.
+  # Every non-test param file is checked, including arithmetic extension files.
+  - id: money-no-float-go-api
+    message: >-
+      Money Go APIs must not accept or return float32/float64. Use string,
+      Decimal, int64/uint64 factories and integer scalar methods instead.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: |-
+          (?m)^[ \t]*func\s+(?:\([^)]*\)\s*)?[A-Z]\w*\s*\([^{}]*?\bfloat(?:32|64)\b[^{}]*\{
+      - pattern-not-regex: |-
+          \bfunc\s+NewLeverageFromFloat32\(multiplier\s+float32\)\s*\(Leverage,\s*error\)\s*\{|\bfunc\s+\(\w+\s+Leverage\)\s+Value\(\)\s+float32\s*\{
+    paths:
+      include:
+        - /bindings/go/param/*.go
+      exclude:
+        - /bindings/go/param/*_test.go
+
+  # Every non-test native file is checked. Money names in the function or
+  # signature, and CalculateMarginRequired, identify monetary wrappers.
+  # Known limits: aliases, renamed helpers without those names and braces in
+  # signature types require source review.
+  - id: money-no-float-go-native
+    message: >-
+      Money native wrappers must not accept or return float32/float64. Use
+      string, decimal, int64/uint64 routes and integer scalar methods instead.
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: |-
+      (?m)^[ \t]*func\s+(?=[^{}]*(?:Price|Quantity|Volume|PositionSize|Pnl|Fee|CashFlow|Notional|CalculateMarginRequired))(?:\([^)]*\)\s*)?\w+\s*\([^{}]*?\bfloat(?:32|64)\b[^{}]*\{
+    paths:
+      include:
+        - /bindings/go/internal/native/*.go
+      exclude:
+        - /bindings/go/internal/native/*_test.go
+
   - id: financial-value-must-use-domain-type-go
     message: >-
       Financial values use a domain type from the param package, never float64.

@@ -18,14 +18,8 @@
 package param
 
 import (
-	"errors"
-	"fmt"
-	"math"
-	"math/big"
 	"testing"
 	"unsafe"
-
-	"github.com/shopspring/decimal"
 
 	"go.openpit.dev/openpit/internal/native"
 )
@@ -120,29 +114,6 @@ func TestPnlFromIntAndUint(t *testing.T) {
 	}
 }
 
-func TestPnlFromFloat(t *testing.T) {
-	t.Parallel()
-
-	value, err := NewPnlFromFloat(12.5)
-	if err != nil {
-		t.Fatalf("NewPnlFromFloat(12.5) error = %v", err)
-	}
-	if got := value.String(); got != "12.5" {
-		t.Fatalf("String() = %q, want %q", got, "12.5")
-	}
-
-	for _, input := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		t.Run("invalid", func(t *testing.T) {
-			t.Parallel()
-
-			_, gotErr := NewPnlFromFloat(input)
-			if gotErr == nil {
-				t.Fatalf("NewPnlFromFloat(%v) error = nil, want non-nil", input)
-			}
-		})
-	}
-}
-
 func TestPnlFromDecimal(t *testing.T) {
 	t.Parallel()
 
@@ -153,50 +124,6 @@ func TestPnlFromDecimal(t *testing.T) {
 	}
 	if got := value.String(); got != pnlCanonicalValue {
 		t.Fatalf("String() = %q, want %q", got, pnlCanonicalValue)
-	}
-}
-
-func TestPnlFromDecimalCoefficientBoundaries(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		coefficient  string
-		wantError    bool
-		wantOverflow bool
-	}{
-		{name: "two_to_64_plus_five", coefficient: "18446744073709551621"},
-		{name: "max_96_bit", coefficient: "79228162514264337593543950335"},
-		{name: "two_to_96", coefficient: "79228162514264337593543950336", wantError: true},
-		{name: "two_to_127", coefficient: "170141183460469231731687303715884105728", wantError: true, wantOverflow: true},
-	}
-
-	for _, tt := range tests {
-		for _, exponent := range []int32{0, -4} {
-			t.Run(fmt.Sprintf("%s/exponent_%d", tt.name, exponent), func(t *testing.T) {
-				coefficient, ok := new(big.Int).SetString(tt.coefficient, 10)
-				if !ok {
-					t.Fatalf("invalid test coefficient %q", tt.coefficient)
-				}
-				source := decimal.NewFromBigInt(coefficient, exponent)
-				value, err := NewPnlFromDecimal(source)
-				if tt.wantError {
-					if err == nil {
-						t.Fatalf("NewPnlFromDecimal(%s) error = nil, want an error", source)
-					}
-					if tt.wantOverflow && !errors.Is(err, ErrOverflow) {
-						t.Fatalf("error = %v, want ErrOverflow", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatalf("NewPnlFromDecimal(%s) error = %v", source, err)
-				}
-				if got := value.Decimal(); !got.Equal(source) {
-					t.Fatalf("Decimal() = %s, want %s", got, source)
-				}
-			})
-		}
 	}
 }
 
@@ -244,12 +171,6 @@ func TestPnlRoundedConstructors(t *testing.T) {
 			name: "string",
 			call: func(strategy RoundingStrategy) (Pnl, error) {
 				return NewPnlFromStringRounded("1.25", 1, strategy)
-			},
-		},
-		{
-			name: "float",
-			call: func(strategy RoundingStrategy) (Pnl, error) {
-				return NewPnlFromFloatRounded(1.25, 1, strategy)
 			},
 		},
 		{
@@ -326,12 +247,6 @@ func TestPnlAccessors(t *testing.T) {
 
 	if got := value.String(); got != pnlCanonicalValue {
 		t.Fatalf("String() = %q, want %q", got, pnlCanonicalValue)
-	}
-
-	const epsilon = 1e-9
-	wantFloat := 98.76
-	if got := value.Float(); math.Abs(got-wantFloat) > epsilon {
-		t.Fatalf("Float() = %.12f, want %.12f (eps=%g)", got, wantFloat, epsilon)
 	}
 }
 
@@ -412,14 +327,6 @@ func TestPnlCheckedArithmeticHappyPaths(t *testing.T) {
 		t.Fatalf("CheckedMulUint() = %v, want %v", mulUint, value)
 	}
 
-	mulFloat, err := value.CheckedMulFloat(1.0)
-	if err != nil {
-		t.Fatalf("CheckedMulFloat() error = %v", err)
-	}
-	if !mulFloat.Equal(value) {
-		t.Fatalf("CheckedMulFloat() = %v, want %v", mulFloat, value)
-	}
-
 	divInt, err := value.CheckedDivInt(1)
 	if err != nil {
 		t.Fatalf("CheckedDivInt() error = %v", err)
@@ -434,14 +341,6 @@ func TestPnlCheckedArithmeticHappyPaths(t *testing.T) {
 	}
 	if !divUint.Equal(value) {
 		t.Fatalf("CheckedDivUint() = %v, want %v", divUint, value)
-	}
-
-	divFloat, err := value.CheckedDivFloat(1.0)
-	if err != nil {
-		t.Fatalf("CheckedDivFloat() error = %v", err)
-	}
-	if !divFloat.Equal(value) {
-		t.Fatalf("CheckedDivFloat() = %v, want %v", divFloat, value)
 	}
 
 	remainderBase := mustPnlValue(t, "5")
@@ -459,14 +358,6 @@ func TestPnlCheckedArithmeticHappyPaths(t *testing.T) {
 	}
 	if got := remUint.String(); got != "1" {
 		t.Fatalf("CheckedRemUint() = %q, want %q", got, "1")
-	}
-
-	remFloat, err := remainderBase.CheckedRemFloat(2.0)
-	if err != nil {
-		t.Fatalf("CheckedRemFloat() error = %v", err)
-	}
-	if got := remFloat.String(); got != "1" {
-		t.Fatalf("CheckedRemFloat() = %q, want %q", got, "1")
 	}
 }
 
@@ -489,9 +380,6 @@ func TestPnlCheckedArithmeticErrors(t *testing.T) {
 	if _, err := maxVal.CheckedMulUint(2); err == nil {
 		t.Fatal("CheckedMulUint() error = nil, want overflow error")
 	}
-	if _, err := one.CheckedMulFloat(math.NaN()); err == nil {
-		t.Fatal("CheckedMulFloat() error = nil, want invalid-float error")
-	}
 
 	if _, err := one.CheckedDivInt(0); err == nil {
 		t.Fatal("CheckedDivInt() error = nil, want divide-by-zero error")
@@ -499,18 +387,12 @@ func TestPnlCheckedArithmeticErrors(t *testing.T) {
 	if _, err := one.CheckedDivUint(0); err == nil {
 		t.Fatal("CheckedDivUint() error = nil, want divide-by-zero error")
 	}
-	if _, err := one.CheckedDivFloat(0); err == nil {
-		t.Fatal("CheckedDivFloat() error = nil, want divide-by-zero error")
-	}
 
 	if _, err := one.CheckedRemInt(0); err == nil {
 		t.Fatal("CheckedRemInt() error = nil, want divide-by-zero error")
 	}
 	if _, err := one.CheckedRemUint(0); err == nil {
 		t.Fatal("CheckedRemUint() error = nil, want divide-by-zero error")
-	}
-	if _, err := one.CheckedRemFloat(0); err == nil {
-		t.Fatal("CheckedRemFloat() error = nil, want divide-by-zero error")
 	}
 }
 

@@ -43,14 +43,16 @@ func TestAdjustmentAmountDelta(t *testing.T) {
 	}
 
 	var chosenDelta, chosenAbsolute bool
-	amount.Choose(
+	if err := amount.Choose(
 		func(pos PositionSize) {
 			chosenDelta = pos.Equal(value)
 		},
 		func(PositionSize) {
 			chosenAbsolute = true
 		},
-	)
+	); err != nil {
+		t.Fatal(err)
+	}
 	if !chosenDelta {
 		t.Fatal("Choose() did not call delta branch")
 	}
@@ -109,4 +111,15 @@ func TestAdjustmentAmountMustWrongVariantPanics(t *testing.T) {
 	}()
 
 	_ = amount.MustAbsolute()
+}
+
+func TestAdjustmentAmountChooseRejectsMissingInput(t *testing.T) {
+	var unset AdjustmentAmount
+	if err := unset.Choose(nil, nil); err == nil {
+		t.Fatal("unset amount accepted")
+	}
+	value := NewDeltaAdjustmentAmount(PositionSize{})
+	if err := value.Choose(nil, nil); err == nil {
+		t.Fatal("missing callback accepted")
+	}
 }

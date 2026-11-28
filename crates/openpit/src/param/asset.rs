@@ -42,7 +42,22 @@ use std::ops::Deref;
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Asset(SmolStr);
+pub struct Asset(
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "deserialize_asset"))] SmolStr,
+);
+
+#[cfg(feature = "serde")]
+fn deserialize_asset<'de, Deserializer>(
+    deserializer: Deserializer,
+) -> Result<SmolStr, Deserializer::Error>
+where
+    Deserializer: serde::Deserializer<'de>,
+{
+    let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+    Asset::new(value)
+        .map(|asset| asset.0)
+        .map_err(serde::de::Error::custom)
+}
 
 /// Errors returned by [`Asset`] constructors.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -122,11 +137,60 @@ impl Display for Asset {
     }
 }
 
+#[cfg(all(test, feature = "serde"))]
+pub(crate) mod serde_test {
+    pub(crate) struct NewtypeDeserializer<Deserializer>(pub(crate) Deserializer);
+
+    impl<'de, Deserializer> serde::Deserializer<'de> for NewtypeDeserializer<Deserializer>
+    where
+        Deserializer: serde::Deserializer<'de, Error = serde::de::value::Error>,
+    {
+        type Error = Deserializer::Error;
+
+        fn deserialize_any<Visitor>(self, visitor: Visitor) -> Result<Visitor::Value, Self::Error>
+        where
+            Visitor: serde::de::Visitor<'de>,
+        {
+            visitor.visit_newtype_struct(self.0)
+        }
+
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct map struct enum identifier ignored_any
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::convert::TryFrom;
 
     use super::{Asset, AssetError};
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_json_roundtrip_and_validation() {
+        let asset = Asset::new("EUR").unwrap();
+        let json = serde_json::to_string(&asset).unwrap();
+        assert_eq!(json, "\"EUR\"");
+        assert_eq!(serde_json::from_str::<Asset>(&json).unwrap(), asset);
+        assert!(serde_json::from_str::<Asset>("\"\"").is_err());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_newtype_deserialization_and_validation() {
+        use super::serde_test::NewtypeDeserializer;
+        use serde::de::IntoDeserializer;
+        use serde::Deserialize;
+
+        assert_eq!(
+            Asset::deserialize(NewtypeDeserializer("EUR".into_deserializer())).unwrap(),
+            Asset::new("EUR").unwrap(),
+        );
+        assert!(Asset::deserialize(NewtypeDeserializer("".into_deserializer())).is_err());
+    }
 
     #[test]
     fn new_and_deref_work() {

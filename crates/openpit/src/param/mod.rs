@@ -22,9 +22,8 @@
 //! floating-point arithmetic internally.
 //! [`Leverage`] is represented as fixed-point integer with scale `10`.
 //!
-//! Prefer exact constructors such as `from_str` in domain code.
-//! `from_f64` and related helpers exist for integration boundaries that
-//! already expose floating-point inputs.
+//! Construct decimal value types from exact text, decimal or integer values.
+//! Checked scalar arithmetic accepts integer operands only.
 //!
 //! # Decimal representation
 //!
@@ -89,6 +88,10 @@
 //! There are no panicking arithmetic operators in this module.
 //! All arithmetic is exposed through `checked_*` methods.
 //!
+//! Decimal input may use scientific notation. With serde, send fractional
+//! values and integers outside the 64-bit range as strings. Floating-point
+//! tokens are rejected because a decoder may already have rounded them.
+//!
 //! # Arithmetic operations
 //!
 //! Numeric types provide checked operations:
@@ -97,13 +100,10 @@
 //! - `checked_sub(other)` - subtraction
 //! - `checked_mul_i64(scalar)` - multiplication by `i64`
 //! - `checked_mul_u64(scalar)` - multiplication by `u64`
-//! - `checked_mul_f64(scalar)` - multiplication by `f64`
 //! - `checked_div_i64(divisor)` - division by `i64`
 //! - `checked_div_u64(divisor)` - division by `u64`
-//! - `checked_div_f64(divisor)` - division by `f64`
 //! - `checked_rem_i64(divisor)` - remainder by `i64`
 //! - `checked_rem_u64(divisor)` - remainder by `u64`
-//! - `checked_rem_f64(divisor)` - remainder by `f64`
 //!
 //! # Examples
 //!
@@ -129,6 +129,7 @@ pub mod account_id;
 pub mod adjustment_amount;
 pub mod asset;
 pub mod cash_flow;
+mod decimal_text;
 pub mod fee;
 pub mod fill_type;
 pub mod leverage;
@@ -337,8 +338,6 @@ pub enum ErrorCode {
     Overflow = 3,
     /// Arithmetic underflow.
     Underflow = 4,
-    /// Invalid float value.
-    InvalidFloat = 5,
     /// Invalid textual format.
     InvalidFormat = 6,
     /// Invalid price value.
@@ -351,6 +350,25 @@ pub enum ErrorCode {
     AccountIdEmpty = 10,
     /// Catch-all code for unknown cases.
     Other = u32::MAX,
+}
+
+impl ErrorCode {
+    /// Returns the stable string representation of this code.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "Unspecified",
+            Self::Negative => "Negative",
+            Self::DivisionByZero => "DivisionByZero",
+            Self::Overflow => "Overflow",
+            Self::Underflow => "Underflow",
+            Self::InvalidFormat => "InvalidFormat",
+            Self::InvalidPrice => "InvalidPrice",
+            Self::InvalidLeverage => "InvalidLeverage",
+            Self::AssetEmpty => "AssetEmpty",
+            Self::AccountIdEmpty => "AccountIdEmpty",
+            Self::Other => "Other",
+        }
+    }
 }
 
 /// Errors for parameter value validation and arithmetic.
@@ -366,8 +384,6 @@ pub enum Error {
     Overflow { param: ParamKind } = ErrorCode::Overflow as u32,
     /// Arithmetic underflow resulted in negative value for unsigned type.
     Underflow { param: ParamKind } = ErrorCode::Underflow as u32,
-    /// Conversion from `f64` failed.
-    InvalidFloat = ErrorCode::InvalidFloat as u32,
     /// Failed to parse string into decimal value.
     InvalidFormat { param: ParamKind, input: Box<str> } = ErrorCode::InvalidFormat as u32,
     /// Price has invalid value.
@@ -390,7 +406,6 @@ impl Error {
             Self::DivisionByZero { .. } => ErrorCode::DivisionByZero,
             Self::Overflow { .. } => ErrorCode::Overflow,
             Self::Underflow { .. } => ErrorCode::Underflow,
-            Self::InvalidFloat => ErrorCode::InvalidFloat,
             Self::InvalidFormat { .. } => ErrorCode::InvalidFormat,
             Self::InvalidPrice => ErrorCode::InvalidPrice,
             Self::InvalidLeverage => ErrorCode::InvalidLeverage,
@@ -412,7 +427,6 @@ impl Display for Error {
             }
             Self::Overflow { param } => write!(formatter, "arithmetic overflow in {param}"),
             Self::Underflow { param } => write!(formatter, "arithmetic underflow in {param}"),
-            Self::InvalidFloat => formatter.write_str("invalid float value"),
             Self::InvalidPrice => formatter.write_str("invalid price value"),
             Self::InvalidLeverage => formatter.write_str("invalid leverage value"),
             Self::AssetEmpty => formatter.write_str("asset must not be empty"),
@@ -427,14 +441,6 @@ impl Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Converts `f64` to `Decimal`, rejecting NaN and infinity.
-fn decimal_from_f64(value: f64) -> Result<Decimal, Error> {
-    if !value.is_finite() {
-        return Err(Error::InvalidFloat);
-    }
-    Decimal::try_from(value).map_err(|_| Error::InvalidFloat)
-}
-
 #[inline]
 fn ensure_non_negative(value: Decimal, param: ParamKind) -> Result<Decimal, Error> {
     if value < Decimal::ZERO {
@@ -443,10 +449,65 @@ fn ensure_non_negative(value: Decimal, param: ParamKind) -> Result<Decimal, Erro
     Ok(value)
 }
 
+/// The derived `Serialize` writes a newtype around the decimal text, and
+/// formats such as RON keep that wrapper on the wire, so the value is read
+/// as a newtype first; the inner value may also be an integer number.
+///
+/// A float is refused: by the time a format reader hands one over (`1.5`,
+/// `1.0` or `1e-3` in JSON, or an integer outside 64 bits) its digits may
+/// already be rounded. The visitor leaves `visit_f64` to serde's default,
+/// which reports an invalid type with the `expecting` text, and that text
+/// tells the caller to pass such a number as a string.
+#[cfg(feature = "serde")]
+struct DecimalVisitor<ValueType> {
+    from_str: fn(&str) -> Result<ValueType, Error>,
+    from_decimal: fn(Decimal) -> Result<ValueType, Error>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de, ValueType> serde::de::Visitor<'de> for DecimalVisitor<ValueType> {
+    type Value = ValueType;
+
+    fn expecting(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "decimal text or an integer number that fits in 64 bits; \
+             pass any other number as a string",
+        )
+    }
+
+    fn visit_newtype_struct<Source>(self, source: Source) -> Result<ValueType, Source::Error>
+    where
+        Source: serde::Deserializer<'de>,
+    {
+        source.deserialize_any(self)
+    }
+
+    fn visit_str<SourceError>(self, text: &str) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_str)(text).map_err(SourceError::custom)
+    }
+
+    fn visit_i64<SourceError>(self, value: i64) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_decimal)(Decimal::from(value)).map_err(SourceError::custom)
+    }
+
+    fn visit_u64<SourceError>(self, value: u64) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_decimal)(Decimal::from(value)).map_err(SourceError::custom)
+    }
+}
+
 macro_rules! define_non_negative_value_type {
     ($(#[$meta:meta])* $name:ident, $kind:expr) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize))]
         $(#[$meta])*
         pub struct $name(rust_decimal::Decimal);
 
@@ -463,19 +524,6 @@ macro_rules! define_non_negative_value_type {
             /// when `value` is below zero.
             pub fn new(value: rust_decimal::Decimal) -> Result<Self, super::Error> {
                 super::ensure_non_negative(value, Self::KIND).map(Self)
-            }
-
-            /// Creates a value from a 64-bit floating-point number.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// value is NaN or infinite. Returns
-            /// [`Error::Negative`](super::Error::Negative) when value is
-            /// negative.
-            pub fn from_f64(value: f64) -> Result<Self, super::Error> {
-                let decimal = super::decimal_from_f64(value)?;
-                Self::new(decimal)
             }
 
             /// Creates a value from a string representation without rounding.
@@ -504,12 +552,7 @@ macro_rules! define_non_negative_value_type {
             /// value is negative.
             #[allow(clippy::should_implement_trait)]
             pub fn from_str(s: &str) -> Result<Self, super::Error> {
-                let decimal = rust_decimal::Decimal::from_str_exact(s).map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
+                let decimal = super::decimal_text::parse_exact(s, Self::KIND)?;
                 Self::new(decimal)
             }
 
@@ -550,38 +593,7 @@ macro_rules! define_non_negative_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = s.parse::<rust_decimal::Decimal>().map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
-
-                Self::new(decimal)
-            }
-
-            /// Creates a value from a 64-bit floating-point number with
-            /// rounding.
-            ///
-            /// The value is rounded to the specified scale using the provided
-            /// rounding strategy.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// value is NaN or infinite. Returns
-            /// [`Error::Negative`](super::Error::Negative) when value is
-            /// negative after rounding.
-            pub fn from_f64_rounded(
-                value: f64,
-                scale: u32,
-                rounding: super::RoundingStrategy,
-            ) -> Result<Self, super::Error> {
-                let mut decimal = super::decimal_from_f64(value)?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::parse_rounded(s, scale, rounding, Self::KIND)?;
 
                 Self::new(decimal)
             }
@@ -676,26 +688,6 @@ macro_rules! define_non_negative_value_type {
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
 
-            /// Safely multiplies by an `f64` factor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// factor is NaN or infinite. Returns
-            /// [`Error::Negative`](super::Error::Negative) when factor is
-            /// negative. Returns [`Error::Overflow`](super::Error::Overflow) on
-            /// overflow.
-            pub fn checked_mul_f64(self, factor: f64) -> Result<Self, super::Error> {
-                let factor = super::decimal_from_f64(factor)?;
-                if factor < rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::Negative { param: Self::KIND });
-                }
-                self.0
-                    .checked_mul(factor)
-                    .map(Self::new_unchecked)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
-
             /// Safely divides by an `i64` divisor.
             ///
             /// # Errors
@@ -731,31 +723,6 @@ macro_rules! define_non_negative_value_type {
                 }
                 self.0
                     .checked_div(rust_decimal::Decimal::from(divisor))
-                    .map(Self::new_unchecked)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
-
-            /// Safely divides by an `f64` divisor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// divisor is NaN or infinite.
-            /// Returns [`Error::DivisionByZero`](super::Error::DivisionByZero)
-            /// when divisor is zero. Returns
-            /// [`Error::Negative`](super::Error::Negative) when divisor is
-            /// negative. Returns [`Error::Overflow`](super::Error::Overflow) on
-            /// overflow.
-            pub fn checked_div_f64(self, divisor: f64) -> Result<Self, super::Error> {
-                let divisor = super::decimal_from_f64(divisor)?;
-                if divisor == rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::DivisionByZero { param: Self::KIND });
-                }
-                if divisor < rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::Negative { param: Self::KIND });
-                }
-                self.0
-                    .checked_div(divisor)
                     .map(Self::new_unchecked)
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
@@ -798,36 +765,27 @@ macro_rules! define_non_negative_value_type {
                     .map(Self::new_unchecked)
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
-
-            /// Safely computes remainder by `f64` divisor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// divisor is NaN or infinite.
-            /// Returns [`Error::DivisionByZero`](super::Error::DivisionByZero)
-            /// when divisor is zero. Returns
-            /// [`Error::Negative`](super::Error::Negative) when divisor is
-            /// negative. Returns [`Error::Overflow`](super::Error::Overflow) on
-            /// overflow.
-            pub fn checked_rem_f64(self, divisor: f64) -> Result<Self, super::Error> {
-                let divisor = super::decimal_from_f64(divisor)?;
-                if divisor == rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::DivisionByZero { param: Self::KIND });
-                }
-                if divisor < rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::Negative { param: Self::KIND });
-                }
-                self.0
-                    .checked_rem(divisor)
-                    .map(Self::new_unchecked)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
         }
 
         impl std::fmt::Display for $name {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 std::fmt::Display::fmt(&self.0, formatter)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<Source>(source: Source) -> Result<Self, Source::Error>
+            where
+                Source: serde::Deserializer<'de>,
+            {
+                source.deserialize_newtype_struct(
+                    stringify!($name),
+                    super::DecimalVisitor {
+                        from_str: Self::from_str,
+                        from_decimal: Self::new,
+                    },
+                )
             }
         }
     };
@@ -836,7 +794,7 @@ macro_rules! define_non_negative_value_type {
 macro_rules! define_signed_value_type {
     ($(#[$meta:meta])* $name:ident, $kind:expr) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize))]
         $(#[$meta])*
         pub struct $name(rust_decimal::Decimal);
 
@@ -848,17 +806,6 @@ macro_rules! define_signed_value_type {
             /// Creates a new value from a [`rust_decimal::Decimal`].
             pub fn new(value: rust_decimal::Decimal) -> Self {
                 Self(value)
-            }
-
-            /// Creates a value from a 64-bit floating-point number.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// value is NaN or infinite.
-            pub fn from_f64(value: f64) -> Result<Self, super::Error> {
-                let decimal = super::decimal_from_f64(value)?;
-                Ok(Self::new(decimal))
             }
 
             /// Creates a value from a string representation without rounding.
@@ -888,12 +835,7 @@ macro_rules! define_signed_value_type {
             /// when string cannot be parsed.
             #[allow(clippy::should_implement_trait)]
             pub fn from_str(s: &str) -> Result<Self, super::Error> {
-                let decimal = rust_decimal::Decimal::from_str_exact(s).map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
+                let decimal = super::decimal_text::parse_exact(s, Self::KIND)?;
                 Ok(Self::new(decimal))
             }
 
@@ -911,36 +853,7 @@ macro_rules! define_signed_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = s.parse::<rust_decimal::Decimal>().map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
-
-                Ok(Self::new(decimal))
-            }
-
-            /// Creates a value from a 64-bit floating-point number with
-            /// rounding.
-            ///
-            /// The value is rounded to the specified scale using the provided
-            /// rounding strategy.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// value is NaN or infinite.
-            pub fn from_f64_rounded(
-                value: f64,
-                scale: u32,
-                rounding: super::RoundingStrategy,
-            ) -> Result<Self, super::Error> {
-                let mut decimal = super::decimal_from_f64(value)?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::parse_rounded(s, scale, rounding, Self::KIND)?;
 
                 Ok(Self::new(decimal))
             }
@@ -1036,21 +949,6 @@ macro_rules! define_signed_value_type {
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
 
-            /// Safely multiplies by an `f64` factor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// factor is NaN or infinite. Returns
-            /// [`Error::Overflow`](super::Error::Overflow) on overflow.
-            pub fn checked_mul_f64(self, factor: f64) -> Result<Self, super::Error> {
-                let factor = super::decimal_from_f64(factor)?;
-                self.0
-                    .checked_mul(factor)
-                    .map(Self)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
-
             /// Safely divides by an `i64` divisor.
             ///
             /// # Errors
@@ -1081,26 +979,6 @@ macro_rules! define_signed_value_type {
                 }
                 self.0
                     .checked_div(rust_decimal::Decimal::from(divisor))
-                    .map(Self)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
-
-            /// Safely divides by an `f64` divisor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// divisor is NaN or infinite.
-            /// Returns [`Error::DivisionByZero`](super::Error::DivisionByZero)
-            /// when divisor is zero. Returns
-            /// [`Error::Overflow`](super::Error::Overflow) on overflow.
-            pub fn checked_div_f64(self, divisor: f64) -> Result<Self, super::Error> {
-                let divisor = super::decimal_from_f64(divisor)?;
-                if divisor == rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::DivisionByZero { param: Self::KIND });
-                }
-                self.0
-                    .checked_div(divisor)
                     .map(Self)
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
@@ -1138,31 +1016,27 @@ macro_rules! define_signed_value_type {
                     .map(Self)
                     .ok_or(super::Error::Overflow { param: Self::KIND })
             }
-
-            /// Safely computes remainder by `f64` divisor.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`Error::InvalidFloat`](super::Error::InvalidFloat) when
-            /// divisor is NaN or infinite.
-            /// Returns [`Error::DivisionByZero`](super::Error::DivisionByZero)
-            /// when divisor is zero. Returns
-            /// [`Error::Overflow`](super::Error::Overflow) on overflow.
-            pub fn checked_rem_f64(self, divisor: f64) -> Result<Self, super::Error> {
-                let divisor = super::decimal_from_f64(divisor)?;
-                if divisor == rust_decimal::Decimal::ZERO {
-                    return Err(super::Error::DivisionByZero { param: Self::KIND });
-                }
-                self.0
-                    .checked_rem(divisor)
-                    .map(Self)
-                    .ok_or(super::Error::Overflow { param: Self::KIND })
-            }
         }
 
         impl std::fmt::Display for $name {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 std::fmt::Display::fmt(&self.0, formatter)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<Source>(source: Source) -> Result<Self, Source::Error>
+            where
+                Source: serde::Deserializer<'de>,
+            {
+                source.deserialize_newtype_struct(
+                    stringify!($name),
+                    super::DecimalVisitor {
+                        from_str: Self::from_str,
+                        from_decimal: |value| Ok(Self::new(value)),
+                    },
+                )
             }
         }
     };
@@ -1428,7 +1302,6 @@ mod tests {
             .to_string(),
             "division by zero in Price"
         );
-        assert_eq!(Error::InvalidFloat.to_string(), "invalid float value");
         assert_eq!(Error::InvalidPrice.to_string(), "invalid price value");
         assert_eq!(Error::InvalidLeverage.to_string(), "invalid leverage value");
         assert_eq!(
@@ -1501,7 +1374,7 @@ mod tests {
 
         assert_eq!(one.to_decimal(), Decimal::ONE);
         assert_eq!(
-            TestUnsigned::from_f64(1.0)
+            TestUnsigned::from_str("1.0")
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::ONE
@@ -1524,17 +1397,12 @@ mod tests {
             Decimal::from(2)
         );
         assert_eq!(
-            one.checked_mul_f64(2.5)
+            TestUnsigned::from_str("2.5")
+                .expect("must be valid")
+                .checked_mul_u64(1)
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::from_str_exact("2.5").expect("must be valid")
-        );
-        assert_eq!(one.checked_mul_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(
-            one.checked_mul_f64(-1.0),
-            Err(Error::Negative {
-                param: ParamKind::Quantity
-            })
         );
 
         assert_eq!(
@@ -1559,19 +1427,6 @@ mod tests {
             one.checked_div_u64(2).expect("must be valid").to_decimal(),
             Decimal::from_str_exact("0.5").expect("must be valid")
         );
-        assert_eq!(
-            one.checked_div_f64(0.0),
-            Err(Error::DivisionByZero {
-                param: ParamKind::Quantity
-            })
-        );
-        assert_eq!(one.checked_div_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(
-            one.checked_div_f64(-1.0),
-            Err(Error::Negative {
-                param: ParamKind::Quantity
-            })
-        );
 
         assert_eq!(
             one.checked_rem_i64(0),
@@ -1592,23 +1447,6 @@ mod tests {
             })
         );
         assert_eq!(
-            one.checked_rem_f64(0.0),
-            Err(Error::DivisionByZero {
-                param: ParamKind::Quantity
-            })
-        );
-        assert_eq!(one.checked_rem_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(
-            one.checked_rem_f64(-1.0),
-            Err(Error::Negative {
-                param: ParamKind::Quantity
-            })
-        );
-        assert_eq!(
-            TestUnsigned::from_f64(f64::INFINITY),
-            Err(Error::InvalidFloat)
-        );
-        assert_eq!(
             TestUnsigned::from_str("abc"),
             Err(Error::InvalidFormat {
                 param: ParamKind::Quantity,
@@ -1621,10 +1459,6 @@ mod tests {
                 param: ParamKind::Quantity,
                 input: "bad".into()
             })
-        );
-        assert_eq!(
-            TestUnsigned::from_f64_rounded(f64::NAN, 2, RoundingStrategy::DEFAULT),
-            Err(Error::InvalidFloat)
         );
         assert_eq!(
             one.checked_sub(TestUnsigned(Decimal::MAX)),
@@ -1643,12 +1477,6 @@ mod tests {
             Decimal::from_str_exact("0.5").expect("must be valid")
         );
         assert_eq!(
-            one.checked_div_f64(2.0)
-                .expect("must be valid")
-                .to_decimal(),
-            Decimal::from_str_exact("0.5").expect("must be valid")
-        );
-        assert_eq!(
             two.checked_rem_i64(2).expect("must be valid").to_decimal(),
             Decimal::ZERO
         );
@@ -1657,9 +1485,7 @@ mod tests {
             Decimal::ZERO
         );
         assert_eq!(
-            one.checked_rem_f64(0.5)
-                .expect("must be valid")
-                .to_decimal(),
+            one.checked_rem_u64(1).expect("must be valid").to_decimal(),
             Decimal::ZERO
         );
     }
@@ -1682,20 +1508,7 @@ mod tests {
             })
         );
         assert_eq!(
-            value.checked_rem_f64(0.0),
-            Err(Error::DivisionByZero {
-                param: ParamKind::Price
-            })
-        );
-        assert_eq!(value.checked_div_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(value.checked_rem_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(value.checked_mul_f64(f64::NAN), Err(Error::InvalidFloat));
-        assert_eq!(
-            TestSigned::from_f64(f64::NEG_INFINITY),
-            Err(Error::InvalidFloat)
-        );
-        assert_eq!(
-            TestSigned::from_f64(1.25)
+            TestSigned::from_str("1.25")
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::from_str_exact("1.25").expect("must be valid")
@@ -1715,10 +1528,6 @@ mod tests {
             })
         );
         assert_eq!(
-            TestSigned::from_f64_rounded(f64::NAN, 2, RoundingStrategy::DEFAULT),
-            Err(Error::InvalidFloat)
-        );
-        assert_eq!(
             value.checked_div_i64(0),
             Err(Error::DivisionByZero {
                 param: ParamKind::Price
@@ -1726,12 +1535,6 @@ mod tests {
         );
         assert_eq!(
             value.checked_div_u64(0),
-            Err(Error::DivisionByZero {
-                param: ParamKind::Price
-            })
-        );
-        assert_eq!(
-            value.checked_div_f64(0.0),
             Err(Error::DivisionByZero {
                 param: ParamKind::Price
             })
@@ -1752,13 +1555,6 @@ mod tests {
         );
         assert_eq!(
             value
-                .checked_div_f64(2.0)
-                .expect("must be valid")
-                .to_decimal(),
-            Decimal::from_str_exact("2.5").expect("must be valid")
-        );
-        assert_eq!(
-            value
                 .checked_rem_i64(2)
                 .expect("must be valid")
                 .to_decimal(),
@@ -1771,13 +1567,31 @@ mod tests {
                 .to_decimal(),
             Decimal::ONE
         );
-        assert_eq!(
-            value
-                .checked_rem_f64(2.0)
-                .expect("must be valid")
-                .to_decimal(),
-            Decimal::ONE
-        );
+    }
+
+    #[test]
+    fn rounded_text_accepts_equivalent_decimal_spellings() {
+        let expected = Decimal::from(100_000_000_000_i64);
+        for scale in [2, 18] {
+            for text in [
+                "100000000000.000000000000000000",
+                "100_000_000_000.00",
+                "1e11",
+            ] {
+                assert_eq!(
+                    TestUnsigned::from_str_rounded(text, scale, RoundingStrategy::Down)
+                        .map(|value| value.to_decimal()),
+                    Ok(expected),
+                    "{text}"
+                );
+                assert_eq!(
+                    TestSigned::from_str_rounded(text, scale, RoundingStrategy::Down)
+                        .map(|value| value.to_decimal()),
+                    Ok(expected),
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1789,7 +1603,7 @@ mod tests {
             Decimal::from_str_exact("123.12").expect("must be valid")
         );
         assert_eq!(
-            TestUnsigned::from_f64_rounded(123.125, 2, RoundingStrategy::MidpointAwayFromZero)
+            TestUnsigned::from_str_rounded("123.125", 2, RoundingStrategy::MidpointAwayFromZero)
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::from_str_exact("123.13").expect("must be valid")
@@ -1821,7 +1635,7 @@ mod tests {
             Decimal::from_str_exact("-123.46").expect("must be valid")
         );
         assert_eq!(
-            TestSigned::from_f64_rounded(123.456, 2, RoundingStrategy::CONSERVATIVE_PROFIT)
+            TestSigned::from_str_rounded("123.456", 2, RoundingStrategy::CONSERVATIVE_PROFIT)
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::from_str_exact("123.45").expect("must be valid")
@@ -1883,7 +1697,9 @@ mod tests {
             Decimal::from(6)
         );
         assert_eq!(
-            two.checked_mul_f64(1.5)
+            TestSigned::from_str("1.5")
+                .expect("must be valid")
+                .checked_mul_i64(2)
                 .expect("must be valid")
                 .to_decimal(),
             Decimal::from_str_exact("3").expect("must be valid")
@@ -1930,4 +1746,43 @@ mod tests {
 
     test_value_type_common_methods!(unsigned: TestUnsigned, test_unsigned_common_methods, "123.45");
     test_value_type_common_methods!(signed: TestSigned, test_signed_common_methods, "42.75", "-10.25");
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn deserialization_preserves_exact_values_and_domain_constraints() {
+        use super::{Asset, Leverage};
+        for json in ["1.5", "1e-3", "18446744073709551616", r#""1e-29""#] {
+            assert!(serde_json::from_str::<Pnl>(json).is_err(), "{json}");
+            assert!(serde_json::from_str::<Quantity>(json).is_err(), "{json}");
+        }
+        for json in ["-1", r#""-1""#] {
+            assert!(serde_json::from_str::<Quantity>(json).is_err());
+        }
+        for json in ["0", "9", "30001"] {
+            assert!(serde_json::from_str::<Leverage>(json).is_err());
+        }
+        assert!(serde_json::from_str::<Asset>(r#"" ""#).is_err());
+        let exact = Quantity::from_str("1.0000000000000000000000000001").expect("valid");
+        let text = serde_json::to_string(&exact).expect("serialize");
+        assert_eq!(
+            serde_json::from_str::<Quantity>(&text).expect("exact text"),
+            exact
+        );
+        assert_eq!(
+            serde_json::from_str::<Pnl>("-123")
+                .expect("integer")
+                .to_string(),
+            "-123"
+        );
+        assert_eq!(
+            serde_json::from_str::<Leverage>("11").expect("raw").raw(),
+            11
+        );
+        assert_eq!(
+            serde_json::from_str::<Asset>(r#""EUR""#)
+                .expect("asset")
+                .as_ref(),
+            "EUR"
+        );
+    }
 }

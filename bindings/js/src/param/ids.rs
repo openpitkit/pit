@@ -53,7 +53,11 @@ impl JsAccountId {
     ///
     /// Throws `AccountIdError` when `value` is empty or whitespace-only.
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsAccountId, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsAccountId, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         match AccountId::from_str(value) {
             Ok(inner) => Ok(Self { inner }),
             Err(error) => Err(account_id_error_to_js(&error.to_string())),
@@ -146,7 +150,11 @@ impl JsAccountGroupId {
     ///
     /// Throws `ParamError` when `value` is empty or whitespace-only.
     #[wasm_bindgen(js_name = fromString)]
-    pub fn from_string(value: &str) -> Result<JsAccountGroupId, JsValue> {
+    pub fn from_string(
+        #[wasm_bindgen(unchecked_param_type = "string")] value: JsValue,
+    ) -> Result<JsAccountGroupId, JsValue> {
+        let value = crate::domain::require_string(&value, "value")?;
+        let value = value.as_str();
         match AccountGroupId::from_str(value) {
             Ok(inner) => Ok(Self { inner }),
             Err(error) => Err(make_error(

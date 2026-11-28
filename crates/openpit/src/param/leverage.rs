@@ -24,7 +24,22 @@ use std::fmt::{Display, Formatter};
 /// Stored internally as fixed-point with scale `10`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Leverage(u16);
+pub struct Leverage(
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "deserialize_leverage"))] u16,
+);
+
+#[cfg(feature = "serde")]
+fn deserialize_leverage<'de, Deserializer>(
+    deserializer: Deserializer,
+) -> Result<u16, Deserializer::Error>
+where
+    Deserializer: serde::Deserializer<'de>,
+{
+    let raw = <u16 as serde::Deserialize>::deserialize(deserializer)?;
+    Leverage::from_raw(raw)
+        .map(|leverage| leverage.0)
+        .map_err(serde::de::Error::custom)
+}
 
 impl Leverage {
     /// Fixed-point scale for internal leverage storage.
@@ -82,10 +97,29 @@ impl Leverage {
     /// Returns [`Error::InvalidLeverage`] when `multiplier` is outside
     /// `1..=3000`.
     pub fn from_u16(multiplier: u16) -> Result<Self, Error> {
-        let raw = multiplier.checked_mul(Self::SCALE).ok_or(Error::Overflow {
-            param: ParamKind::Leverage,
-        })?;
-        Self::from_raw(raw)
+        if !(Self::MIN..=Self::MAX).contains(&multiplier) {
+            return Err(Error::InvalidLeverage);
+        }
+        Self::from_raw(multiplier * Self::SCALE)
+    }
+
+    /// Reads an exact multiplier without a floating-point conversion.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidLeverage`] for malformed, out-of-range or
+    /// off-step input.
+    #[allow(clippy::should_implement_trait)]
+    pub fn from_str(text: &str) -> Result<Self, Error> {
+        let value = super::decimal_text::parse_exact(text, ParamKind::Leverage)
+            .map_err(|_| Error::InvalidLeverage)?
+            .normalize();
+        let raw = match value.scale() {
+            0 => value.mantissa() * i128::from(Self::SCALE),
+            1 => value.mantissa(),
+            _ => return Err(Error::InvalidLeverage),
+        };
+        Self::from_raw(u16::try_from(raw).map_err(|_| Error::InvalidLeverage)?)
     }
 
     /// Creates leverage from floating-point multiplier.
@@ -114,7 +148,7 @@ impl Leverage {
 
         let scaled = multiplier * f64::from(Self::SCALE);
         let rounded = scaled.round();
-        if (scaled - rounded).abs() > 1e-9 {
+        if rounded / f64::from(Self::SCALE) != multiplier {
             return Err(Error::InvalidLeverage);
         }
 
@@ -195,7 +229,35 @@ impl Display for Leverage {
 #[cfg(test)]
 mod tests {
     use super::Leverage;
-    use crate::param::{Error, Notional, ParamKind};
+    use crate::param::{Error, Notional};
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_json_roundtrip_and_validation() {
+        let leverage = Leverage::from_raw(11).unwrap();
+        let json = serde_json::to_string(&leverage).unwrap();
+        assert_eq!(json, "11");
+        assert_eq!(serde_json::from_str::<Leverage>(&json).unwrap(), leverage);
+        for raw in [0, 9, 30001] {
+            assert!(serde_json::from_str::<Leverage>(&raw.to_string()).is_err());
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn serde_newtype_deserialization_and_validation() {
+        use crate::param::asset::serde_test::NewtypeDeserializer;
+        use serde::de::IntoDeserializer;
+        use serde::Deserialize;
+
+        assert_eq!(
+            Leverage::deserialize(NewtypeDeserializer(11u16.into_deserializer())).unwrap(),
+            Leverage::from_raw(11).unwrap(),
+        );
+        for raw in [0u16, 9, 30001] {
+            assert!(Leverage::deserialize(NewtypeDeserializer(raw.into_deserializer())).is_err());
+        }
+    }
 
     #[test]
     fn from_u16_creates_valid_leverage() {
@@ -244,6 +306,16 @@ mod tests {
     }
 
     #[test]
+    fn leverage_text_is_exact() {
+        for text in ["1.1", "11e-1", "1.100"] {
+            assert_eq!(Leverage::from_str(text), Leverage::from_raw(11));
+        }
+        for text in ["1.10000000000000000001", "1.11", "-1", "3000.1", "NaN"] {
+            assert_eq!(Leverage::from_str(text), Err(Error::InvalidLeverage));
+        }
+    }
+
+    #[test]
     fn from_u16_rejects_zero() {
         assert_eq!(Leverage::from_u16(0), Err(Error::InvalidLeverage));
     }
@@ -254,13 +326,10 @@ mod tests {
     }
 
     #[test]
-    fn from_u16_reports_overflow() {
-        assert_eq!(
-            Leverage::from_u16(7000),
-            Err(Error::Overflow {
-                param: ParamKind::Leverage
-            })
-        );
+    fn from_u16_rejects_multipliers_before_scaling() {
+        for multiplier in [6554, 7000, u16::MAX] {
+            assert_eq!(Leverage::from_u16(multiplier), Err(Error::InvalidLeverage));
+        }
     }
 
     #[test]
@@ -283,6 +352,7 @@ mod tests {
             0.0_f64,
             0.9_f64,
             1.11_f64,
+            1.1_f64.next_up(),
             3000.1_f64,
             f64::NAN,
             f64::INFINITY,

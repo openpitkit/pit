@@ -31,6 +31,9 @@ from ._openpit import AccountAdjustmentBounds as _AccountAdjustmentBounds
 from ._openpit import (
     AccountAdjustmentPositionOperation as _AccountAdjustmentPositionOperation,
 )
+from ._openpit import (
+    AccountAdjustmentShortProceeds as _AccountAdjustmentShortProceeds,
+)
 from ._openpit import PnlHaltReason
 from .core import Instrument
 from .param import (
@@ -119,6 +122,40 @@ class Amount(_AccountAdjustmentAmount):
         return _AccountAdjustmentAmount.__repr__(self)
 
 
+class ShortProceeds(_AccountAdjustmentShortProceeds):
+    """Correction of the short-sale proceeds held for an open short.
+
+    The proceeds of the part of a sale that takes a position below zero are
+    held apart from free funds, per currency, until a buy covers the short.
+    Only an asset with an open short may hold proceeds, and the resulting
+    amount must not be negative; the engine rejects the adjustment otherwise.
+    """
+
+    # @typing.override
+    def __new__(cls, *, currency: Asset, amount: AdjustmentAmount) -> ShortProceeds:
+        return _AccountAdjustmentShortProceeds.__new__(
+            cls, currency=currency, amount=amount
+        )
+
+    # @typing.override
+    @property
+    def currency(self) -> Asset:
+        """Currency the proceeds are held in."""
+        return _AccountAdjustmentShortProceeds.currency.__get__(self, type(self))
+
+    # @typing.override
+    @property
+    def amount(self) -> AdjustmentAmount:
+        """Absolute amount or delta to apply to the held proceeds."""
+        value = _AccountAdjustmentShortProceeds.amount.__get__(self, type(self))
+        if value.is_delta:
+            return AdjustmentAmount.delta(value.as_delta)
+        return AdjustmentAmount.absolute(value.as_absolute)
+
+    def __repr__(self) -> str:
+        return _AccountAdjustmentShortProceeds.__repr__(self)
+
+
 class BalanceOperation(_AccountAdjustmentBalanceOperation):
     """Direct physical balance adjustment."""
 
@@ -134,12 +171,17 @@ class BalanceOperation(_AccountAdjustmentBalanceOperation):
         asset: Asset,
         average_entry_price: Price | None = None,
         realized_pnl: Pnl | PnlHaltReason | None = None,
+        short_proceeds: ShortProceeds | None = None,
     ) -> None:
         _AccountAdjustmentBalanceOperation.asset.__set__(self, asset)
         _AccountAdjustmentBalanceOperation.average_entry_price.__set__(
             self, average_entry_price
         )
         _AccountAdjustmentBalanceOperation.realized_pnl.__set__(self, realized_pnl)
+        _AccountAdjustmentBalanceOperation.short_proceeds.__set__(
+            self,
+            _require_instance(short_proceeds, ShortProceeds, name="short_proceeds"),
+        )
 
     # @typing.override
     @property
@@ -164,6 +206,17 @@ class BalanceOperation(_AccountAdjustmentBalanceOperation):
     def realized_pnl(self) -> Pnl | PnlHaltReason | None:
         """Optional account-currency realized PnL replacement or halt."""
         return _AccountAdjustmentBalanceOperation.realized_pnl.__get__(self, type(self))
+
+    # @typing.override
+    @property
+    def short_proceeds(self) -> ShortProceeds | None:
+        """Optional correction of the short-sale proceeds held for the asset."""
+        value = _AccountAdjustmentBalanceOperation.short_proceeds.__get__(
+            self, type(self)
+        )
+        if value is None:
+            return None
+        return ShortProceeds(currency=value.currency, amount=value.amount)
 
     def __repr__(self) -> str:
         return _AccountAdjustmentBalanceOperation.__repr__(self)
@@ -407,4 +460,5 @@ __all__ = [
     "BalanceOperation",
     "Bounds",
     "PositionOperation",
+    "ShortProceeds",
 ]

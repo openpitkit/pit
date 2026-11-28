@@ -55,6 +55,7 @@ mod pre_trade;
 mod rejects;
 mod retirement;
 mod rollback;
+mod short_proceeds;
 mod unrealized;
 mod views;
 
@@ -400,6 +401,26 @@ fn release_account_pnl_lease<StorageFactory>(
 /// [`crate::pretrade::RejectCode::ArithmeticOverflow`] at
 /// [`crate::pretrade::RejectScope::Order`] scope.
 ///
+/// # Short sales
+///
+/// A short limit (see [`SpotFundsSettings::set_short_limit`]) admits a sale
+/// beyond inventory. The proceeds of the part of a sale that takes the
+/// position below zero are held apart from free funds, per asset and
+/// settlement currency, and only covering that short releases them. A buy
+/// within the open short is never refused for funds: it releases the share of
+/// the held proceeds in proportion to the covered quantity, the last cover
+/// releasing the rest, and settles the difference between its cost and that
+/// share in free funds, even below zero. Only the part of a buy beyond the
+/// short needs free funds. While free funds in the settlement currency are
+/// negative, a new short sale fails with
+/// [`crate::pretrade::RejectCode::ShortSaleRestriction`] in the order's limit
+/// mode. An instrument settling in its own underlying asset holds no proceeds
+/// apart. A balance adjustment corrects the held proceeds through
+/// [`crate::AccountAdjustmentShortProceeds`]; it is rejected when it would
+/// leave proceeds held for an asset without an open short or make them
+/// negative. Every change of the held proceeds is reported in
+/// [`crate::AccountOutcomeEntry::short_proceeds`].
+///
 /// Average entry price and realized PnL accounting uses the account currency
 /// resolved by the engine account registry as calculation context. The account
 /// has one PnL accumulator independent of that currency.
@@ -450,9 +471,10 @@ fn release_account_pnl_lease<StorageFactory>(
 /// Account overrides, limit modes, position limits, or P&L barriers refuse
 /// with `ConfigurationReferencesAccount`. Active holdings mutations, P&L
 /// leases, or assertions refuse with `OperationInProgress`. Nonzero holdings,
-/// a cost basis, or nonzero or halted account or position P&L refuse with
-/// `NonZeroState`. Use `Configurator::set_spot_funds_account_pnl` to zero
-/// account P&L and `Engine::apply_account_adjustment` to zero holdings and
+/// a cost basis, held short-sale proceeds, or nonzero or halted account or
+/// position P&L refuse with `NonZeroState`. Use
+/// `Configurator::set_spot_funds_account_pnl` to zero account P&L and
+/// `Engine::apply_account_adjustment` to zero holdings, short-sale proceeds and
 /// position P&L; flatten positions to clear their cost basis. On success,
 /// the policy forgets zero holdings, zero account P&L, and P&L leases. See
 /// [`Engine::retire_account`](crate::Engine::retire_account) for the
@@ -474,6 +496,8 @@ where
         as LockingPolicyFactory>::Config<SpotFundsSettings>,
     pub(super) market_orders: Option<SpotFundsMarketData<MarketDataSyncMode>>,
     pub(super) pnl: AccountPnlStorage<Sync::StorageLockingPolicyFactory>,
+    pub(super) short_proceeds:
+        short_proceeds::ShortProceedsStorage<Sync::StorageLockingPolicyFactory>,
     active_holdings_mutations:
         ActiveHoldingsMutationStorage<Sync::StorageLockingPolicyFactory>,
     pnl_leases: AccountPnlLeaseStorage<Sync::StorageLockingPolicyFactory>,
@@ -530,6 +554,8 @@ where
                 pnl_leases,
             );
         let active_holdings_mutations = storage_builder.create_shared::<AccountId, usize>();
+        let short_proceeds =
+            storage_builder.create_shared::<(AccountId, Asset), short_proceeds::ShortProceeds>();
         #[cfg(test)]
         let pnl_lease_wait_hooks =
             <Sync::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::new_shared(
@@ -554,6 +580,7 @@ where
                 as LockingPolicyFactory>::new_config(settings),
             market_orders,
             pnl,
+            short_proceeds,
             active_holdings_mutations,
             pnl_leases,
             #[cfg(test)]

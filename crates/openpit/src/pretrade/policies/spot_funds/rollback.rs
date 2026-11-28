@@ -24,11 +24,12 @@ use crate::core::sync_mode::SyncMode;
 use crate::core::{AccountControl, OperationSnapshot};
 use crate::marketdata::MarketDataSync;
 use crate::param::{AccountId, PositionSize, Price};
-use crate::pretrade::holdings::{Holdings, PositionPnlState};
+use crate::pretrade::holdings::{AdjustmentOverflowError, Holdings, PositionPnlState};
 use crate::pretrade::{AccountBlock, RejectCode};
 use crate::storage::ConfigCell;
 use crate::{Mutation, Mutations, PnlState};
 
+use super::execution::covered_part;
 use super::{
     AccountPnlEntry, AccountPnlLeaseGuard, ActiveHoldingsMutationGuard, HoldingsKey,
     SpotFundsPolicy, SPOT_FUNDS_POLICY_NAME,
@@ -289,12 +290,22 @@ where
     /// restores available up, held down, and incoming down. Reversing inverse
     /// deltas (rather than a snapshot) keeps any concurrent change on the same
     /// slot intact.
+    ///
+    /// The rollback never takes a bucket below its floor: the bucket's value
+    /// before the hold when that was negative, zero otherwise. An untouched
+    /// hold, one written over an adjustment's negative residual included,
+    /// rolls back exactly. Between the hold and its rollback another order's
+    /// fill larger than its own reservation may have drained part of this
+    /// hold; returning the full amount would then drive the bucket below the
+    /// floor and invent a residual no adjustment wrote. The position
+    /// `available + held` is unchanged either way.
     pub(super) fn register_hold_rollback(
         &self,
         mutations: &mut Mutations,
         account_control: Option<AccountControl<<Sync as SyncMode>::StorageLockingPolicyFactory>>,
         key: HoldingsKey,
         amounts: (PositionSize, PositionSize),
+        before: (PositionSize, PositionSize),
         active_mutation: ActiveHoldingsMutationGuard<
             <Sync as SyncMode>::StorageLockingPolicyFactory,
         >,
@@ -302,6 +313,8 @@ where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
         let (held_amount, incoming_amount) = amounts;
+        let held_floor = before.0.min(PositionSize::ZERO);
+        let incoming_floor = before.1.min(PositionSize::ZERO);
         let holdings_arc = self.holdings.clone();
         mutations.push(Mutation::new_engine_owned_with_guard(
             // Commit is intentionally a no-op: the hold was written
@@ -315,14 +328,23 @@ where
             || {},
             move || {
                 let rollback = || {
-                    // Use `with_mut` (not `with_mut_if_present`) because a
-                    // concurrent adjustment may have driven the slot to zero
-                    // and pruned it between hold and rollback.
+                    // A concurrent adjustment may have zeroed and pruned the
+                    // slot between hold and rollback; it then reads as zero,
+                    // nothing is taken back, and the slot stays pruned.
                     let key_for_remove = key.clone();
                     let asset_for_diagnostic = key.1.clone();
                     let became_zero = holdings_arc.with_mut(key, Holdings::zero, |slot, _| {
-                        match slot.apply_delta_rollback(-held_amount, held_amount, incoming_amount)
-                        {
+                        let undo = rollback_part(held_amount, slot.held(), held_floor).and_then(
+                            |held_back| {
+                                let incoming_back = rollback_part(
+                                    incoming_amount,
+                                    slot.incoming(),
+                                    incoming_floor,
+                                )?;
+                                slot.apply_delta_rollback(-held_back, held_back, incoming_back)
+                            },
+                        );
+                        match undo {
                             Ok(undone) => {
                                 *slot = undone;
                                 undone.is_zero()
@@ -427,6 +449,77 @@ where
             active_mutation,
         ));
     }
+}
+
+impl<Sync, MarketDataSyncMode> SpotFundsPolicy<Sync, MarketDataSyncMode>
+where
+    Sync: SyncMode,
+    Sync::StorageLockingPolicyFactory: crate::storage::LockingPolicyFactory,
+    MarketDataSyncMode: MarketDataSync,
+{
+    /// Registers the inverse of an adjustment's short-sale proceeds change.
+    ///
+    /// The inverse delta applies to whatever the proceeds hold at rollback
+    /// time, so a concurrent fill is not overwritten. Held proceeds are never
+    /// negative: when a concurrent cover already released part of what the
+    /// adjustment added, the rollback takes back only what is still held.
+    pub(super) fn register_short_proceeds_rollback(
+        &self,
+        mutations: &mut Mutations,
+        account_control: Option<AccountControl<<Sync as SyncMode>::StorageLockingPolicyFactory>>,
+        key: HoldingsKey,
+        change: super::short_proceeds::ShortProceedsChange,
+    ) where
+        <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
+    {
+        let proceeds = self.short_proceeds.clone();
+        mutations.push(Mutation::new_engine_owned(
+            || {},
+            move || {
+                let key_for_remove = key.clone();
+                let emptied = proceeds.with_mut(key, Default::default, |held, _| {
+                    let current = super::short_proceeds::held_in(held, &change.currency);
+                    let Ok(rolled_back) = current.checked_sub(change.delta) else {
+                        // Practically unreachable for real amounts. The
+                        // proceeds are left unchanged and the account is
+                        // blocked so the failure is visible end to end.
+                        record_rollback_overflow(&account_control, || {
+                            format!(
+                                "short-sale proceeds rollback overflow: asset {}, \
+                                 currency {}, held {current}, delta {}",
+                                key_for_remove.1, change.currency, change.delta,
+                            )
+                        });
+                        return held.is_empty();
+                    };
+                    let rolled_back = rolled_back.max(PositionSize::ZERO);
+                    if rolled_back.is_zero() {
+                        held.remove(&change.currency);
+                    } else {
+                        held.insert(change.currency.clone(), rolled_back);
+                    }
+                    held.is_empty()
+                });
+                if emptied {
+                    proceeds.remove_if(&key_for_remove, |held| held.is_empty());
+                }
+            },
+        ));
+    }
+}
+
+/// Returns the part of `requested` a hold rollback takes back from `bucket`
+/// without taking it below `floor`, a non-positive value:
+/// `min(requested, max(bucket - floor, 0))`.
+fn rollback_part(
+    requested: PositionSize,
+    bucket: PositionSize,
+    floor: PositionSize,
+) -> Result<PositionSize, AdjustmentOverflowError> {
+    let above_floor = bucket
+        .checked_sub(floor)
+        .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+    Ok(covered_part(requested, above_floor))
 }
 
 #[cfg(test)]

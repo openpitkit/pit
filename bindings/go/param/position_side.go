@@ -18,6 +18,7 @@
 package param
 
 import (
+	"errors"
 	"fmt"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -34,21 +35,29 @@ const (
 	PositionSideShort PositionSide = native.ParamPositionSideShort
 )
 
+// ErrInvalidPositionSide identifies a PositionSide value that is neither
+// PositionSideLong nor PositionSideShort.
+var ErrInvalidPositionSide = errors.New("param: invalid position side")
+
 // NewPositionSideFromHandle creates an optional PositionSide from a native
-// handle.
-func NewPositionSideFromHandle(v native.ParamPositionSide) optional.Option[PositionSide] {
-	switch v {
-	case native.ParamPositionSideLong:
-		return optional.Some(PositionSideLong)
-	case native.ParamPositionSideShort:
-		return optional.Some(PositionSideShort)
-	case native.ParamPositionSideNotSet:
-		return optional.None[PositionSide]()
-	default:
-		// Fail fast: an unknown native enum means the Go binding is out of
-		// sync with the C ABI.
-		panic(fmt.Sprintf("unknown native ParamPositionSide value %d", v))
+// handle. It returns an error wrapping ErrInvalidPositionSide when v is neither
+// a position side nor the native not-set value.
+func NewPositionSideFromHandle(
+	v native.ParamPositionSide,
+) (optional.Option[PositionSide], error) {
+	if v == native.ParamPositionSideNotSet {
+		return optional.None[PositionSide](), nil
 	}
+	side := PositionSide(v)
+	if !side.Valid() {
+		return optional.None[PositionSide](), fmt.Errorf("%w: %d", ErrInvalidPositionSide, v)
+	}
+	return optional.Some(side), nil
+}
+
+// Valid reports whether the value is PositionSideLong or PositionSideShort.
+func (v PositionSide) Valid() bool {
+	return v == PositionSideLong || v == PositionSideShort
 }
 
 // IsLong returns true when side is long.
@@ -61,18 +70,29 @@ func (v PositionSide) IsShort() bool {
 	return v == PositionSideShort
 }
 
-// Opposite returns the opposite position side.
-func (v PositionSide) Opposite() PositionSide {
-	if v == PositionSideLong {
-		return PositionSideShort
+// Opposite returns the opposite position side. It returns the zero
+// PositionSide and an error wrapping ErrInvalidPositionSide when the side is
+// neither PositionSideLong nor PositionSideShort.
+func (v PositionSide) Opposite() (PositionSide, error) {
+	switch v {
+	case PositionSideLong:
+		return PositionSideShort, nil
+	case PositionSideShort:
+		return PositionSideLong, nil
+	default:
+		return 0, fmt.Errorf("%w: %d", ErrInvalidPositionSide, v)
 	}
-	return PositionSideLong
 }
 
-// String returns a human-readable representation of the position side.
+// String returns a human-readable representation of the position side:
+// "long", "short", or "PositionSide(<n>)" for any other value.
 func (v PositionSide) String() string {
-	if v == PositionSideLong {
+	switch v {
+	case PositionSideLong:
 		return "long"
+	case PositionSideShort:
+		return "short"
+	default:
+		return fmt.Sprintf("PositionSide(%d)", uint8(v))
 	}
-	return "short"
 }

@@ -25,7 +25,7 @@ use crate::OpenPitStringView;
 use openpit::param::{Asset, Price};
 use openpit::{
     AccountAdjustmentOutcome, AccountOutcomeEntry, AccountPnlOutcome, OutcomeAmount, PnlHaltReason,
-    PnlOutcome, PnlOutcomeAmount, PnlState, PolicyGroupId,
+    PnlOutcome, PnlOutcomeAmount, PnlState, PolicyGroupId, ShortProceedsOutcome,
 };
 
 /// A delta/absolute pair for one position field.
@@ -43,6 +43,22 @@ pub struct OpenPitOutcomeAmount {
 define_optional!(
     optional = OpenPitOutcomeAmountOptional,
     value = OpenPitOutcomeAmount
+);
+
+/// Short-sale proceeds of one asset's open short in one currency.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct OpenPitShortProceedsOutcome {
+    /// Currency the proceeds are held in: the settlement asset of the sales
+    /// that produced them.
+    pub currency: OpenPitStringView,
+    /// Change of the held proceeds and their amount after the operation.
+    pub amount: OpenPitOutcomeAmount,
+}
+
+define_optional!(
+    optional = OpenPitShortProceedsOutcomeOptional,
+    value = OpenPitShortProceedsOutcome
 );
 
 /// An account-currency delta/absolute pair for realized PnL.
@@ -201,6 +217,16 @@ pub struct OpenPitAccountOutcomeEntry {
     /// slot even when it is traded against multiple quote currencies. Unset
     /// means the average was not tracked or not emitted.
     pub average_entry_price: OpenPitParamPriceOptional,
+    /// Change of the short-sale proceeds held for this asset's open short in
+    /// one currency; unset when the operation left them unchanged.
+    ///
+    /// Proceeds of the part of a sale that takes the position below zero are
+    /// held apart from free funds and released to them, in proportion to the
+    /// covered quantity, when a buy covers the short. When one operation
+    /// changes the proceeds in several currencies, the first currency is
+    /// reported on this entry and each further currency on an additional
+    /// entry for the same asset that carries only this field.
+    pub short_proceeds: OpenPitShortProceedsOutcomeOptional,
 }
 
 /// Account position outcome with the group tag of the business entity that
@@ -308,6 +334,21 @@ fn export_price_optional(value: Option<Price>) -> OpenPitParamPriceOptional {
     }
 }
 
+fn export_short_proceeds_optional(
+    value: Option<&ShortProceedsOutcome>,
+) -> OpenPitShortProceedsOutcomeOptional {
+    match value {
+        Some(proceeds) => OpenPitShortProceedsOutcomeOptional {
+            value: OpenPitShortProceedsOutcome {
+                currency: OpenPitStringView::from_utf8(proceeds.currency.as_ref()),
+                amount: export_outcome_amount(&proceeds.amount),
+            },
+            is_set: true,
+        },
+        None => OpenPitShortProceedsOutcomeOptional::default(),
+    }
+}
+
 fn export_outcome_entry(value: &AccountOutcomeEntry) -> OpenPitAccountOutcomeEntry {
     OpenPitAccountOutcomeEntry {
         asset: OpenPitStringView::from_utf8(value.asset.as_ref()),
@@ -316,6 +357,7 @@ fn export_outcome_entry(value: &AccountOutcomeEntry) -> OpenPitAccountOutcomeEnt
         incoming: export_outcome_amount_optional(value.incoming.as_ref()),
         realized_pnl: export_pnl_outcome_optional(value.realized_pnl.as_ref()),
         average_entry_price: export_price_optional(value.average_entry_price),
+        short_proceeds: export_short_proceeds_optional(value.short_proceeds.as_ref()),
     }
 }
 
@@ -393,6 +435,23 @@ fn import_pnl_outcome_optional(
     Ok(Some(import_pnl_outcome(&value.value)?))
 }
 
+fn import_short_proceeds_optional(
+    value: &OpenPitShortProceedsOutcomeOptional,
+) -> Result<Option<ShortProceedsOutcome>, String> {
+    if !value.is_set {
+        return Ok(None);
+    }
+    let currency = crate::instrument::parse_asset_view(
+        value.value.currency,
+        "outcome entry short_proceeds.currency",
+    )?
+    .ok_or_else(|| "outcome entry short_proceeds.currency is not set".to_owned())?;
+    Ok(Some(ShortProceedsOutcome {
+        currency,
+        amount: import_outcome_amount(&value.value.amount)?,
+    }))
+}
+
 impl OpenPitAccountOutcomeEntry {
     /// Imports this view into an owned [`AccountOutcomeEntry`].
     ///
@@ -420,6 +479,7 @@ impl OpenPitAccountOutcomeEntry {
             } else {
                 None
             },
+            short_proceeds: import_short_proceeds_optional(&self.short_proceeds)?,
         })
     }
 }
@@ -933,6 +993,37 @@ mod tests {
             amount: OpenPitPnlOutcomeAmountOptional::default(),
         });
         assert_eq!(imported, Err("invalid PnL halt reason code 255".to_owned()));
+    }
+
+    #[test]
+    fn short_proceeds_round_trip_through_the_outcome_entry() {
+        let size = |value: &str| openpit::param::PositionSize::from_str(value).expect("valid");
+        let entry = AccountOutcomeEntry {
+            asset: Asset::new("AAPL").expect("valid"),
+            balance: None,
+            held: None,
+            incoming: None,
+            realized_pnl: None,
+            average_entry_price: None,
+            short_proceeds: Some(ShortProceedsOutcome {
+                currency: Asset::new("USD").expect("valid"),
+                amount: OutcomeAmount {
+                    delta: size("-12.5"),
+                    absolute: size("87.5"),
+                },
+            }),
+        };
+        assert_eq!(export_outcome_entry(&entry).to_entry(), Ok(entry));
+
+        let mut missing_currency = OpenPitAccountOutcomeEntry {
+            asset: OpenPitStringView::from_utf8("AAPL"),
+            ..OpenPitAccountOutcomeEntry::default()
+        };
+        missing_currency.short_proceeds.is_set = true;
+        assert_eq!(
+            missing_currency.to_entry(),
+            Err("outcome entry short_proceeds.currency is not set".to_owned())
+        );
     }
 
     #[test]

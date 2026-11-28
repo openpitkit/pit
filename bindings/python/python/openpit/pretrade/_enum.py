@@ -211,7 +211,7 @@ RejectCode.ACCOUNT_ADJUSTMENT_BOUNDS_EXCEEDED.__doc__ = (
     "An account adjustment would violate its configured bounds."
 )
 RejectCode.ARITHMETIC_OVERFLOW.__doc__ = (
-    "Underlying decimal arithmetic overflowed during evaluation."
+    "Decimal overflow or loss of required precision."
 )
 RejectCode.CUSTOM.__doc__ = (
     "Custom reject code, depends on policy implementation."

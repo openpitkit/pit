@@ -17,7 +17,13 @@
 
 package param
 
-import "go.openpit.dev/openpit/internal/native"
+import (
+	"errors"
+	"fmt"
+
+	"go.openpit.dev/openpit/internal/native"
+	"go.openpit.dev/openpit/pkg/optional"
+)
 
 // PositionEffect is fill effect on position.
 type PositionEffect native.ParamPositionEffect
@@ -29,9 +35,39 @@ const (
 	PositionEffectClose PositionEffect = native.ParamPositionEffectClose
 )
 
-func (v PositionEffect) String() string {
-	if v == PositionEffectOpen {
-		return "open"
+// ErrInvalidPositionEffect identifies a PositionEffect value that is neither
+// PositionEffectOpen nor PositionEffectClose.
+var ErrInvalidPositionEffect = errors.New("param: invalid position effect")
+
+// NewPositionEffectFromHandle creates an optional PositionEffect from a native
+// handle. It returns an error wrapping ErrInvalidPositionEffect when v is
+// neither a position effect nor the native not-set value.
+func NewPositionEffectFromHandle(
+	v native.ParamPositionEffect,
+) (optional.Option[PositionEffect], error) {
+	if v == native.ParamPositionEffectNotSet {
+		return optional.None[PositionEffect](), nil
 	}
-	return "close"
+
+	effect := PositionEffect(v)
+	if !effect.Valid() {
+		return optional.None[PositionEffect](), fmt.Errorf("%w: %d", ErrInvalidPositionEffect, v)
+	}
+	return optional.Some(effect), nil
+}
+
+// Valid reports whether the value is PositionEffectOpen or PositionEffectClose.
+func (v PositionEffect) Valid() bool {
+	return v == PositionEffectOpen || v == PositionEffectClose
+}
+
+func (v PositionEffect) String() string {
+	switch v {
+	case PositionEffectOpen:
+		return "open"
+	case PositionEffectClose:
+		return "close"
+	default:
+		return fmt.Sprintf("PositionEffect(%d)", uint8(v))
+	}
 }

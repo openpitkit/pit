@@ -19,6 +19,8 @@ package param
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -96,11 +98,11 @@ func TestSideHelpers(t *testing.T) {
 	if !SideBuy.IsBuy() || SideBuy.IsSell() {
 		t.Fatal("SideBuy helpers returned invalid flags")
 	}
-	if SideBuy.Opposite() != SideSell {
-		t.Fatalf("SideBuy.Opposite() = %v, want %v", SideBuy.Opposite(), SideSell)
+	if got, err := SideBuy.Opposite(); err != nil || got != SideSell {
+		t.Fatalf("SideBuy.Opposite() = %v, %v, want SideSell", got, err)
 	}
-	if SideBuy.Sign() != 1 {
-		t.Fatalf("SideBuy.Sign() = %d, want %d", SideBuy.Sign(), 1)
+	if got, err := SideBuy.Sign(); err != nil || got != 1 {
+		t.Fatalf("SideBuy.Sign() = %v, %v, want 1", got, err)
 	}
 	if got := SideBuy.String(); got != "buy" {
 		t.Fatalf("SideBuy.String() = %q, want %q", got, "buy")
@@ -112,11 +114,11 @@ func TestSideHelpers(t *testing.T) {
 	if SideSell.IsBuy() || !SideSell.IsSell() {
 		t.Fatal("SideSell helpers returned invalid flags")
 	}
-	if SideSell.Opposite() != SideBuy {
-		t.Fatalf("SideSell.Opposite() = %v, want %v", SideSell.Opposite(), SideBuy)
+	if got, err := SideSell.Opposite(); err != nil || got != SideBuy {
+		t.Fatalf("SideSell.Opposite() = %v, %v, want SideBuy", got, err)
 	}
-	if SideSell.Sign() != -1 {
-		t.Fatalf("SideSell.Sign() = %d, want %d", SideSell.Sign(), -1)
+	if got, err := SideSell.Sign(); err != nil || got != -1 {
+		t.Fatalf("SideSell.Sign() = %v, %v, want -1", got, err)
 	}
 	if got := SideSell.String(); got != "sell" {
 		t.Fatalf("SideSell.String() = %q, want %q", got, "sell")
@@ -129,12 +131,19 @@ func TestSideHelpers(t *testing.T) {
 func TestNewSideFromHandle(t *testing.T) {
 	t.Parallel()
 
-	unset := NewSideFromHandle(native.ParamSideNotSet)
+	unset, err := NewSideFromHandle(native.ParamSideNotSet)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if unset.IsSet() {
 		t.Fatal("not-set native side should map to empty option")
 	}
 
-	buy, ok := NewSideFromHandle(native.ParamSideBuy).Get()
+	side, err := NewSideFromHandle(native.ParamSideBuy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buy, ok := side.Get()
 	if !ok {
 		t.Fatal("buy side should be set")
 	}
@@ -143,16 +152,30 @@ func TestNewSideFromHandle(t *testing.T) {
 	}
 }
 
-func TestNewSideFromHandlePanicsOnUnknown(t *testing.T) {
+func TestUnknownDirectionsKeepTheirValueInDiagnostics(t *testing.T) {
 	t.Parallel()
 
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for unknown native side")
-		}
-	}()
+	if got := Side(200).String(); got != "Side(200)" {
+		t.Errorf("unknown side rendered as %q", got)
+	}
+	if got := PositionSide(200).String(); got != "PositionSide(200)" {
+		t.Errorf("unknown position side rendered as %q", got)
+	}
+	if got := PositionEffect(200).String(); got != "PositionEffect(200)" {
+		t.Errorf("unknown position effect rendered as %q", got)
+	}
+}
 
-	_ = NewSideFromHandle(native.ParamSide(200))
+func TestInvalidSideReturnsError(t *testing.T) {
+	if _, err := NewSideFromHandle(native.ParamSide(200)); !errors.Is(err, ErrInvalidSide) {
+		t.Fatal(err)
+	}
+	if _, err := Side(200).Opposite(); !errors.Is(err, ErrInvalidSide) {
+		t.Fatal(err)
+	}
+	if _, err := Side(200).Sign(); !errors.Is(err, ErrInvalidSide) {
+		t.Fatal(err)
+	}
 }
 
 func TestPositionSideHelpers(t *testing.T) {
@@ -161,12 +184,8 @@ func TestPositionSideHelpers(t *testing.T) {
 	if !PositionSideLong.IsLong() || PositionSideLong.IsShort() {
 		t.Fatal("PositionSideLong helpers returned invalid flags")
 	}
-	if PositionSideLong.Opposite() != PositionSideShort {
-		t.Fatalf(
-			"PositionSideLong.Opposite() = %v, want %v",
-			PositionSideLong.Opposite(),
-			PositionSideShort,
-		)
+	if got, err := PositionSideLong.Opposite(); err != nil || got != PositionSideShort {
+		t.Fatalf("PositionSideLong.Opposite() = %v, %v, want PositionSideShort", got, err)
 	}
 	if got := PositionSideLong.String(); got != "long" {
 		t.Fatalf("PositionSideLong.String() = %q, want %q", got, "long")
@@ -175,28 +194,21 @@ func TestPositionSideHelpers(t *testing.T) {
 	if PositionSideShort.IsLong() || !PositionSideShort.IsShort() {
 		t.Fatal("PositionSideShort helpers returned invalid flags")
 	}
-	if PositionSideShort.Opposite() != PositionSideLong {
-		t.Fatalf(
-			"PositionSideShort.Opposite() = %v, want %v",
-			PositionSideShort.Opposite(),
-			PositionSideLong,
-		)
+	if got, err := PositionSideShort.Opposite(); err != nil || got != PositionSideLong {
+		t.Fatalf("PositionSideShort.Opposite() = %v, %v, want PositionSideLong", got, err)
 	}
 	if got := PositionSideShort.String(); got != "short" {
 		t.Fatalf("PositionSideShort.String() = %q, want %q", got, "short")
 	}
 }
 
-func TestNewPositionSideFromHandlePanicsOnUnknown(t *testing.T) {
-	t.Parallel()
-
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for unknown native position side")
-		}
-	}()
-
-	_ = NewPositionSideFromHandle(native.ParamPositionSide(200))
+func TestInvalidPositionSideReturnsError(t *testing.T) {
+	if _, err := NewPositionSideFromHandle(native.ParamPositionSide(200)); !errors.Is(err, ErrInvalidPositionSide) {
+		t.Fatal(err)
+	}
+	if _, err := PositionSide(200).Opposite(); !errors.Is(err, ErrInvalidPositionSide) {
+		t.Fatal(err)
+	}
 }
 
 func TestPositionEffectString(t *testing.T) {
@@ -210,6 +222,38 @@ func TestPositionEffectString(t *testing.T) {
 	}
 }
 
+func TestNewPositionEffectFromHandle(t *testing.T) {
+	t.Parallel()
+
+	for _, effect := range []PositionEffect{PositionEffectOpen, PositionEffectClose} {
+		if !effect.Valid() {
+			t.Fatalf("%v.Valid() = false, want true", effect)
+		}
+		option, err := NewPositionEffectFromHandle(native.ParamPositionEffect(effect))
+		if got, ok := option.Get(); err != nil || !ok || got != effect {
+			t.Fatalf("NewPositionEffectFromHandle(%v) = %v, %v", effect, option, err)
+		}
+	}
+	if option, err := NewPositionEffectFromHandle(native.ParamPositionEffectNotSet); err != nil || option.IsSet() {
+		t.Fatalf("NewPositionEffectFromHandle(not-set) = %v, %v, want None, nil", option, err)
+	}
+	if PositionEffect(native.ParamPositionEffectNotSet).Valid() {
+		t.Fatal("PositionEffect(not-set).Valid() = true, want false")
+	}
+	for _, raw := range []native.ParamPositionEffect{7, 200, 255} {
+		if PositionEffect(raw).Valid() {
+			t.Fatalf("PositionEffect(%d).Valid() = true, want false", raw)
+		}
+		option, err := NewPositionEffectFromHandle(raw)
+		if !errors.Is(err, ErrInvalidPositionEffect) || option.IsSet() {
+			t.Fatalf("NewPositionEffectFromHandle(%d) = %v, %v, want None, ErrInvalidPositionEffect", raw, option, err)
+		}
+		if !strings.Contains(err.Error(), fmt.Sprint(raw)) {
+			t.Fatalf("error = %q, want numeric value %d", err, raw)
+		}
+	}
+}
+
 func TestFillTypeStrings(t *testing.T) {
 	t.Parallel()
 
@@ -219,6 +263,7 @@ func TestFillTypeStrings(t *testing.T) {
 		FillTypeAutoDeleverage: "AUTO_DELEVERAGE",
 		FillTypeSettlement:     "SETTLEMENT",
 		FillTypeFunding:        "FUNDING",
+		FillType(200):          "FillType(200)",
 	}
 	for fillType, want := range tests {
 		if got := fillType.String(); got != want {
@@ -240,6 +285,7 @@ func TestParamKindStrings(t *testing.T) {
 		KindPositionSize: "PositionSize",
 		KindFee:          "Fee",
 		KindLeverage:     "Leverage",
+		Kind(200):        "Kind(200)",
 	}
 	for kind, want := range tests {
 		if got := kind.String(); got != want {
@@ -263,8 +309,8 @@ func TestRoundingStrategyStringAndNative(t *testing.T) {
 	if got := RoundingStrategyDown.String(); got != "Down" {
 		t.Fatalf("down String() = %q, want %q", got, "Down")
 	}
-	if got := RoundingStrategy(255).String(); got != "Unknown" {
-		t.Fatalf("unknown String() = %q, want %q", got, "Unknown")
+	if got := RoundingStrategy(255).String(); got != "RoundingStrategy(255)" {
+		t.Fatalf("unknown String() = %q, want %q", got, "RoundingStrategy(255)")
 	}
 	if got := RoundingStrategyUp.native(); got != native.ParamRoundingStrategyUp {
 		t.Fatalf("native() = %v, want %v", got, native.ParamRoundingStrategyUp)

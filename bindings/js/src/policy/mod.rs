@@ -48,20 +48,20 @@ use openpit::pretrade::{
 };
 use openpit::{
     AccountAdjustmentContext, AccountOutcomeEntry, Mutation, Mutations, OutcomeAmount, PnlOutcome,
-    PnlOutcomeAmount,
+    PnlOutcomeAmount, ShortProceedsOutcome,
 };
 use wasm_bindgen::prelude::*;
 
 use crate::context::{JsAccountAdjustmentContext, JsContext, JsPostTradeContext};
 use crate::domain::{
-    extract_cloned_wrapper, is_plain_object, parse_asset, resolve_pnl, resolve_position_size,
-    resolve_price,
+    extract_cloned_wrapper, is_plain_object, parse_asset, reject_unknown_keys, resolve_pnl,
+    resolve_position_size, resolve_price,
 };
 use crate::engine::{AccountAdjustment, EngineLocking, ExecutionReport, Order};
 use crate::error::{internal_error, make_error, policy_callback_error, ErrorKind};
 use crate::outcome::{
     JsAccountOutcomeEntry, JsAccountPnlOutcome, JsOutcomeAmount, JsPnlHaltReason, JsPnlOutcome,
-    JsPnlOutcomeAmount,
+    JsPnlOutcomeAmount, JsShortProceedsOutcome,
 };
 use crate::param::ids::JsAccountId;
 use crate::reject::{parse_reject_code, JsAccountBlock};
@@ -176,6 +176,13 @@ export interface PolicyAccountOutcomeEntry {
   incoming?: OutcomeAmount | PolicyOutcomeAmount;
   realizedPnl?: PnlOutcome | PolicyPnlOutcome;
   averageEntryPrice?: Price | string | number | bigint;
+  shortProceeds?: ShortProceedsOutcome | PolicyShortProceedsOutcome;
+}
+
+/** Plain-object form of a short-sale proceeds outcome. */
+export interface PolicyShortProceedsOutcome {
+  currency: string;
+  amount: OutcomeAmount | PolicyOutcomeAmount;
 }
 
 /**
@@ -1357,10 +1364,11 @@ fn apply_policy_decision(
 ///
 /// # Errors
 ///
-/// Returns a `TypeError` for a malformed iterable, a missing required field,
-/// or a wrong type, `RangeError` for invalid scope, mode, or numeric bounds,
-/// `ParamError` for an invalid domain value, or `AssetError` for an invalid
-/// outcome asset.
+/// Returns a `TypeError` for a malformed iterable, a missing required field, a
+/// wrong type, or a fractional or non-finite money number, `RangeError` for
+/// invalid scope, mode, other numeric bounds, or money integers beyond the safe
+/// range, `ParamError` for an invalid domain value, or `AssetError` for an
+/// invalid outcome asset.
 fn apply_policy_pre_trade_result(
     policy_name: &str,
     value: &JsValue,
@@ -1491,9 +1499,9 @@ fn mutation_callback_error_details(error: &JsValue, fallback: &str) -> String {
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed shape, `RangeError` for an unsupported
-/// number, `ParamError` for an invalid domain value, or `AssetError` for an
-/// invalid asset.
+/// Throws `TypeError` for a malformed shape or a fractional or non-finite money
+/// number, `RangeError` for an integer beyond the safe range, `ParamError` for
+/// an invalid domain value, or `AssetError` for an invalid asset.
 fn parse_account_outcome_entry(value: &JsValue) -> Result<AccountOutcomeEntry, JsValue> {
     if let Some(entry) = extract_cloned_wrapper::<JsAccountOutcomeEntry>(value)? {
         return entry.to_core();
@@ -1517,7 +1525,50 @@ fn parse_account_outcome_entry(value: &JsValue) -> Result<AccountOutcomeEntry, J
             Some(price) => Some(resolve_price(price)?),
             None => None,
         },
+        short_proceeds: parse_optional_short_proceeds_outcome(value, "shortProceeds")?,
     })
+}
+
+/// Parses a short-sale proceeds outcome from a wrapper or plain object.
+///
+/// A plain object with a key other than `currency` and `amount` throws
+/// `TypeError`.
+fn parse_optional_short_proceeds_outcome(
+    value: &JsValue,
+    field: &str,
+) -> Result<Option<ShortProceedsOutcome>, JsValue> {
+    let Some(proceeds) = optional_field(value, field)? else {
+        return Ok(None);
+    };
+    if let Some(wrapped) = extract_cloned_wrapper::<JsShortProceedsOutcome>(&proceeds)? {
+        return Ok(Some(wrapped.to_core()));
+    }
+    if !proceeds.is_object() {
+        return Err(policy_type_error(&format!(
+            "account outcome {field} must be a ShortProceedsOutcome or object"
+        )));
+    }
+    reject_unknown_keys(
+        &proceeds,
+        &format!("account outcome {field}"),
+        &["currency", "amount"],
+    )?;
+    let currency = get_field(&proceeds, "currency")?
+        .as_string()
+        .ok_or_else(|| {
+            policy_type_error(&format!(
+                "account outcome {field}.currency must be a string"
+            ))
+        })?;
+    let amount = parse_optional_outcome_amount(&proceeds, "amount")?.ok_or_else(|| {
+        policy_type_error(&format!(
+            "account outcome {field}.amount must be an OutcomeAmount or object"
+        ))
+    })?;
+    Ok(Some(ShortProceedsOutcome {
+        currency: parse_asset(&currency)?,
+        amount,
+    }))
 }
 
 /// Reads an optional nullable object field while preserving getter errors.

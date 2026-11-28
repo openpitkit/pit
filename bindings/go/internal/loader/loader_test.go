@@ -19,6 +19,7 @@ package loader
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -501,6 +502,27 @@ func TestLoad_NoPanicAndSecondInitIsNoop(t *testing.T) {
 	})
 	if LoadedPath() != prev {
 		t.Fatalf("LoadedPath changed after no-op re-init: was %q, now %q", prev, LoadedPath())
+	}
+}
+
+func TestReasonForResolveError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "override stat", err: fmt.Errorf("%w: detail", errOverrideStatFailed), want: ReasonOverrideStatFailed},
+		{name: "embed not found", err: fmt.Errorf("%w: detail", errEmbedNotFound), want: ReasonEmbedNotFound},
+		{name: "cache write", err: fmt.Errorf("%w: detail", errCacheWriteFailed), want: ReasonCacheWriteFailed},
+		{name: "cache resolve", err: fmt.Errorf("%w: detail", errCacheResolveFailed), want: ReasonCacheResolveFailed},
+		{name: "unclassified", err: errors.New("unclassified"), want: ReasonResolveFailed},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := reasonForResolveError(test.err); got != test.want {
+				t.Fatalf("reasonForResolveError(%v) = %q, want %q", test.err, got, test.want)
+			}
+		})
 	}
 }
 

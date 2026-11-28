@@ -17,7 +17,8 @@ Common numeric types include:
 - `PositionSize`: signed position amount.
 - `Leverage`: leverage multiplier.
 
-Construct values from `str` or `decimal.Decimal` at integration boundaries:
+Construct money values from `str` or `decimal.Decimal` at integration
+boundaries:
 
 ```python
 from decimal import Decimal
@@ -32,8 +33,12 @@ assert isinstance(volume, openpit.param.Volume)
 assert volume.to_json_value() == "1942.5"
 ```
 
-`int` and `float` constructors are accepted. Prefer `str` or `Decimal` for
-external monetary inputs when exact textual representation matters.
+For `Price`, `Quantity`, `Volume`, `PositionSize`, `Pnl`, `Fee`, `CashFlow`, and
+`Notional`, constructors accept the same type, `Decimal`, `str`, or an integer
+(`__index__` objects included); `bool` and `float`, subclasses included, raise
+`TypeError`. Prefer `str` or `Decimal` for external monetary inputs when exact
+textual representation matters. `Leverage` accepts `Leverage`, `int`, and
+`float`, and refuses `Decimal` and `str`.
 
 ## Directional enums
 

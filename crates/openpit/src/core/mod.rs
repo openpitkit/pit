@@ -41,8 +41,9 @@ mod macros;
 pub use account_adjustment::{
     AccountAdjustmentAccountPnlOperation, AccountAdjustmentAmount,
     AccountAdjustmentBalanceOperation, AccountAdjustmentBounds, AccountAdjustmentPositionOperation,
-    WithAccountAdjustmentAmount, WithAccountAdjustmentBalanceOperation,
-    WithAccountAdjustmentBalanceRealizedPnl, WithAccountAdjustmentBounds,
+    AccountAdjustmentShortProceeds, WithAccountAdjustmentAmount,
+    WithAccountAdjustmentBalanceOperation, WithAccountAdjustmentBalanceRealizedPnl,
+    WithAccountAdjustmentBalanceShortProceeds, WithAccountAdjustmentBounds,
     WithAccountAdjustmentPositionOperation,
 };
 pub use account_adjustment_context::AccountAdjustmentContext;
@@ -53,7 +54,7 @@ pub(crate) use account_groups::{AccountGroups, AccountGroupsHandle};
 pub use account_key::{AccountKey, AccountKeyConstraint};
 pub use account_outcome::{
     AccountAdjustmentBatchResult, AccountAdjustmentOutcome, AccountOutcomeEntry, AccountPnlOutcome,
-    OutcomeAmount, PnlHaltReason, PnlOutcome, PnlOutcomeAmount, PnlState,
+    OutcomeAmount, PnlHaltReason, PnlOutcome, PnlOutcomeAmount, PnlState, ShortProceedsOutcome,
 };
 pub use account_retirement::{
     AccountRetirementError, AccountRetirementPolicyRefusal, AccountRetirementRefusal,

@@ -38,14 +38,16 @@ func TestTradeAmountQuantity(t *testing.T) {
 
 	var gotQuantity bool
 	var gotVolume bool
-	amount.Choose(
+	if err := amount.Choose(
 		func(v Quantity) {
 			gotQuantity = v.Equal(quantity)
 		},
 		func(Volume) {
 			gotVolume = true
 		},
-	)
+	); err != nil {
+		t.Fatal(err)
+	}
 	if !gotQuantity {
 		t.Fatal("Choose() did not call quantity branch")
 	}
@@ -77,14 +79,16 @@ func TestTradeAmountVolume(t *testing.T) {
 
 	var gotQuantity bool
 	var gotVolume bool
-	amount.Choose(
+	if err := amount.Choose(
 		func(Quantity) {
 			gotQuantity = true
 		},
 		func(v Volume) {
 			gotVolume = v.Equal(volume)
 		},
-	)
+	); err != nil {
+		t.Fatal(err)
+	}
 	if gotQuantity {
 		t.Fatal("Choose() called quantity branch unexpectedly")
 	}
@@ -129,4 +133,15 @@ func TestTradeAmountMustVolumePanicsOnQuantity(t *testing.T) {
 	}()
 
 	_ = amount.MustVolume()
+}
+
+func TestTradeAmountChooseRejectsMissingInput(t *testing.T) {
+	var unset TradeAmount
+	if err := unset.Choose(nil, nil); err == nil {
+		t.Fatal("unset amount accepted")
+	}
+	value := NewQuantityTradeAmount(Quantity{})
+	if err := value.Choose(nil, nil); err == nil {
+		t.Fatal("missing callback accepted")
+	}
 }

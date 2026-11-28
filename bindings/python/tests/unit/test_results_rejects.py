@@ -271,7 +271,7 @@ def test_policy_reject_without_mode_attribute_defaults_to_reject() -> None:
 
 
 @pytest.mark.unit
-def test_execute_result_reject_user_data_invalid_type_raises_value_error() -> None:
+def test_execute_result_reject_user_data_invalid_type_raises_type_error() -> None:
     engine = (
         openpit.Engine.builder()
         .no_sync()
@@ -280,7 +280,7 @@ def test_execute_result_reject_user_data_invalid_type_raises_value_error() -> No
     )
     request = engine.start_pre_trade(order=conftest.make_order()).request
     with pytest.raises(
-        ValueError,
+        TypeError,
         match="reject.user_data must be an integer token \\(default 0\\)",
     ):
         request.execute()

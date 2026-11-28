@@ -37,14 +37,20 @@ func TestNewNativeTriBoolFalseReturnsTriBoolFalse(t *testing.T) {
 }
 
 func TestNewBoolOptionFromNativeNotSetReturnsBoolNone(t *testing.T) {
-	got := NewBoolOptionFromNative(native.TriBoolNotSet)
+	got, err := NewBoolOptionFromNative(native.TriBoolNotSet)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != optional.BoolNone {
 		t.Fatalf("NewBoolOptionFromNative(TriBoolNotSet) = %v, want BoolNone", got)
 	}
 }
 
 func TestNewBoolOptionFromNativeTrueReturnsBoolTrue(t *testing.T) {
-	got := NewBoolOptionFromNative(native.TriBoolTrue)
+	got, err := NewBoolOptionFromNative(native.TriBoolTrue)
+	if err != nil {
+		t.Fatal(err)
+	}
 	v, ok := got.Get()
 	if !ok {
 		t.Fatal("Get() ok = false, want true")
@@ -55,7 +61,10 @@ func TestNewBoolOptionFromNativeTrueReturnsBoolTrue(t *testing.T) {
 }
 
 func TestNewBoolOptionFromNativeFalseReturnsBoolFalse(t *testing.T) {
-	got := NewBoolOptionFromNative(native.TriBoolFalse)
+	got, err := NewBoolOptionFromNative(native.TriBoolFalse)
+	if err != nil {
+		t.Fatal(err)
+	}
 	v, ok := got.Get()
 	if !ok {
 		t.Fatal("Get() ok = false, want true")
@@ -68,7 +77,10 @@ func TestNewBoolOptionFromNativeFalseReturnsBoolFalse(t *testing.T) {
 func TestNativeTriBoolRoundTrip(t *testing.T) {
 	for _, input := range []bool{true, false} {
 		native := NewNativeTriBool(input)
-		got := NewBoolOptionFromNative(native)
+		got, err := NewBoolOptionFromNative(native)
+		if err != nil {
+			t.Fatal(err)
+		}
 		v, ok := got.Get()
 		if !ok {
 			t.Fatalf("round-trip(%v): Get() ok = false, want true", input)
@@ -76,5 +88,11 @@ func TestNativeTriBoolRoundTrip(t *testing.T) {
 		if v != input {
 			t.Fatalf("round-trip(%v): Get() = %v, want %v", input, v, input)
 		}
+	}
+}
+
+func TestInvalidTriBoolReturnsError(t *testing.T) {
+	if _, err := NewBoolOptionFromNative(native.TriBool(55)); err == nil {
+		t.Fatal("unknown native flag accepted")
 	}
 }

@@ -3155,6 +3155,160 @@ func TestSpotFundsConfiguratorAccountLimitModeRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSpotFundsShortLimit(t *testing.T) {
+	engine, err := openpit.NewEngineBuilder().NoSync().Builtin(policies.BuildSpotFunds()).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Stop()
+	account := param.NewAccountIDFromUint64(77002)
+	configure := func(limit optional.Option[param.Quantity]) {
+		t.Helper()
+		if err := engine.Configure().SpotFundsShortLimit(policies.SpotFundsPolicyName, account, mustAsset(t, "AAPL"), reject.RuleModeReject, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sell := spotFundsLifecycleOrder(t, account)
+	operation := sell.EnsureOperationView()
+	operation.SetSide(param.SideSell)
+	configure(optional.Some(mustQuantity(t, "1")))
+	reservation, rejects, err := engine.ExecutePreTrade(sell)
+	if err != nil || reservation == nil || len(rejects) != 0 {
+		t.Fatalf("boundary: %v, %v", rejects, err)
+	}
+	reservation.RollbackAndClose()
+	configure(optional.Some(mustQuantity(t, "0")))
+	reservation, rejects, err = engine.ExecutePreTrade(sell)
+	if err != nil || reservation != nil || len(rejects) != 1 || rejects[0].Code != reject.CodePositionLimitExceeded {
+		t.Fatalf("depth zero: %v, %v", rejects, err)
+	}
+	configure(optional.None[param.Quantity]())
+	reservation, rejects, err = engine.ExecutePreTrade(sell)
+	if err != nil || reservation != nil || len(rejects) != 1 || rejects[0].Code != reject.CodeInsufficientFunds {
+		t.Fatalf("cleared: %v, %v", rejects, err)
+	}
+}
+
+func TestSpotFundsShortSaleHoldsProceedsUntilCovered(t *testing.T) {
+	engine, err := openpit.NewEngineBuilder().NoSync().Builtin(policies.BuildSpotFunds()).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Stop()
+	account := param.NewAccountIDFromUint64(77003)
+	aapl := mustAsset(t, "AAPL")
+	usd := mustAsset(t, "USD")
+	if err := engine.Configure().SpotFundsShortLimit(
+		policies.SpotFundsPolicyName,
+		account,
+		aapl,
+		reject.RuleModeReject,
+		optional.Some(mustQuantity(t, "1")),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	sell := spotFundsLifecycleOrder(t, account)
+	sellOperation := sell.EnsureOperationView()
+	sellOperation.SetSide(param.SideSell)
+	reservation, rejects, err := engine.ExecutePreTrade(sell)
+	if err != nil || reservation == nil || len(rejects) != 0 {
+		t.Fatalf("short sale: %v, %v", rejects, err)
+	}
+	lock, err := reservation.Lock()
+	if err != nil {
+		t.Fatalf("Reservation.Lock() error = %v", err)
+	}
+	reservation.CommitAndClose()
+	report := directSpotFundsFillReport(t, account)
+	reportOperation := model.NewExecutionReportOperation()
+	reportOperation.SetInstrument(param.NewInstrument(aapl, usd))
+	reportOperation.SetAccountID(account)
+	reportOperation.SetSide(param.SideSell)
+	report.SetOperation(reportOperation)
+	fill := report.EnsureFillView()
+	if err := fill.SetLock(lock.Bytes()); err != nil {
+		t.Fatalf("SetLock() error = %v", err)
+	}
+	result, err := engine.ApplyExecutionReport(report)
+	if err != nil {
+		t.Fatalf("ApplyExecutionReport() error = %v", err)
+	}
+	assertShortProceeds(t, result.AccountAdjustments, aapl, usd, "100", "100")
+
+	adjustment, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		BalanceOperation: optional.Some(
+			model.NewAccountAdjustmentBalanceOperationFromValues(
+				model.AccountAdjustmentBalanceOperationValues{
+					Asset: optional.Some(aapl),
+					ShortProceeds: optional.Some(model.AccountAdjustmentShortProceeds{
+						Currency: usd,
+						Amount:   param.NewDeltaAdjustmentAmount(mustPositionSize(t, "5")),
+					}),
+				},
+			),
+		),
+	})
+	if err != nil {
+		t.Fatalf("NewAccountAdjustmentFromValues() error = %v", err)
+	}
+	batch, err := engine.ApplyAccountAdjustment(account, []model.AccountAdjustment{adjustment})
+	if err != nil || batch.BatchError.IsSet() {
+		t.Fatalf("proceeds correction: %v, %v", batch.BatchError, err)
+	}
+	assertShortProceeds(t, batch.Outcomes, aapl, usd, "5", "105")
+
+	flat, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		BalanceOperation: optional.Some(
+			model.NewAccountAdjustmentBalanceOperationFromValues(
+				model.AccountAdjustmentBalanceOperationValues{
+					Asset: optional.Some(mustAsset(t, "MSFT")),
+					ShortProceeds: optional.Some(model.AccountAdjustmentShortProceeds{
+						Currency: usd,
+						Amount:   param.NewAbsoluteAdjustmentAmount(mustPositionSize(t, "1")),
+					}),
+				},
+			),
+		),
+	})
+	if err != nil {
+		t.Fatalf("NewAccountAdjustmentFromValues() error = %v", err)
+	}
+	batch, err = engine.ApplyAccountAdjustment(account, []model.AccountAdjustment{flat})
+	if err != nil {
+		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
+	}
+	batchError, ok := batch.BatchError.Get()
+	if !ok || len(batchError.Rejects) != 1 || batchError.Rejects[0].Code != reject.CodeInvalidFieldValue {
+		t.Fatalf("proceeds without a short: %v", batch.BatchError)
+	}
+}
+
+func assertShortProceeds(
+	t *testing.T,
+	outcomes []accountadjustment.Outcome,
+	asset param.Asset,
+	currency param.Asset,
+	delta string,
+	absolute string,
+) {
+	t.Helper()
+	for _, outcome := range outcomes {
+		proceeds, ok := outcome.Entry.ShortProceeds.Get()
+		if !ok {
+			continue
+		}
+		if !outcome.Entry.Asset.Equal(asset) || !proceeds.Currency.Equal(currency) ||
+			!proceeds.Amount.Delta.Equal(mustPositionSize(t, delta)) ||
+			!proceeds.Amount.Absolute.Equal(mustPositionSize(t, absolute)) {
+			t.Fatalf("short proceeds = %v of %v, want %s/%s %v of %v",
+				proceeds.Amount, proceeds.Currency, delta, absolute, currency, asset)
+		}
+		return
+	}
+	t.Fatalf("no short proceeds outcome among %v", outcomes)
+}
+
 func TestSpotFundsConfiguratorPositionLimitRoundTrip(t *testing.T) {
 	engine, err := openpit.NewEngineBuilder().NoSync().
 		Builtin(policies.BuildSpotFunds()).

@@ -49,18 +49,6 @@ func CreateParamPnlFromString(v string) (ParamPnl, error) {
 	return result, nil
 }
 
-func CreateParamPnlFromF64(v float64) (ParamPnl, error) {
-	var result ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_pnl_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr, "openpit_create_param_pnl_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamPnlFromInt64(v int64) (ParamPnl, error) {
 	var result ParamPnl
 	var paramErr ParamErrorHandle
@@ -105,62 +93,10 @@ func CreateParamPnlFromStringRounded(
 	return result, nil
 }
 
-func CreateParamPnlFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPnl, error) {
-	var result ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_pnl_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_pnl_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamPnlFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPnl, error) {
-	var result ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_pnl_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_pnl_from_decimal_rounded failed")
-	}
-	return result, nil
-}
-
 func ParamPnlGetDecimal(value ParamPnl) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamPnlToF64(value ParamPnl) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_pnl_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_pnl_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamPnlIsZero(value ParamPnl) (bool, error) {
@@ -258,20 +194,6 @@ func ParamPnlCheckedMulU64(value ParamPnl, scalar uint64) (ParamPnl, error) {
 	return out, nil
 }
 
-func ParamPnlCheckedMulF64(value ParamPnl, scalar float64) (ParamPnl, error) {
-	var out ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_pnl_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_pnl_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPnlCheckedDivI64(value ParamPnl, divisor int64) (ParamPnl, error) {
 	var out ParamPnl
 	var paramErr ParamErrorHandle
@@ -300,20 +222,6 @@ func ParamPnlCheckedDivU64(value ParamPnl, divisor uint64) (ParamPnl, error) {
 	return out, nil
 }
 
-func ParamPnlCheckedDivF64(value ParamPnl, divisor float64) (ParamPnl, error) {
-	var out ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_pnl_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_pnl_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPnlCheckedRemI64(value ParamPnl, divisor int64) (ParamPnl, error) {
 	var out ParamPnl
 	var paramErr ParamErrorHandle
@@ -338,20 +246,6 @@ func ParamPnlCheckedRemU64(value ParamPnl, divisor uint64) (ParamPnl, error) {
 		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
 	) {
 		return out, consumeParamError(paramErr, "openpit_param_pnl_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamPnlCheckedRemF64(value ParamPnl, divisor float64) (ParamPnl, error) {
-	var out ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_pnl_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_pnl_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -452,19 +346,6 @@ func CreateParamPriceFromString(v string) (ParamPrice, error) {
 	return result, nil
 }
 
-func CreateParamPriceFromF64(v float64) (ParamPrice, error) {
-	var result ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_price_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_price_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamPriceFromInt64(v int64) (ParamPrice, error) {
 	var result ParamPrice
 	var paramErr ParamErrorHandle
@@ -511,65 +392,10 @@ func CreateParamPriceFromStringRounded(
 	return result, nil
 }
 
-func CreateParamPriceFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPrice, error) {
-	var result ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_price_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_price_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamPriceFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPrice, error) {
-	var result ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_price_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_price_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamPriceGetDecimal(value ParamPrice) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamPriceToF64(value ParamPrice) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_price_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_price_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamPriceIsZero(value ParamPrice) (bool, error) {
@@ -669,20 +495,6 @@ func ParamPriceCheckedMulU64(value ParamPrice, scalar uint64) (ParamPrice, error
 	return out, nil
 }
 
-func ParamPriceCheckedMulF64(value ParamPrice, scalar float64) (ParamPrice, error) {
-	var out ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_price_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_price_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPriceCheckedDivI64(value ParamPrice, divisor int64) (ParamPrice, error) {
 	var out ParamPrice
 	var paramErr ParamErrorHandle
@@ -711,20 +523,6 @@ func ParamPriceCheckedDivU64(value ParamPrice, divisor uint64) (ParamPrice, erro
 	return out, nil
 }
 
-func ParamPriceCheckedDivF64(value ParamPrice, divisor float64) (ParamPrice, error) {
-	var out ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_price_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_price_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPriceCheckedRemI64(value ParamPrice, divisor int64) (ParamPrice, error) {
 	var out ParamPrice
 	var paramErr ParamErrorHandle
@@ -749,20 +547,6 @@ func ParamPriceCheckedRemU64(value ParamPrice, divisor uint64) (ParamPrice, erro
 		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
 	) {
 		return out, consumeParamError(paramErr, "openpit_param_price_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamPriceCheckedRemF64(value ParamPrice, divisor float64) (ParamPrice, error) {
-	var out ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_price_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_price_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -839,19 +623,6 @@ func CreateParamQuantityFromString(v string) (ParamQuantity, error) {
 	return result, nil
 }
 
-func CreateParamQuantityFromF64(v float64) (ParamQuantity, error) {
-	var result ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_quantity_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_quantity_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamQuantityFromInt64(v int64) (ParamQuantity, error) {
 	var result ParamQuantity
 	var paramErr ParamErrorHandle
@@ -898,65 +669,10 @@ func CreateParamQuantityFromStringRounded(
 	return result, nil
 }
 
-func CreateParamQuantityFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamQuantity, error) {
-	var result ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_quantity_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_quantity_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamQuantityFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamQuantity, error) {
-	var result ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_quantity_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_quantity_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamQuantityGetDecimal(value ParamQuantity) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamQuantityToF64(value ParamQuantity) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_quantity_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_quantity_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamQuantityIsZero(value ParamQuantity) (bool, error) {
@@ -1046,21 +762,6 @@ func ParamQuantityCheckedMulU64(value ParamQuantity, scalar uint64) (ParamQuanti
 	return out, nil
 }
 
-func ParamQuantityCheckedMulF64(value ParamQuantity, scalar float64) (ParamQuantity, error) {
-	var out ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_quantity_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_quantity_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamQuantityCheckedDivI64(value ParamQuantity, divisor int64) (ParamQuantity, error) {
 	var out ParamQuantity
 	var paramErr ParamErrorHandle
@@ -1091,21 +792,6 @@ func ParamQuantityCheckedDivU64(value ParamQuantity, divisor uint64) (ParamQuant
 	return out, nil
 }
 
-func ParamQuantityCheckedDivF64(value ParamQuantity, divisor float64) (ParamQuantity, error) {
-	var out ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_quantity_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_quantity_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamQuantityCheckedRemI64(value ParamQuantity, divisor int64) (ParamQuantity, error) {
 	var out ParamQuantity
 	var paramErr ParamErrorHandle
@@ -1132,21 +818,6 @@ func ParamQuantityCheckedRemU64(value ParamQuantity, divisor uint64) (ParamQuant
 	) {
 		return out,
 			consumeParamError(paramErr, "openpit_param_quantity_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamQuantityCheckedRemF64(value ParamQuantity, divisor float64) (ParamQuantity, error) {
-	var out ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_quantity_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_quantity_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -1200,19 +871,6 @@ func CreateParamVolumeFromString(v string) (ParamVolume, error) {
 	return result, nil
 }
 
-func CreateParamVolumeFromF64(v float64) (ParamVolume, error) {
-	var result ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_volume_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_volume_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamVolumeFromInt64(v int64) (ParamVolume, error) {
 	var result ParamVolume
 	var paramErr ParamErrorHandle
@@ -1259,65 +917,10 @@ func CreateParamVolumeFromStringRounded(
 	return result, nil
 }
 
-func CreateParamVolumeFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamVolume, error) {
-	var result ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_volume_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_volume_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamVolumeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamVolume, error) {
-	var result ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_volume_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_volume_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamVolumeGetDecimal(value ParamVolume) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamVolumeToF64(value ParamVolume) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_volume_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_volume_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamVolumeIsZero(value ParamVolume) (bool, error) {
@@ -1403,18 +1006,6 @@ func ParamVolumeCheckedMulU64(value ParamVolume, scalar uint64) (ParamVolume, er
 	return out, nil
 }
 
-func ParamVolumeCheckedMulF64(value ParamVolume, scalar float64) (ParamVolume, error) {
-	var out ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_volume_checked_mul_f64(
-		value, C.double(scalar), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_volume_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamVolumeCheckedDivI64(value ParamVolume, divisor int64) (ParamVolume, error) {
 	var out ParamVolume
 	var paramErr ParamErrorHandle
@@ -1443,18 +1034,6 @@ func ParamVolumeCheckedDivU64(value ParamVolume, divisor uint64) (ParamVolume, e
 	return out, nil
 }
 
-func ParamVolumeCheckedDivF64(value ParamVolume, divisor float64) (ParamVolume, error) {
-	var out ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_volume_checked_div_f64(
-		value, C.double(divisor), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_volume_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamVolumeCheckedRemI64(value ParamVolume, divisor int64) (ParamVolume, error) {
 	var out ParamVolume
 	var paramErr ParamErrorHandle
@@ -1479,18 +1058,6 @@ func ParamVolumeCheckedRemU64(value ParamVolume, divisor uint64) (ParamVolume, e
 		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
 	) {
 		return out, consumeParamError(paramErr, "openpit_param_volume_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamVolumeCheckedRemF64(value ParamVolume, divisor float64) (ParamVolume, error) {
-	var out ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_volume_checked_rem_f64(
-		value, C.double(divisor), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_volume_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -1572,19 +1139,6 @@ func CreateParamNotionalFromString(v string) (ParamNotional, error) {
 	return result, nil
 }
 
-func CreateParamNotionalFromF64(v float64) (ParamNotional, error) {
-	var result ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_notional_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_notional_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamNotionalFromInt64(v int64) (ParamNotional, error) {
 	var result ParamNotional
 	var paramErr ParamErrorHandle
@@ -1631,63 +1185,8 @@ func CreateParamNotionalFromStringRounded(
 	return result, nil
 }
 
-func CreateParamNotionalFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamNotional, error) {
-	var result ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_notional_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_notional_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamNotionalFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamNotional, error) {
-	var result ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_notional_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_notional_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamNotionalGetDecimal(value ParamNotional) ParamDecimal {
 	return C.openpit_param_notional_get_decimal(value)
-}
-
-func ParamNotionalToF64(value ParamNotional) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_notional_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_notional_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamNotionalIsZero(value ParamNotional) (bool, error) {
@@ -1777,21 +1276,6 @@ func ParamNotionalCheckedMulU64(value ParamNotional, scalar uint64) (ParamNotion
 	return out, nil
 }
 
-func ParamNotionalCheckedMulF64(value ParamNotional, scalar float64) (ParamNotional, error) {
-	var out ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_notional_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_notional_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamNotionalCheckedDivI64(value ParamNotional, divisor int64) (ParamNotional, error) {
 	var out ParamNotional
 	var paramErr ParamErrorHandle
@@ -1822,21 +1306,6 @@ func ParamNotionalCheckedDivU64(value ParamNotional, divisor uint64) (ParamNotio
 	return out, nil
 }
 
-func ParamNotionalCheckedDivF64(value ParamNotional, divisor float64) (ParamNotional, error) {
-	var out ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_notional_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_notional_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamNotionalCheckedRemI64(value ParamNotional, divisor int64) (ParamNotional, error) {
 	var out ParamNotional
 	var paramErr ParamErrorHandle
@@ -1863,21 +1332,6 @@ func ParamNotionalCheckedRemU64(value ParamNotional, divisor uint64) (ParamNotio
 	) {
 		return out,
 			consumeParamError(paramErr, "openpit_param_notional_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamNotionalCheckedRemF64(value ParamNotional, divisor float64) (ParamNotional, error) {
-	var out ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_notional_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_notional_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -2005,19 +1459,6 @@ func CreateParamCashFlowFromString(v string) (ParamCashFlow, error) {
 	return result, nil
 }
 
-func CreateParamCashFlowFromF64(v float64) (ParamCashFlow, error) {
-	var result ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_cash_flow_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_cash_flow_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamCashFlowFromInt64(v int64) (ParamCashFlow, error) {
 	var result ParamCashFlow
 	var paramErr ParamErrorHandle
@@ -2067,66 +1508,10 @@ func CreateParamCashFlowFromStringRounded(
 	return result, nil
 }
 
-func CreateParamCashFlowFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamCashFlow, error) {
-	var result ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_cash_flow_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_cash_flow_from_f64_rounded failed",
-			)
-	}
-	return result, nil
-}
-
-func CreateParamCashFlowFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamCashFlow, error) {
-	var result ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_cash_flow_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr,
-			"openpit_create_param_cash_flow_from_decimal_rounded failed",
-		)
-	}
-	return result, nil
-}
-
 func ParamCashFlowGetDecimal(value ParamCashFlow) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamCashFlowToF64(value ParamCashFlow) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_cash_flow_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_cash_flow_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamCashFlowIsZero(value ParamCashFlow) (bool, error) {
@@ -2228,21 +1613,6 @@ func ParamCashFlowCheckedMulU64(value ParamCashFlow, scalar uint64) (ParamCashFl
 	return out, nil
 }
 
-func ParamCashFlowCheckedMulF64(value ParamCashFlow, scalar float64) (ParamCashFlow, error) {
-	var out ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_cash_flow_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_cash_flow_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamCashFlowCheckedDivI64(value ParamCashFlow, divisor int64) (ParamCashFlow, error) {
 	var out ParamCashFlow
 	var paramErr ParamErrorHandle
@@ -2273,21 +1643,6 @@ func ParamCashFlowCheckedDivU64(value ParamCashFlow, divisor uint64) (ParamCashF
 	return out, nil
 }
 
-func ParamCashFlowCheckedDivF64(value ParamCashFlow, divisor float64) (ParamCashFlow, error) {
-	var out ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_cash_flow_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_cash_flow_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamCashFlowCheckedRemI64(value ParamCashFlow, divisor int64) (ParamCashFlow, error) {
 	var out ParamCashFlow
 	var paramErr ParamErrorHandle
@@ -2314,21 +1669,6 @@ func ParamCashFlowCheckedRemU64(value ParamCashFlow, divisor uint64) (ParamCashF
 	) {
 		return out,
 			consumeParamError(paramErr, "openpit_param_cash_flow_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamCashFlowCheckedRemF64(value ParamCashFlow, divisor float64) (ParamCashFlow, error) {
-	var out ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_cash_flow_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_cash_flow_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -2425,19 +1765,6 @@ func CreateParamPositionSizeFromString(v string) (ParamPositionSize, error) {
 	return result, nil
 }
 
-func CreateParamPositionSizeFromF64(v float64) (ParamPositionSize, error) {
-	var result ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_position_size_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_position_size_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamPositionSizeFromInt64(v int64) (ParamPositionSize, error) {
 	var result ParamPositionSize
 	var paramErr ParamErrorHandle
@@ -2485,64 +1812,10 @@ func CreateParamPositionSizeFromStringRounded(
 	return result, nil
 }
 
-func CreateParamPositionSizeFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPositionSize, error) {
-	var result ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_position_size_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr,
-			"openpit_create_param_position_size_from_f64_rounded failed",
-		)
-	}
-	return result, nil
-}
-
-func CreateParamPositionSizeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPositionSize, error) {
-	var result ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_position_size_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr,
-			"openpit_create_param_position_size_from_decimal_rounded failed",
-		)
-	}
-	return result, nil
-}
-
 func ParamPositionSizeGetDecimal(value ParamPositionSize) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamPositionSizeToF64(value ParamPositionSize) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_position_size_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_position_size_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamPositionSizeIsZero(value ParamPositionSize) (bool, error) {
@@ -2664,24 +1937,6 @@ func ParamPositionSizeCheckedMulU64(
 	return out, nil
 }
 
-func ParamPositionSizeCheckedMulF64(
-	value ParamPositionSize,
-	scalar float64,
-) (ParamPositionSize, error) {
-	var out ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_position_size_checked_mul_f64(
-		value,
-		C.double(scalar),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_position_size_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPositionSizeCheckedDivI64(
 	value ParamPositionSize,
 	divisor int64,
@@ -2718,24 +1973,6 @@ func ParamPositionSizeCheckedDivU64(
 	return out, nil
 }
 
-func ParamPositionSizeCheckedDivF64(
-	value ParamPositionSize,
-	divisor float64,
-) (ParamPositionSize, error) {
-	var out ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_position_size_checked_div_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_position_size_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamPositionSizeCheckedRemI64(
 	value ParamPositionSize,
 	divisor int64,
@@ -2768,24 +2005,6 @@ func ParamPositionSizeCheckedRemU64(
 	) {
 		return out,
 			consumeParamError(paramErr, "openpit_param_position_size_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamPositionSizeCheckedRemF64(
-	value ParamPositionSize,
-	divisor float64,
-) (ParamPositionSize, error) {
-	var out ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_position_size_checked_rem_f64(
-		value,
-		C.double(divisor),
-		&out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out,
-			consumeParamError(paramErr, "openpit_param_position_size_checked_rem_f64 failed")
 	}
 	return out, nil
 }
@@ -2932,18 +2151,6 @@ func CreateParamFeeFromString(v string) (ParamFee, error) {
 	return result, nil
 }
 
-func CreateParamFeeFromF64(v float64) (ParamFee, error) {
-	var result ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_fee_from_f64(
-		C.double(v), &result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr, "openpit_create_param_fee_from_f64 failed")
-	}
-	return result, nil
-}
-
 func CreateParamFeeFromInt64(v int64) (ParamFee, error) {
 	var result ParamFee
 	var paramErr ParamErrorHandle
@@ -2988,62 +2195,10 @@ func CreateParamFeeFromStringRounded(
 	return result, nil
 }
 
-func CreateParamFeeFromF64Rounded(
-	v float64,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamFee, error) {
-	var result ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_fee_from_f64_rounded(
-		C.double(v),
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_fee_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamFeeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamFee, error) {
-	var result ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_fee_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_fee_from_decimal_rounded failed")
-	}
-	return result, nil
-}
-
 func ParamFeeGetDecimal(value ParamFee) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
 	return value._0
-}
-
-func ParamFeeToF64(value ParamFee) (float64, error) {
-	var out C.double
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_fee_to_f64(
-		value, &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return 0, consumeParamError(paramErr, "openpit_param_fee_to_f64 failed")
-	}
-	return float64(out), nil
 }
 
 func ParamFeeIsZero(value ParamFee) (bool, error) {
@@ -3139,18 +2294,6 @@ func ParamFeeCheckedMulU64(value ParamFee, scalar uint64) (ParamFee, error) {
 	return out, nil
 }
 
-func ParamFeeCheckedMulF64(value ParamFee, scalar float64) (ParamFee, error) {
-	var out ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_fee_checked_mul_f64(
-		value, C.double(scalar), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_fee_checked_mul_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamFeeCheckedDivI64(value ParamFee, divisor int64) (ParamFee, error) {
 	var out ParamFee
 	var paramErr ParamErrorHandle
@@ -3175,18 +2318,6 @@ func ParamFeeCheckedDivU64(value ParamFee, divisor uint64) (ParamFee, error) {
 	return out, nil
 }
 
-func ParamFeeCheckedDivF64(value ParamFee, divisor float64) (ParamFee, error) {
-	var out ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_fee_checked_div_f64(
-		value, C.double(divisor), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_fee_checked_div_f64 failed")
-	}
-	return out, nil
-}
-
 func ParamFeeCheckedRemI64(value ParamFee, divisor int64) (ParamFee, error) {
 	var out ParamFee
 	var paramErr ParamErrorHandle
@@ -3207,18 +2338,6 @@ func ParamFeeCheckedRemU64(value ParamFee, divisor uint64) (ParamFee, error) {
 		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
 	) {
 		return out, consumeParamError(paramErr, "openpit_param_fee_checked_rem_u64 failed")
-	}
-	return out, nil
-}
-
-func ParamFeeCheckedRemF64(value ParamFee, divisor float64) (ParamFee, error) {
-	var out ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_param_fee_checked_rem_f64(
-		value, C.double(divisor), &out,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return out, consumeParamError(paramErr, "openpit_param_fee_checked_rem_f64 failed")
 	}
 	return out, nil
 }

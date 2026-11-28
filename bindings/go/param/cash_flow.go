@@ -58,22 +58,13 @@ func newCashFlowOrPanic(value CashFlow, err error) CashFlow {
 	return value
 }
 
-// NewCashFlowFromDecimal converts a shopspring decimal to a CashFlow.
+// NewCashFlowFromDecimal sends a shopspring decimal to the core as exact text.
 //
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// Like NewCashFlowFromString, it returns an error wrapping ErrInvalidFormat
+// if the core cannot hold the value exactly: a mantissa wider than 96 bits
+// (including a positive exponent folded in), or a scale above 28.
 func NewCashFlowFromDecimal(v decimal.Decimal) (CashFlow, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	nativeValue, err := native.CreateParamCashFlow(nativeDecimal)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(nativeValue), nil
+	return NewCashFlowFromString(decimalText(v))
 }
 
 // NewCashFlowFromString creates a CashFlow from a decimal string.
@@ -97,23 +88,6 @@ func NewCashFlowFromInt64(v int64) (CashFlow, error) {
 // NewCashFlowFromUint64 creates a CashFlow from an unsigned integer.
 func NewCashFlowFromUint64(v uint64) (CashFlow, error) {
 	nativeValue, err := native.CreateParamCashFlowFromUint64(v)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(nativeValue), nil
-}
-
-// NewCashFlowFromFloat constructs a CashFlow from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewCashFlowFromString or NewCashFlowFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewCashFlowFromFloat(v float64) (CashFlow, error) {
-	nativeValue, err := native.CreateParamCashFlowFromF64(v)
 	if err != nil {
 		return CashFlow{}, err
 	}
@@ -150,45 +124,13 @@ func NewCashFlowFromStringRounded(
 	return NewCashFlowFromHandle(nativeValue), nil
 }
 
-// NewCashFlowFromFloatRounded creates a CashFlow from a float64, rounded to the
-// given scale.
-func NewCashFlowFromFloatRounded(
-	v float64,
-	scale uint32,
-	strategy RoundingStrategy,
-) (CashFlow, error) {
-	nativeValue, err := native.CreateParamCashFlowFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(nativeValue), nil
-}
-
-// NewCashFlowFromDecimalRounded converts a shopspring decimal to a rounded
-// CashFlow.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewCashFlowFromDecimalRounded rounds the original coefficient once.
 func NewCashFlowFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (CashFlow, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	nativeValue, err := native.CreateParamCashFlowFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(nativeValue), nil
+	return NewCashFlowFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // NewCashFlowFromPnl converts a Pnl value to a CashFlow.
@@ -236,23 +178,6 @@ func (v CashFlow) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v CashFlow) Handle() native.ParamCashFlow {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewCashFlowFromFloat constructs a CashFlow from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewCashFlowFromString or NewCashFlowFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v CashFlow) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamCashFlowToF64(v.native))
 }
 
 // String returns the decimal string representation of the cash flow.
@@ -328,15 +253,6 @@ func (v CashFlow) CheckedMulUint(scalar uint64) (CashFlow, error) {
 	return NewCashFlowFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v CashFlow) CheckedMulFloat(scalar float64) (CashFlow, error) {
-	result, err := native.ParamCashFlowCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v CashFlow) CheckedDivInt(divisor int64) (CashFlow, error) {
@@ -356,16 +272,6 @@ func (v CashFlow) CheckedDivUint(divisor uint64) (CashFlow, error) {
 	return NewCashFlowFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v CashFlow) CheckedDivFloat(divisor float64) (CashFlow, error) {
-	result, err := native.ParamCashFlowCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v CashFlow) CheckedRemInt(divisor int64) (CashFlow, error) {
 	result, err := native.ParamCashFlowCheckedRemI64(v.native, divisor)
@@ -378,15 +284,6 @@ func (v CashFlow) CheckedRemInt(divisor int64) (CashFlow, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v CashFlow) CheckedRemUint(divisor uint64) (CashFlow, error) {
 	result, err := native.ParamCashFlowCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return CashFlow{}, err
-	}
-	return NewCashFlowFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v CashFlow) CheckedRemFloat(divisor float64) (CashFlow, error) {
-	result, err := native.ParamCashFlowCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return CashFlow{}, err
 	}

@@ -840,8 +840,11 @@ class SpotFundsPositionLimitEntry:
     """Position bound keyed by account, asset and rule mode.
 
     The checked position begins with recorded available plus held. A long
-    projection adds open positive incoming; a short projection subtracts open
-    positive held. Only the side an order moves toward is checked, so a
+    projection adds open incoming; a short projection subtracts open held.
+    Fills and releases never take either below zero; when an account
+    adjustment leaves the order side's one negative, that projection is
+    undefined and every configured limit reports ``PositionLimitExceeded`` in
+    its own mode. Only the side an order moves toward is checked, so a
     position-reducing order passes while that projection stays within the
     inclusive bound. A Reject breach rejects with ``PositionLimitExceeded``
     at Order scope; a review breach adds a ``PositionLimitExceeded`` review

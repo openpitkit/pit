@@ -229,14 +229,6 @@ DECIMAL_PARAM_FFI_COMMON_SIGNATURES: dict[
         ],
         "bool",
     ),
-    "from_f64_fn": (
-        [
-            ("value", "f64"),
-            ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
     "from_int64_fn": (
         [
             ("value", "i64"),
@@ -263,30 +255,12 @@ DECIMAL_PARAM_FFI_COMMON_SIGNATURES: dict[
         ],
         "bool",
     ),
-    "from_f64_rounded_fn": (
-        [
-            ("value", "f64"),
-            ("scale", "u32"),
-            ("rounding", "OpenPitParamRoundingStrategy"),
-            ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
     "from_decimal_rounded_fn": (
         [
             ("value", "OpenPitParamDecimal"),
             ("scale", "u32"),
             ("rounding", "OpenPitParamRoundingStrategy"),
             ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
-    "to_f64_fn": (
-        [
-            ("value", "$wrapper"),
-            ("out", "*mut f64"),
             ("out_error", "OpenPitOutParamError"),
         ],
         "bool",
@@ -348,15 +322,6 @@ DECIMAL_PARAM_FFI_COMMON_SIGNATURES: dict[
         ],
         "bool",
     ),
-    "checked_mul_f64_fn": (
-        [
-            ("value", "$wrapper"),
-            ("multiplier", "f64"),
-            ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
     "checked_div_i64_fn": (
         [
             ("value", "$wrapper"),
@@ -375,15 +340,6 @@ DECIMAL_PARAM_FFI_COMMON_SIGNATURES: dict[
         ],
         "bool",
     ),
-    "checked_div_f64_fn": (
-        [
-            ("value", "$wrapper"),
-            ("divisor", "f64"),
-            ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
     "checked_rem_i64_fn": (
         [
             ("value", "$wrapper"),
@@ -397,15 +353,6 @@ DECIMAL_PARAM_FFI_COMMON_SIGNATURES: dict[
         [
             ("value", "$wrapper"),
             ("divisor", "u64"),
-            ("out", "*mut $wrapper"),
-            ("out_error", "OpenPitOutParamError"),
-        ],
-        "bool",
-    ),
-    "checked_rem_f64_fn": (
-        [
-            ("value", "$wrapper"),
-            ("divisor", "f64"),
             ("out", "*mut $wrapper"),
             ("out_error", "OpenPitOutParamError"),
         ],

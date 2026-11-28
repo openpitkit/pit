@@ -306,11 +306,40 @@ func PnlOutcomeOptionalGet(optional PnlOutcomeOptional) PnlOutcome {
 	return optional.value
 }
 
+func NewShortProceedsOutcome(currency StringView, amount OutcomeAmount) ShortProceedsOutcome {
+	return ShortProceedsOutcome{currency: currency.value, amount: amount}
+}
+
+func ShortProceedsOutcomeGetCurrency(outcome ShortProceedsOutcome) StringView {
+	return newStringView(outcome.currency)
+}
+
+func ShortProceedsOutcomeGetAmount(outcome ShortProceedsOutcome) OutcomeAmount {
+	return outcome.amount
+}
+
+func NewShortProceedsOutcomeOptionalSet(value ShortProceedsOutcome) ShortProceedsOutcomeOptional {
+	return ShortProceedsOutcomeOptional{value: value, is_set: true}
+}
+
+func NewShortProceedsOutcomeOptionalUnset() ShortProceedsOutcomeOptional {
+	return ShortProceedsOutcomeOptional{}
+}
+
+func ShortProceedsOutcomeOptionalIsSet(optional ShortProceedsOutcomeOptional) bool {
+	return bool(optional.is_set)
+}
+
+func ShortProceedsOutcomeOptionalGet(optional ShortProceedsOutcomeOptional) ShortProceedsOutcome {
+	return optional.value
+}
+
 func NewAccountOutcomeEntry(
 	asset StringView,
 	balance, held, incoming OutcomeAmountOptional,
 	realizedPnl PnlOutcomeOptional,
 	averageEntryPrice ParamPriceOptional,
+	shortProceeds ShortProceedsOutcomeOptional,
 ) AccountOutcomeEntry {
 	return AccountOutcomeEntry{
 		asset:               asset.value,
@@ -319,6 +348,7 @@ func NewAccountOutcomeEntry(
 		incoming:            incoming,
 		realized_pnl:        realizedPnl,
 		average_entry_price: averageEntryPrice,
+		short_proceeds:      shortProceeds,
 	}
 }
 
@@ -344,6 +374,10 @@ func AccountOutcomeEntryGetRealizedPnl(entry AccountOutcomeEntry) PnlOutcomeOpti
 
 func AccountOutcomeEntryGetAverageEntryPrice(entry AccountOutcomeEntry) ParamPriceOptional {
 	return entry.average_entry_price
+}
+
+func AccountOutcomeEntryGetShortProceeds(entry AccountOutcomeEntry) ShortProceedsOutcomeOptional {
+	return entry.short_proceeds
 }
 
 func AccountAdjustmentOutcomeGetPolicyGroupID(outcome AccountAdjustmentOutcome) PolicyGroupID {

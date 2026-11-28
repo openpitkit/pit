@@ -13,6 +13,16 @@ def test_leverage_creation_and_value() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("multiplier", [1.0, 1.1, 2.1, 2999.9, 3000.0])
+def test_leverage_value_round_trips(multiplier: float) -> None:
+    value = openpit.Leverage(multiplier).value
+
+    assert isinstance(value, float)
+    assert value == multiplier
+    assert openpit.Leverage(value).value == multiplier
+
+
+@pytest.mark.unit
 def test_leverage_constructor_accepts_leverage_instance() -> None:
     source = openpit.Leverage.from_int(100)
     copied = openpit.Leverage(source)
@@ -29,7 +39,7 @@ def test_leverage_rejects_zero_raw_value() -> None:
 @pytest.mark.unit
 def test_leverage_rejects_bool_input() -> None:
     with pytest.raises(
-        ValueError, match="leverage must be openpit.param.Leverage, int, or float"
+        TypeError, match="leverage must be openpit.param.Leverage, int, or float"
     ):
         openpit.Leverage(True)
 
@@ -102,3 +112,5 @@ def test_leverage_constants_are_exposed() -> None:
     assert openpit.param.Leverage.SCALE == 10
     assert openpit.param.Leverage.MIN == 1
     assert openpit.param.Leverage.MAX == 3000
+    leverage = openpit.param.Leverage
+    assert leverage(leverage.MIN + leverage.STEP).value == 1.1

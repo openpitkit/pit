@@ -18,6 +18,8 @@
 package param
 
 import (
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 )
 
@@ -48,6 +50,8 @@ const (
 	RoundingStrategyConservativeLoss RoundingStrategy = native.ParamRoundingStrategyConservativeLoss
 )
 
+// String returns the strategy name, or "RoundingStrategy(<n>)" for any other
+// value.
 func (r RoundingStrategy) String() string {
 	switch r {
 	case RoundingStrategyMidpointNearestEven:
@@ -59,7 +63,7 @@ func (r RoundingStrategy) String() string {
 	case RoundingStrategyDown:
 		return "Down"
 	default:
-		return "Unknown"
+		return fmt.Sprintf("RoundingStrategy(%d)", uint8(r))
 	}
 }
 

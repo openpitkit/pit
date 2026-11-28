@@ -18,6 +18,8 @@
 package param
 
 import (
+	"fmt"
+
 	"go.openpit.dev/openpit/internal/native"
 	"go.openpit.dev/openpit/pkg/optional"
 )
@@ -100,20 +102,24 @@ func (a AdjustmentAmount) Handle() native.ParamAdjustmentAmount {
 	return a.native
 }
 
-// Choose calls getDelta or getAbsolute depending on the adjustment kind.
-//
-// The panic is deliberate fail-fast behavior: a set AdjustmentAmount must have
-// exactly one known variant.
-func (a AdjustmentAmount) Choose(getDelta func(PositionSize), getAbsolute func(PositionSize)) {
-	if a.IsDelta() {
-		getDelta(a.MustDelta())
-		return
+// Choose calls the matching callback. It returns an error for an unset
+// or invalid amount or a missing callback for the active variant.
+func (a AdjustmentAmount) Choose(getDelta func(PositionSize), getAbsolute func(PositionSize)) error {
+	switch native.ParamAdjustmentAmountGetKind(a.native) {
+	case native.ParamAdjustmentAmountKindDelta:
+		if getDelta == nil {
+			return fmt.Errorf("missing delta callback")
+		}
+		getDelta(NewPositionSizeFromHandle(native.ParamAdjustmentAmountGetValue(a.native)))
+	case native.ParamAdjustmentAmountKindAbsolute:
+		if getAbsolute == nil {
+			return fmt.Errorf("missing absolute callback")
+		}
+		getAbsolute(NewPositionSizeFromHandle(native.ParamAdjustmentAmountGetValue(a.native)))
+	default:
+		return fmt.Errorf("invalid adjustment amount kind: %d", native.ParamAdjustmentAmountGetKind(a.native))
 	}
-	if a.IsAbsolute() {
-		getAbsolute(a.MustAbsolute())
-		return
-	}
-	panic("requested adjustment amount variant, but it is not set")
+	return nil
 }
 
 // String returns a human-readable representation of the adjustment amount.
@@ -123,7 +129,9 @@ func (a AdjustmentAmount) String() string {
 		return "delta: " + a.MustDelta().String()
 	case native.ParamAdjustmentAmountKindAbsolute:
 		return "absolute: " + a.MustAbsolute().String()
-	default:
+	case native.ParamAdjustmentAmountKindNotSet:
 		return "not set"
+	default:
+		return fmt.Sprintf("AdjustmentAmount(%d)", native.ParamAdjustmentAmountGetKind(a.native))
 	}
 }

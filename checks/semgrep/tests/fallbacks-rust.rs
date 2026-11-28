@@ -68,3 +68,21 @@ fn approved_unwrap_or_default(value: Option<u8>) -> u8 {
     // fallback(approved): substitutes the documented zero default
     value.unwrap_or_default()
 }
+
+fn unchecked_errors(result: Result<(), String>) {
+    // ruleid: panic-on-reachable-path
+    result.unwrap_err();
+    // ruleid: panic-on-reachable-path
+    result.expect_err("bad input");
+    // ruleid: panic-on-reachable-path
+    std::panic::panic_any("panic");
+    // ruleid: panic-on-reachable-path
+    unimplemented!();
+}
+
+mod tests {
+    fn assertion(result: Result<(), String>) {
+        // ok: panic-on-reachable-path
+        result.expect_err("expected failure");
+    }
+}

@@ -68,6 +68,8 @@ class RejectError(Exception):
 class ParamError(ValueError):
     """Numeric parameter validation and arithmetic error."""
 
+    code: str
+
 class MarketDataError(Exception):
     """Base exception for market-data read failures."""
 
@@ -173,9 +175,9 @@ class Quote:
     def __init__(
         self,
         *,
-        mark: Price | decimal.Decimal | str | int | float | None = None,
-        bid: Price | decimal.Decimal | str | int | float | None = None,
-        ask: Price | decimal.Decimal | str | int | float | None = None,
+        mark: Price | decimal.Decimal | str | int | None = None,
+        bid: Price | decimal.Decimal | str | int | None = None,
+        ask: Price | decimal.Decimal | str | int | None = None,
     ) -> None: ...
     @property
     def mark(self) -> Price | None: ...
@@ -399,7 +401,7 @@ class Leverage:
     MAX: typing.ClassVar[int]
     STEP: typing.ClassVar[float]
 
-    def __init__(self, value: int | float) -> None:
+    def __init__(self, value: Leverage | int | float) -> None:
         """WARNING: passing ``float`` is imprecise and may yield inconsistent
         results across platforms; prefer ``int`` or ``from_int``."""
 
@@ -414,7 +416,7 @@ class Leverage:
     def value(self) -> float: ...
     def calculate_margin_required(
         self,
-        notional: Notional | decimal.Decimal | str | int | float,
+        notional: Notional | decimal.Decimal | str | int,
     ) -> Notional: ...
 
 class AccountId:
@@ -458,10 +460,7 @@ class Quantity:
 
     ZERO: typing.ClassVar[Quantity]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Quantity | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Quantity: ...
     @staticmethod
@@ -469,27 +468,15 @@ class Quantity:
     @staticmethod
     def from_int(value: int) -> Quantity: ...
     @staticmethod
-    def from_float(value: float) -> Quantity:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Quantity: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Quantity:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Quantity:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -498,20 +485,17 @@ class Quantity:
     def to_position_size(self) -> PositionSize: ...
     def __add__(self, other: Quantity) -> Quantity: ...
     def __sub__(self, other: Quantity) -> Quantity: ...
-    def __mul__(self, other: int | float) -> Quantity: ...
-    def __rmul__(self, other: int | float) -> Quantity: ...
-    def __truediv__(self, other: int | float) -> Quantity: ...
-    def __mod__(self, other: int | float) -> Quantity: ...
+    def __mul__(self, other: int) -> Quantity: ...
+    def __rmul__(self, other: int) -> Quantity: ...
+    def __truediv__(self, other: int) -> Quantity: ...
+    def __mod__(self, other: int) -> Quantity: ...
 
 class Price:
     """Instrument price value type."""
 
     ZERO: typing.ClassVar[Price]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Price | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Price: ...
     @staticmethod
@@ -519,27 +503,15 @@ class Price:
     @staticmethod
     def from_int(value: int) -> Price: ...
     @staticmethod
-    def from_float(value: float) -> Price:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Price: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Price:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Price:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -549,20 +521,17 @@ class Price:
     def __add__(self, other: Price) -> Price: ...
     def __sub__(self, other: Price) -> Price: ...
     def __neg__(self) -> Price: ...
-    def __mul__(self, other: int | float) -> Price: ...
-    def __rmul__(self, other: int | float) -> Price: ...
-    def __truediv__(self, other: int | float) -> Price: ...
-    def __mod__(self, other: int | float) -> Price: ...
+    def __mul__(self, other: int) -> Price: ...
+    def __rmul__(self, other: int) -> Price: ...
+    def __truediv__(self, other: int) -> Price: ...
+    def __mod__(self, other: int) -> Price: ...
 
 class Pnl:
     """Profit and loss value type."""
 
     ZERO: typing.ClassVar[Pnl]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Pnl | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Pnl: ...
     @staticmethod
@@ -570,27 +539,15 @@ class Pnl:
     @staticmethod
     def from_int(value: int) -> Pnl: ...
     @staticmethod
-    def from_float(value: float) -> Pnl:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Pnl: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Pnl:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Pnl:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_fee(fee: Fee) -> Pnl: ...
@@ -602,20 +559,17 @@ class Pnl:
     def __add__(self, other: Pnl) -> Pnl: ...
     def __sub__(self, other: Pnl) -> Pnl: ...
     def __neg__(self) -> Pnl: ...
-    def __mul__(self, other: int | float) -> Pnl: ...
-    def __rmul__(self, other: int | float) -> Pnl: ...
-    def __truediv__(self, other: int | float) -> Pnl: ...
-    def __mod__(self, other: int | float) -> Pnl: ...
+    def __mul__(self, other: int) -> Pnl: ...
+    def __rmul__(self, other: int) -> Pnl: ...
+    def __truediv__(self, other: int) -> Pnl: ...
+    def __mod__(self, other: int) -> Pnl: ...
 
 class Fee:
     """Fee value type."""
 
     ZERO: typing.ClassVar[Fee]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Fee | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Fee: ...
     @staticmethod
@@ -623,27 +577,15 @@ class Fee:
     @staticmethod
     def from_int(value: int) -> Fee: ...
     @staticmethod
-    def from_float(value: float) -> Fee:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Fee: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Fee:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Fee:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -654,20 +596,17 @@ class Fee:
     def __add__(self, other: Fee) -> Fee: ...
     def __sub__(self, other: Fee) -> Fee: ...
     def __neg__(self) -> Fee: ...
-    def __mul__(self, other: int | float) -> Fee: ...
-    def __rmul__(self, other: int | float) -> Fee: ...
-    def __truediv__(self, other: int | float) -> Fee: ...
-    def __mod__(self, other: int | float) -> Fee: ...
+    def __mul__(self, other: int) -> Fee: ...
+    def __rmul__(self, other: int) -> Fee: ...
+    def __truediv__(self, other: int) -> Fee: ...
+    def __mod__(self, other: int) -> Fee: ...
 
 class Volume:
     """Notional volume value type."""
 
     ZERO: typing.ClassVar[Volume]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Volume | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Volume: ...
     @staticmethod
@@ -675,27 +614,15 @@ class Volume:
     @staticmethod
     def from_int(value: int) -> Volume: ...
     @staticmethod
-    def from_float(value: float) -> Volume:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Volume: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Volume:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Volume:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @property
     def decimal(self) -> decimal.Decimal: ...
@@ -711,10 +638,10 @@ class Volume:
     def to_position_size(self) -> PositionSize: ...
     def __add__(self, other: Volume) -> Volume: ...
     def __sub__(self, other: Volume) -> Volume: ...
-    def __mul__(self, other: int | float) -> Volume: ...
-    def __rmul__(self, other: int | float) -> Volume: ...
-    def __truediv__(self, other: int | float) -> Volume: ...
-    def __mod__(self, other: int | float) -> Volume: ...
+    def __mul__(self, other: int) -> Volume: ...
+    def __rmul__(self, other: int) -> Volume: ...
+    def __truediv__(self, other: int) -> Volume: ...
+    def __mod__(self, other: int) -> Volume: ...
 
 class Notional:
     """Monetary position exposure value type.
@@ -726,10 +653,7 @@ class Notional:
 
     ZERO: typing.ClassVar[Notional]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: Notional | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> Notional: ...
     @staticmethod
@@ -737,27 +661,15 @@ class Notional:
     @staticmethod
     def from_int(value: int) -> Notional: ...
     @staticmethod
-    def from_float(value: float) -> Notional:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> Notional: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> Notional:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> Notional:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_volume(volume: Volume) -> Notional: ...
@@ -773,20 +685,17 @@ class Notional:
     ) -> Notional: ...
     def __add__(self, other: Notional) -> Notional: ...
     def __sub__(self, other: Notional) -> Notional: ...
-    def __mul__(self, other: int | float) -> Notional: ...
-    def __rmul__(self, other: int | float) -> Notional: ...
-    def __truediv__(self, other: int | float) -> Notional: ...
-    def __mod__(self, other: int | float) -> Notional: ...
+    def __mul__(self, other: int) -> Notional: ...
+    def __rmul__(self, other: int) -> Notional: ...
+    def __truediv__(self, other: int) -> Notional: ...
+    def __mod__(self, other: int) -> Notional: ...
 
 class CashFlow:
     """Cash-flow contribution value type."""
 
     ZERO: typing.ClassVar[CashFlow]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: CashFlow | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> CashFlow: ...
     @staticmethod
@@ -794,27 +703,15 @@ class CashFlow:
     @staticmethod
     def from_int(value: int) -> CashFlow: ...
     @staticmethod
-    def from_float(value: float) -> CashFlow:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> CashFlow: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> CashFlow:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> CashFlow:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_pnl(pnl: Pnl) -> CashFlow: ...
@@ -830,20 +727,17 @@ class CashFlow:
     def __add__(self, other: CashFlow) -> CashFlow: ...
     def __sub__(self, other: CashFlow) -> CashFlow: ...
     def __neg__(self) -> CashFlow: ...
-    def __mul__(self, other: int | float) -> CashFlow: ...
-    def __rmul__(self, other: int | float) -> CashFlow: ...
-    def __truediv__(self, other: int | float) -> CashFlow: ...
-    def __mod__(self, other: int | float) -> CashFlow: ...
+    def __mul__(self, other: int) -> CashFlow: ...
+    def __rmul__(self, other: int) -> CashFlow: ...
+    def __truediv__(self, other: int) -> CashFlow: ...
+    def __mod__(self, other: int) -> CashFlow: ...
 
 class PositionSize:
     """Signed position-size value type."""
 
     ZERO: typing.ClassVar[PositionSize]
 
-    def __init__(self, value: decimal.Decimal | str | int | float) -> None:
-        """WARNING: passing ``float`` is imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
+    def __init__(self, value: PositionSize | decimal.Decimal | str | int) -> None: ...
     @staticmethod
     def from_decimal(value: decimal.Decimal) -> PositionSize: ...
     @staticmethod
@@ -851,27 +745,15 @@ class PositionSize:
     @staticmethod
     def from_int(value: int) -> PositionSize: ...
     @staticmethod
-    def from_float(value: float) -> PositionSize:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
-    @staticmethod
     def from_string_rounded(value: str, scale: int, strategy: str) -> PositionSize: ...
-    @staticmethod
-    def from_float_rounded(value: float, scale: int, strategy: str) -> PositionSize:
-        """WARNING: float inputs are imprecise and may yield inconsistent
-        results across platforms; prefer ``str`` or ``decimal.Decimal``."""
-
     @staticmethod
     def from_decimal_rounded(
         value: decimal.Decimal,
         scale: int,
         strategy: str,
     ) -> PositionSize:
-        """The Decimal must fit the core decimal exactly: at most 28 fractional
-        digits and a mantissa within 96 bits; otherwise ParamError is raised.
-        Quantize a wider Decimal first, for example a default-context division
-        result such as ``Decimal(1) / Decimal(365)``."""
+        """Round the original Decimal once, even beyond 28 fractional digits.
+        The result must fit the core decimal range."""
 
     @staticmethod
     def from_quantity_and_side(quantity: Quantity, side: str) -> PositionSize: ...
@@ -888,10 +770,10 @@ class PositionSize:
     def __add__(self, other: PositionSize) -> PositionSize: ...
     def __sub__(self, other: PositionSize) -> PositionSize: ...
     def __neg__(self) -> PositionSize: ...
-    def __mul__(self, other: int | float) -> PositionSize: ...
-    def __rmul__(self, other: int | float) -> PositionSize: ...
-    def __truediv__(self, other: int | float) -> PositionSize: ...
-    def __mod__(self, other: int | float) -> PositionSize: ...
+    def __mul__(self, other: int) -> PositionSize: ...
+    def __rmul__(self, other: int) -> PositionSize: ...
+    def __truediv__(self, other: int) -> PositionSize: ...
+    def __mod__(self, other: int) -> PositionSize: ...
 
 class Instrument:
     """Trading instrument with underlying and settlement assets."""
@@ -1321,12 +1203,12 @@ class TradeAmount:
         _ = other
 
     @staticmethod
-    def quantity(value: param.Quantity | str | int | float) -> TradeAmount:
+    def quantity(value: param.Quantity | decimal.Decimal | str | int) -> TradeAmount:
         """Create a quantity-based trade amount."""
         _ = value
 
     @staticmethod
-    def volume(value: param.Volume | str | int | float) -> TradeAmount:
+    def volume(value: param.Volume | decimal.Decimal | str | int) -> TradeAmount:
         """Create a volume-based trade amount."""
         _ = value
 
@@ -1426,8 +1308,9 @@ class AccountAdjustmentBalanceOperation:
         asset: param.Asset | None = None,
         average_entry_price: param.Price | None = None,
         realized_pnl: param.Pnl | PnlHaltReason | None = None,
+        short_proceeds: AccountAdjustmentShortProceeds | None = None,
     ) -> None:
-        _ = (asset, average_entry_price, realized_pnl)
+        _ = (asset, average_entry_price, realized_pnl, short_proceeds)
 
     @property
     def asset(self) -> param.Asset | None: ...
@@ -1448,6 +1331,31 @@ class AccountAdjustmentBalanceOperation:
 
     @realized_pnl.setter
     def realized_pnl(self, value: param.Pnl | PnlHaltReason | None) -> None: ...
+    @property
+    def short_proceeds(self) -> AccountAdjustmentShortProceeds | None:
+        """Optional correction of the short-sale proceeds held for the asset."""
+
+    @short_proceeds.setter
+    def short_proceeds(self, value: AccountAdjustmentShortProceeds | None) -> None: ...
+
+class AccountAdjustmentShortProceeds:
+    """Correction of the short-sale proceeds held for an open short."""
+
+    def __init__(
+        self,
+        *,
+        currency: param.Asset,
+        amount: AdjustmentAmount,
+    ) -> None:
+        _ = (currency, amount)
+
+    @property
+    def currency(self) -> param.Asset:
+        """Currency the proceeds are held in."""
+
+    @property
+    def amount(self) -> AdjustmentAmount:
+        """Absolute amount or delta to apply to the held proceeds."""
 
 class AccountAdjustmentPositionOperation:
     """Derivatives-like position account-adjustment operation group."""
@@ -2119,6 +2027,23 @@ class AccountPnlOutcome:
     def halt_reason(self) -> PnlHaltReason | None:
         """Why PnL is unavailable, or ``None`` when available."""
 
+class ShortProceedsOutcome:
+    """Short-sale proceeds of one asset's open short in one currency."""
+
+    def __init__(
+        self,
+        *,
+        currency: str,
+        amount: OutcomeAmount,
+    ) -> None: ...
+    @property
+    def currency(self) -> str:
+        """Currency the proceeds are held in: the settlement asset of sales."""
+
+    @property
+    def amount(self) -> OutcomeAmount:
+        """Change of the held proceeds and their amount after the operation."""
+
 class AccountOutcomeEntry:
     """Account position outcome for one asset."""
 
@@ -2131,6 +2056,7 @@ class AccountOutcomeEntry:
         incoming: OutcomeAmount | None = None,
         realized_pnl: PnlOutcome | None = None,
         average_entry_price: param.Price | None = None,
+        short_proceeds: ShortProceedsOutcome | None = None,
     ) -> None: ...
     @property
     def asset(self) -> str:
@@ -2168,6 +2094,19 @@ class AccountOutcomeEntry:
 
         ``None`` means average entry price was not tracked or not emitted.
         Missing inputs may prevent the operation from emitting an average.
+        """
+
+    @property
+    def short_proceeds(self) -> ShortProceedsOutcome | None:
+        """Change of the short-sale proceeds held for this asset's open short.
+
+        ``None`` when the operation left them unchanged. Proceeds of the part
+        of a sale that takes the position below zero are held apart from free
+        funds and released to them, in proportion to the covered quantity,
+        when a buy covers the short. When one operation changes the proceeds
+        in several currencies, the first currency is reported on this entry
+        and each further currency on an additional entry for the same asset
+        that carries only this field.
         """
 
 class AccountAdjustmentOutcome:
@@ -2979,6 +2918,7 @@ class Configurator:
             pretrade.policies.SpotFundsLimitModeAccountGroupEntry
         ] = ...,
         position_limits: list[pretrade.policies.SpotFundsPositionLimitEntry] = ...,
+        short_limits: list[pretrade.policies.SpotFundsPositionLimitEntry] = ...,
     ) -> None:
         """Retune a registered spot-funds policy at runtime.
 
@@ -3008,6 +2948,18 @@ class Configurator:
         entries; each pins the entry's ``mode`` for that scope, or clears the
         pin (deferring to the next cascade tier) when ``mode`` is ``None``.
 
+        *short_limits* uses the same entries as *position_limits*. A value
+        authorizes sales beyond inventory while the projected position stays
+        at or above minus the depth; the depth also applies in track-only
+        mode and never authorizes spending the quote asset. The mode defaults
+        to ``RuleMode.REJECT``; use ``None`` as the limit to clear that mode.
+        Repeated (account, asset, mode) keys raise ``PolicyConfigureError``
+        without applying any changes. A Reject breach is
+        ``PositionLimitExceeded`` at Order scope; a review breach adds a
+        ``PositionLimitExceeded`` review mark with the depth's mode. With no
+        remaining short limit the ordinary funds check applies again. A
+        change applies from the next order.
+
         *position_limits* contains
         :class:`~openpit.pretrade.policies.SpotFundsPositionLimitEntry`
         entries. Each pins or replaces an inclusive long and short position
@@ -3020,8 +2972,12 @@ class Configurator:
         without applying any changes.
         The checked position starts with recorded
         available plus held. Long projections
-        add open positive incoming, and short projections subtract open
-        positive held. Only the side the order moves toward is checked, so a
+        add open incoming, and short projections subtract open held. Fills
+        and releases never take either below zero; when an account
+        adjustment leaves the order side's one negative, that projection is
+        undefined and every configured limit reports
+        ``PositionLimitExceeded`` in its own mode. Only the side the order
+        moves toward is checked, so a
         reducing order passes while its projection stays within the bound.
         A Reject breach is ``PositionLimitExceeded`` at Order scope; a review
         breach adds a ``PositionLimitExceeded`` review mark with the limit's

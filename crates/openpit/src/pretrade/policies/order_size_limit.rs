@@ -338,7 +338,7 @@ impl OrderSizeLimitSettings {
 ///     [
 ///         OrderSizeAssetBarrier {
 ///             limit: OrderSizeLimit {
-///                 max_quantity: Some(Quantity::from_f64(100.0)?),
+///                 max_quantity: Some(Quantity::from_str("100")?),
 ///                 max_notional: None,
 ///             },
 ///             asset: Asset::new("AAPL")?,
@@ -346,7 +346,7 @@ impl OrderSizeLimitSettings {
 ///         OrderSizeAssetBarrier {
 ///             limit: OrderSizeLimit {
 ///                 max_quantity: None,
-///                 max_notional: Some(Volume::from_f64(50000.0)?),
+///                 max_notional: Some(Volume::from_str("50000")?),
 ///             },
 ///             asset: Asset::new("USD")?,
 ///         },

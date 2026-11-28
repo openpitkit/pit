@@ -33,6 +33,10 @@ func TestOrderNativeE2E_ExecuteAndApplyExecutionReport(t *testing.T) {
 	engine := newEngineForOrderNativeE2ETest(t)
 	defer engine.Stop()
 
+	leverage, err := param.NewLeverageFromUint16(3)
+	if err != nil {
+		t.Fatal(err)
+	}
 	order := model.NewOrderFromValues(
 		model.OrderValues{
 			Operation: optional.Some(
@@ -64,7 +68,7 @@ func TestOrderNativeE2E_ExecuteAndApplyExecutionReport(t *testing.T) {
 					model.OrderMarginValues{
 						CollateralAsset: optional.Some(mustOrderNativeAsset(t, "USD")),
 						AutoBorrow:      optional.BoolSome(true),
-						Leverage:        optional.Some(param.NewLeverageFromUint16(3)),
+						Leverage:        optional.Some(leverage),
 					},
 				),
 			),

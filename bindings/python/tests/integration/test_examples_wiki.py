@@ -86,8 +86,8 @@ def _aapl_usd_report(pnl: str, fee: str) -> openpit.ExecutionReport:
 
 class ReserveThenValidatePolicy(openpit.pretrade.Policy):
     def __init__(self) -> None:
-        self._reserved = openpit.param.Volume(0.0)
-        self._limit = openpit.param.Volume(50.0)
+        self._reserved = openpit.param.Volume("0")
+        self._limit = openpit.param.Volume("50")
 
     @property
     def name(self) -> str:
@@ -100,7 +100,7 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
     ) -> openpit.pretrade.PolicyPreTradeResult:
         assert order.operation is not None
         prev_reserved = self._reserved
-        next_reserved = openpit.param.Volume(100.0)
+        next_reserved = openpit.param.Volume("100")
         self._reserved = next_reserved
         rollback = openpit.Mutation(
             commit=lambda: None,  # Commit is empty: state was applied eagerly.
@@ -452,7 +452,7 @@ def test_example_wiki_domain_types_create_validated_values() -> None:
     asset = openpit.param.Asset("AAPL")
     quantity = openpit.param.Quantity("10.5")
     price = openpit.param.Price(185)
-    pnl = openpit.param.Pnl(-12.5)
+    pnl = openpit.param.Pnl("-12.5")
 
     # Domain types with exact decimal semantics.
     assert asset == "AAPL"

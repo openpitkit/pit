@@ -65,3 +65,13 @@ def make_report(
         ),
         financial_impact=openpit.FinancialImpact(pnl=pnl, fee=fee),
     )
+
+
+class RaisingIndex:
+    """An object whose ``__index__`` raises the given exception."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def __index__(self) -> int:
+        raise self._error

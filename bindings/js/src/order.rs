@@ -31,10 +31,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, is_plain_object, parse_asset, read_field,
-    read_optional_bool, read_optional_string, resolve_optional_account_id,
-    resolve_optional_leverage, resolve_optional_price, resolve_quantity, resolve_volume,
-    LeverageLike, OptionalAccountIdLike, OptionalPositionSideLike, OptionalPriceLike,
-    OptionalSideLike, QuantityLike, VolumeLike,
+    read_optional_bool, resolve_optional_account_id, resolve_optional_leverage,
+    resolve_optional_price, resolve_quantity, resolve_volume, LeverageLike, OptionalAccountIdLike,
+    OptionalPositionSideLike, OptionalPriceLike, OptionalSideLike, QuantityLike, VolumeLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::param::enums::{resolve_optional_position_side, resolve_optional_side};
@@ -159,8 +158,9 @@ impl JsTradeAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = quantity)]
     pub fn quantity(value: QuantityLike) -> Result<JsTradeAmount, JsValue> {
         let quantity = resolve_quantity(value.into())?;
@@ -175,8 +175,9 @@ impl JsTradeAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = volume)]
     pub fn volume(value: VolumeLike) -> Result<JsTradeAmount, JsValue> {
         let volume = resolve_volume(value.into())?;
@@ -270,7 +271,11 @@ impl JsOrderOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = underlyingAsset)]
-    pub fn set_underlying_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_underlying_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "underlyingAsset")?;
         set_optional_asset(&mut self.underlying_asset, value)
     }
 
@@ -288,7 +293,11 @@ impl JsOrderOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = settlementAsset)]
-    pub fn set_settlement_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_settlement_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "settlementAsset")?;
         set_optional_asset(&mut self.settlement_asset, value)
     }
 
@@ -362,8 +371,9 @@ impl JsOrderOperation {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = price)]
     pub fn set_price(&mut self, value: OptionalPriceLike) -> Result<(), JsValue> {
         self.price = resolve_optional_price(value.into())?;
@@ -382,8 +392,8 @@ impl JsOrderOperation {
     /// field through the corresponding setter.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut operation = Self::default();
-        operation.set_underlying_asset(read_optional_string(value, "underlyingAsset")?)?;
-        operation.set_settlement_asset(read_optional_string(value, "settlementAsset")?)?;
+        operation.set_underlying_asset(read_field(value, "underlyingAsset")?)?;
+        operation.set_settlement_asset(read_field(value, "settlementAsset")?)?;
         operation.set_account_id(read_field(value, "accountId")?.unchecked_into())?;
         operation.set_side(read_field(value, "side")?.unchecked_into())?;
         operation.set_trade_amount(read_field(value, "tradeAmount")?.unchecked_into())?;
@@ -468,8 +478,13 @@ impl JsOrderPosition {
 
     /// Sets the reduce-only flag.
     #[wasm_bindgen(setter, js_name = reduceOnly)]
-    pub fn set_reduce_only(&mut self, value: bool) {
+    pub fn set_reduce_only(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::require_bool(&value, "reduceOnly")?;
         self.reduce_only = value;
+        Ok(())
     }
 
     /// Whether the order closes the entire position.
@@ -480,8 +495,13 @@ impl JsOrderPosition {
 
     /// Sets the close-position flag.
     #[wasm_bindgen(setter, js_name = closePosition)]
-    pub fn set_close_position(&mut self, value: bool) {
+    pub fn set_close_position(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::require_bool(&value, "closePosition")?;
         self.close_position = value;
+        Ok(())
     }
 
     /// Returns a deep copy of this position group.
@@ -572,7 +592,11 @@ impl JsOrderMargin {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = collateralAsset)]
-    pub fn set_collateral_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_collateral_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "collateralAsset")?;
         set_optional_asset(&mut self.collateral_asset, value)
     }
 
@@ -584,8 +608,13 @@ impl JsOrderMargin {
 
     /// Sets the auto-borrow flag.
     #[wasm_bindgen(setter, js_name = autoBorrow)]
-    pub fn set_auto_borrow(&mut self, value: bool) {
+    pub fn set_auto_borrow(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::require_bool(&value, "autoBorrow")?;
         self.auto_borrow = value;
+        Ok(())
     }
 
     /// Returns a deep copy of this margin group.
@@ -600,7 +629,7 @@ impl JsOrderMargin {
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut margin = Self::default();
         margin.set_leverage(read_field(value, "leverage")?.unchecked_into())?;
-        margin.set_collateral_asset(read_optional_string(value, "collateralAsset")?)?;
+        margin.set_collateral_asset(read_field(value, "collateralAsset")?)?;
         if let Some(flag) = read_optional_bool(value, "autoBorrow")? {
             margin.auto_borrow = flag;
         }
@@ -658,8 +687,13 @@ impl JsOrderReview {
 
     /// Sets the confirmation flag.
     #[wasm_bindgen(setter, js_name = confirmed)]
-    pub fn set_confirmed(&mut self, value: bool) {
+    pub fn set_confirmed(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::require_bool(&value, "confirmed")?;
         self.confirmed = value;
+        Ok(())
     }
 
     /// Whether the caller asserts that Spot Funds already holds this order's
@@ -672,8 +706,13 @@ impl JsOrderReview {
     /// Sets the caller's assertion that Spot Funds already holds this order's
     /// funds from an earlier committed review.
     #[wasm_bindgen(setter, js_name = alreadyHeld)]
-    pub fn set_already_held(&mut self, value: bool) {
+    pub fn set_already_held(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::require_bool(&value, "alreadyHeld")?;
         self.already_held = value;
+        Ok(())
     }
 
     /// Returns a copy of the review group.
@@ -714,8 +753,9 @@ impl JsOrder {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier.
     #[wasm_bindgen(setter, js_name = operation)]
@@ -798,8 +838,9 @@ impl JsOrder {
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed order or field, `RangeError` for an
-/// unsupported number or enum string, `ParamError` for an invalid domain value,
+/// Throws `TypeError` for a malformed order or field or a fractional or
+/// non-finite money number, `RangeError` for an integer beyond the safe range
+/// or an unsupported enum string, `ParamError` for an invalid domain value,
 /// `AssetError` for an invalid asset, or `AccountIdError` for an invalid
 /// account identifier.
 fn coerce_operation(value: JsValue) -> Result<Option<JsOrderOperation>, JsValue> {
@@ -898,8 +939,9 @@ impl JsOrder {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier.
     pub(crate) fn coerce(value: JsValue) -> Result<JsOrder, JsValue> {

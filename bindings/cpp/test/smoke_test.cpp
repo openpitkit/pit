@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 namespace {
 
@@ -103,58 +104,152 @@ TEST(Param, InvalidDecimalStringThrowsError) {
       openpit::Error);
 }
 
+template <typename Value, typename Scalar, typename = void>
+struct CanCallFromInt64 : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallFromInt64<
+    Value, Scalar,
+    std::void_t<decltype(Value::FromInt64(std::declval<Scalar>()))>>
+    : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallFromUint64 : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallFromUint64<
+    Value, Scalar,
+    std::void_t<decltype(Value::FromUint64(std::declval<Scalar>()))>>
+    : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedMulInt : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedMulInt<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedMulInt(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedMulUint : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedMulUint<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedMulUint(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedDivInt : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedDivInt<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedDivInt(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedDivUint : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedDivUint<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedDivUint(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedRemInt : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedRemInt<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedRemInt(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar, typename = void>
+struct CanCallCheckedRemUint : std::false_type {};
+
+template <typename Value, typename Scalar>
+struct CanCallCheckedRemUint<
+    Value, Scalar,
+    std::void_t<decltype(std::declval<const Value&>().CheckedRemUint(
+        std::declval<Scalar>()))>> : std::true_type {};
+
+template <typename Value, typename Scalar>
+constexpr bool RejectsFloatingPointInputs =
+    !CanCallFromInt64<Value, Scalar>::value &&
+    !CanCallFromUint64<Value, Scalar>::value &&
+    !CanCallCheckedMulInt<Value, Scalar>::value &&
+    !CanCallCheckedMulUint<Value, Scalar>::value &&
+    !CanCallCheckedDivInt<Value, Scalar>::value &&
+    !CanCallCheckedDivUint<Value, Scalar>::value &&
+    !CanCallCheckedRemInt<Value, Scalar>::value &&
+    !CanCallCheckedRemUint<Value, Scalar>::value;
+
+template <typename Value>
+constexpr void CheckIntegerInputs() {
+  static_assert(RejectsFloatingPointInputs<Value, float>);
+  static_assert(RejectsFloatingPointInputs<Value, double>);
+  static_assert(RejectsFloatingPointInputs<Value, long double>);
+  static_assert(CanCallFromInt64<Value, std::int64_t>::value);
+  static_assert(CanCallFromUint64<Value, std::uint64_t>::value);
+  static_assert(CanCallCheckedMulInt<Value, std::int64_t>::value);
+  static_assert(CanCallCheckedMulUint<Value, std::uint64_t>::value);
+  static_assert(CanCallCheckedDivInt<Value, std::int64_t>::value);
+  static_assert(CanCallCheckedDivUint<Value, std::uint64_t>::value);
+  static_assert(CanCallCheckedRemInt<Value, std::int64_t>::value);
+  static_assert(CanCallCheckedRemUint<Value, std::uint64_t>::value);
+}
+
 template <typename Value>
 void ExpectExactValueArithmeticSurface() {
+  CheckIntegerInputs<Value>();
   using openpit::param::Decimal;
   using openpit::param::RoundingStrategy;
 
   const Value value = Value::FromString("12");
   const Decimal decimal = value.Decimal();
   EXPECT_EQ(Value::FromDecimal(decimal).ToString(), "12");
-  EXPECT_EQ(
-      Value::FromDoubleRounded(1.25, 1, RoundingStrategy::MidpointAwayFromZero)
-          .ToString(),
-      "1.3");
+  EXPECT_EQ(Value::FromStringRounded("1.25", 1,
+                                     RoundingStrategy::MidpointAwayFromZero)
+                .ToString(),
+            "1.3");
   EXPECT_EQ(Value::FromDecimalRounded(Decimal{125, 0, 2}, 1,
                                       RoundingStrategy::MidpointAwayFromZero)
                 .ToString(),
             "1.3");
   EXPECT_EQ(value.CheckedMulInt(-2).CheckedNeg().ToString(), "24");
   EXPECT_EQ(value.CheckedMulUint(2).ToString(), "24");
-  EXPECT_EQ(value.CheckedMulFloat(2.0).ToString(), "24");
   EXPECT_EQ(value.CheckedDivInt(2).ToString(), "6");
   EXPECT_EQ(value.CheckedDivUint(2).ToString(), "6");
-  EXPECT_EQ(value.CheckedDivFloat(2.0).ToString(), "6");
   EXPECT_EQ(value.CheckedRemInt(5).ToString(), "2");
   EXPECT_EQ(value.CheckedRemUint(5).ToString(), "2");
-  EXPECT_EQ(value.CheckedRemFloat(5.0).ToString(), "2");
   EXPECT_THROW(static_cast<void>(value.CheckedDivInt(0)), openpit::Error);
 }
 
 template <typename Value>
 void ExpectUnsignedExactValueArithmeticSurface() {
+  CheckIntegerInputs<Value>();
   using openpit::param::Decimal;
   using openpit::param::RoundingStrategy;
 
   const Value value = Value::FromString("12");
   EXPECT_EQ(Value::FromDecimal(value.Decimal()).ToString(), "12");
-  EXPECT_EQ(
-      Value::FromDoubleRounded(1.25, 1, RoundingStrategy::MidpointAwayFromZero)
-          .ToString(),
-      "1.3");
+  EXPECT_EQ(Value::FromStringRounded("1.25", 1,
+                                     RoundingStrategy::MidpointAwayFromZero)
+                .ToString(),
+            "1.3");
   EXPECT_EQ(Value::FromDecimalRounded(Decimal{125, 0, 2}, 1,
                                       RoundingStrategy::MidpointAwayFromZero)
                 .ToString(),
             "1.3");
   EXPECT_EQ(value.CheckedMulInt(2).ToString(), "24");
   EXPECT_EQ(value.CheckedMulUint(2).ToString(), "24");
-  EXPECT_EQ(value.CheckedMulFloat(2.0).ToString(), "24");
   EXPECT_EQ(value.CheckedDivInt(2).ToString(), "6");
   EXPECT_EQ(value.CheckedDivUint(2).ToString(), "6");
-  EXPECT_EQ(value.CheckedDivFloat(2.0).ToString(), "6");
   EXPECT_EQ(value.CheckedRemInt(5).ToString(), "2");
   EXPECT_EQ(value.CheckedRemUint(5).ToString(), "2");
-  EXPECT_EQ(value.CheckedRemFloat(5.0).ToString(), "2");
   EXPECT_THROW(static_cast<void>(value.CheckedDivInt(0)), openpit::Error);
 }
 

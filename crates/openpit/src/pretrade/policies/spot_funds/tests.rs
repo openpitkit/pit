@@ -22,6 +22,7 @@ mod position_limit;
 mod properties;
 mod review_funds;
 mod review_pnl;
+mod short_proceeds;
 mod unrealized;
 
 use super::execution::single_lock_price;
@@ -3699,6 +3700,43 @@ fn run_adjustment_result(
     )
 }
 
+/// An account adjustment carrying a short-sale proceeds field.
+type ProceedsAdjustment = crate::WithAccountAdjustmentBalanceShortProceeds<TestAdjustment>;
+
+fn proceeds_adj(
+    inner: TestAdjustment,
+    currency: &str,
+    amount: AdjustmentAmount,
+) -> ProceedsAdjustment {
+    crate::WithAccountAdjustmentBalanceShortProceeds {
+        inner,
+        short_proceeds: crate::AccountAdjustmentShortProceeds {
+            currency: asset(currency),
+            amount,
+        },
+    }
+}
+
+fn run_proceeds_adjustment(
+    policy: &TestPolicy,
+    account_id: AccountId,
+    adjustment: &ProceedsAdjustment,
+    mutations: &mut Mutations,
+) -> Result<crate::pretrade::PolicyAccountAdjustmentResult, crate::pretrade::Rejects> {
+    <TestPolicy as PreTradePolicy<
+        TestOrder,
+        TestReport,
+        ProceedsAdjustment,
+        crate::core::FullSync,
+    >>::apply_account_adjustment(
+        policy,
+        &AccountAdjustmentContext::new_test(dummy_control(account_id)),
+        account_id,
+        adjustment,
+        mutations,
+    )
+}
+
 fn run_report(policy: &TestPolicy, report: &TestReport) -> crate::pretrade::PostTradeResult {
     <TestPolicy as PreTradePolicy<TestOrder, TestReport, TestAdjustment, crate::core::FullSync>>::apply_execution_report(
         policy,
@@ -4195,10 +4233,10 @@ fn position_size_max() -> PositionSize {
 }
 
 /// Venue-truth: a Buy fill whose `lock_price * qty` exceeds the
-/// currently reserved `held` records a negative `held` value and
-/// must not block the account.
+/// currently reserved `held` drains only that `held`, takes the rest of the
+/// outflow from `available`, and must not block the account.
 #[test]
-fn fill_consume_exceeds_held_drives_held_negative_without_blocking_account() {
+fn fill_consume_exceeding_held_takes_the_rest_from_available_without_blocking() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4232,8 +4270,128 @@ fn fill_consume_exceeds_held_drives_held_negative_without_blocking_account() {
         "venue-truth must not raise account block"
     );
     let h = holdings_of(&policy, acc, &usd).expect("must exist");
-    assert_eq!(h.held(), ps("-1900"));
-    assert_eq!(h.available(), ps("0"));
+    // held 100 covers part of the 2000 outflow; the other 1900 leaves
+    // available, and the position still moves by the whole 2000.
+    assert_eq!(h.held(), ps("0"));
+    assert_eq!(h.available(), ps("-1900"));
+}
+
+/// The outcome of a clamped drain reports what the slot moved, not what the
+/// report requested: a partly covered fill, an unreserved fill and an
+/// oversized final release each record the covered part on `held` and
+/// `incoming` and the rest on `balance`.
+#[test]
+fn clamped_drains_report_what_the_slot_moved() {
+    fn entry(result: &crate::pretrade::PostTradeResult, name: &str) -> crate::AccountOutcomeEntry {
+        result
+            .account_adjustments
+            .iter()
+            .find(|o| o.entry.asset == asset(name))
+            .unwrap_or_else(|| panic!("{name} entry must exist"))
+            .entry
+            .clone()
+    }
+    fn amount(value: Option<crate::OutcomeAmount>) -> Option<(PositionSize, PositionSize)> {
+        value.map(|v| (v.delta, v.absolute))
+    }
+    let lock = |price: &str| {
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px(price),
+        )]))
+    };
+    let aapl_usd = instr("AAPL", "USD");
+
+    // A buy of 5 reserves USD held 500 and AAPL incoming 5; the venue fills 10.
+    let acc = account(99224417);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("USD"), "1000");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &make_order(
+            acc,
+            aapl_usd.clone(),
+            Side::Buy,
+            TradeAmount::Quantity(qty("5")),
+            Some(px("100")),
+        ),
+        &mut mutations,
+    )
+    .expect("a funded buy must pass");
+    let _ = mutations.commit_all();
+    let fill = make_report(
+        acc,
+        aapl_usd.clone(),
+        Side::Buy,
+        Some(Trade {
+            price: px("100"),
+            quantity: qty("10"),
+        }),
+        qty("0"),
+        true,
+        lock("100"),
+    );
+    let result = run_report(&policy, &fill);
+    assert!(result.account_blocks.is_empty());
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.held), Some((ps("-500"), ps("0"))));
+    assert_eq!(amount(usd.balance), Some((ps("-500"), ps("0"))));
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.incoming), Some((ps("-5"), ps("0"))));
+    assert_eq!(amount(aapl.balance), Some((ps("10"), ps("10"))));
+
+    // A sell the engine never reserved moves only balances.
+    let acc = account(99224418);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("AAPL"), "10");
+    let fill = make_report(
+        acc,
+        aapl_usd.clone(),
+        Side::Sell,
+        Some(Trade {
+            price: px("1"),
+            quantity: qty("10"),
+        }),
+        qty("0"),
+        true,
+        lock("1"),
+    );
+    let result = run_report(&policy, &fill);
+    assert!(result.account_blocks.is_empty());
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.held), None);
+    assert_eq!(amount(aapl.balance), Some((ps("-10"), ps("0"))));
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.incoming), None);
+    assert_eq!(amount(usd.balance), Some((ps("10"), ps("10"))));
+
+    // A sell of 5 is reserved; the final report names 10 as the remainder.
+    let acc = account(99224419);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("AAPL"), "5");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &make_order(
+            acc,
+            aapl_usd.clone(),
+            Side::Sell,
+            TradeAmount::Quantity(qty("5")),
+            Some(px("1")),
+        ),
+        &mut mutations,
+    )
+    .expect("a covered sale must pass");
+    let _ = mutations.commit_all();
+    let cancel = make_report(acc, aapl_usd, Side::Sell, None, qty("10"), true, lock("1"));
+    let result = run_report(&policy, &cancel);
+    assert!(result.account_blocks.is_empty());
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.held), Some((ps("-5"), ps("0"))));
+    assert_eq!(amount(aapl.balance), Some((ps("5"), ps("5"))));
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.incoming), Some((ps("-5"), ps("0"))));
 }
 
 /// Overflow on the inflow side of an execution report must block
@@ -4433,10 +4591,10 @@ fn account_adjustment_delta_overflow_rejects_with_arithmetic_overflow_code() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Execution report for a Buy where the charge-side (USD) slot is absent:
-// the outflow must still record held going negative and the counter side
-// (AAPL) must be credited.
+// nothing is reserved, so the outflow leaves available, held stays zero, and
+// the counter side (AAPL) is credited.
 #[test]
-fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
+fn buy_fill_missing_charge_slot_debits_available_and_credits_counter() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4461,8 +4619,8 @@ fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
     assert!(blocks.is_empty());
 
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("0"));
-    assert_eq!(usd.held(), ps("-2000"));
+    assert_eq!(usd.available(), ps("-2000"));
+    assert_eq!(usd.held(), ps("0"));
 
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must be created");
     assert_eq!(aapl.available(), ps("10"));
@@ -4470,9 +4628,10 @@ fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
 }
 
 // Execution report for a Sell where the charge-side (AAPL) slot is absent:
-// held goes negative and USD is credited.
+// the sold quantity leaves available and held stays zero. The whole sale is a
+// short, so its proceeds are held for the short and USD stays untouched.
 #[test]
-fn sell_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
+fn sell_fill_missing_charge_slot_debits_available_and_holds_the_proceeds() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4499,21 +4658,25 @@ fn sell_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
     assert!(blocks.is_empty());
 
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must be created");
-    assert_eq!(aapl.available(), ps("0"));
-    assert_eq!(aapl.held(), ps("-10"));
+    assert_eq!(aapl.available(), ps("-10"));
+    assert_eq!(aapl.held(), ps("0"));
 
-    let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("2000"));
-    assert_eq!(usd.held(), ps("0"));
-    // No reservation ran, so draining the projected proceeds drives the
-    // counter-leg incoming negative (200 * 10 = 2000).
-    assert_eq!(usd.incoming(), ps("-2000"));
+    // No reservation ran, so there is no projected inflow to drain and
+    // incoming stays zero instead of going negative.
+    assert!(holdings_of(&policy, acc, &asset("USD")).is_none());
+    assert_eq!(
+        policy
+            .short_proceeds
+            .with(&(acc, asset("AAPL")), Clone::clone),
+        Some([(asset("USD"), ps("2000"))].into_iter().collect())
+    );
 }
 
 // Final-cancel execution report where the charge-side (USD) slot is absent:
-// the release path must create the slot and reflect the authoritative delta.
+// there is no reservation to release, so the release changes nothing and
+// leaves no slot behind.
 #[test]
-fn cancel_release_missing_charge_slot_applies_release_delta() {
+fn cancel_release_missing_charge_slot_releases_nothing() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4536,9 +4699,7 @@ fn cancel_release_missing_charge_slot_applies_release_delta() {
     let blocks = report_blocks(&policy, &report);
     assert!(blocks.is_empty());
 
-    let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("2000"));
-    assert_eq!(usd.held(), ps("-2000"));
+    assert!(holdings_of(&policy, acc, &asset("USD")).is_none());
 }
 
 // Zero-valued adjustments on an absent slot must not create a phantom entry.
@@ -4682,16 +4843,16 @@ fn buy_volume_zero_pre_trade_check_does_not_create_phantom_slot() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Regression: hold rollback must recreate a concurrently-pruned slot
+// Hold rollback over a concurrently-pruned slot
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn hold_rollback_restores_pruned_existing_entry() {
-    // Regression: a hold registers a delta-based rollback closure. If a
-    // concurrent adjustment drives the slot to zero (and the main path
-    // prunes it) between hold and rollback, the rollback must recreate
-    // the slot and release the held amount instead of silently doing
-    // nothing because the entry is absent.
+fn hold_rollback_after_zeroing_adjustment_takes_back_nothing() {
+    // A hold registers a delta-based rollback closure. A concurrent
+    // adjustment that zeroes the slot between hold and rollback is
+    // authoritative: the rollback takes back only what held still holds,
+    // which is nothing, so it neither writes a negative held nor resurrects
+    // the pruned slot.
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4732,17 +4893,11 @@ fn hold_rollback_restores_pruned_existing_entry() {
         "slot must be pruned after zero adjustment",
     );
 
-    // Now roll back the hold. The rollback uses delta semantics: it
-    // recreates the pruned slot from `Holdings::zero` and applies the
-    // inverse of the hold (release 200), so the released funds are not
-    // lost. The resulting `held=-200` reflects the concurrent zeroing
-    // that took precedence; what matters is that the slot exists again
-    // and the cumulative `available` shift was applied.
-    let _ = hold_mutations.rollback_all();
-
-    let restored = holdings_of(&policy, acc, &usd).expect("rollback must recreate the pruned slot");
-    assert_eq!(restored.available(), ps("200"));
-    assert_eq!(restored.held(), ps("-200"));
+    assert!(!hold_mutations.rollback_all().callback_failed());
+    assert!(
+        holdings_of(&policy, acc, &usd).is_none(),
+        "the rollback must leave the zeroed slot as the adjustment wrote it",
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4808,6 +4963,21 @@ fn build_engine_with_spot_funds_policy(
 
 /// Pre-seeds an account's slot with a non-overlapping `available` value
 /// through the engine's own adjustment pipeline.
+/// An engine of one spot funds policy that accepts order reviews.
+fn order_review_engine(
+    settings: SpotFundsSettings,
+) -> crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment> {
+    let builder = crate::Engine::builder::<TestOrder, TestReport, TestAdjustment>()
+        .with_order_review()
+        .full_sync();
+    let policy: SpotFundsPolicy<FullSync, FullSync> =
+        SpotFundsPolicy::new(settings, None, builder.storage_builder());
+    builder
+        .pre_trade(policy)
+        .build()
+        .expect("engine must build")
+}
+
 fn seed_balance_via_engine(
     engine: &crate::FullSyncEngine<TestOrder, TestReport, TestAdjustment>,
     account_id: AccountId,
@@ -9240,10 +9410,12 @@ fn fill_with_fee_without_account_currency_reports_missing_currency_reason() {
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must exist");
     assert!(aapl.realized_pnl().is_none());
 
-    // The settlement balance still absorbs the fee debit: the buy consumed 100
-    // from held with zero net available flow, then the 3 USD fee reduced it.
+    // The settlement balance still absorbs the fee debit: nothing was
+    // reserved, so the 100 outflow left available, then the 3 USD fee
+    // reduced it.
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must exist");
-    assert_eq!(usd.available(), ps("9997"));
+    assert_eq!(usd.available(), ps("9897"));
+    assert_eq!(usd.held(), ps("0"));
 }
 
 // A fee-only correction creates the absent underlying PnL slot and contributes
@@ -9664,8 +9836,10 @@ fn fill_position_pnl_overflow_still_updates_account_pnl() {
         aapl.realized_pnl_halt_reason(),
         Some(crate::PnlHaltReason::ArithmeticOverflow)
     );
+    // Nothing was reserved: the 100 outflow and the 1 USD fee leave available.
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must exist");
-    assert_eq!(usd.available(), ps("999"));
+    assert_eq!(usd.available(), ps("899"));
+    assert_eq!(usd.held(), ps("0"));
 }
 
 // The realized-P&L accumulator itself overflows: seed it at Decimal::MAX (still
@@ -13011,9 +13185,10 @@ fn zero_price_close_starts_unset_ledgers_with_the_realized_loss() {
             }),
         }]
     );
+    // Nothing was reserved, so the sold 5 leave available.
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must exist");
-    assert_eq!(aapl.available(), ps("10"));
-    assert_eq!(aapl.held(), ps("-5"));
+    assert_eq!(aapl.available(), ps("5"));
+    assert_eq!(aapl.held(), ps("0"));
     assert_eq!(aapl.avg_entry_price(), Some(px("100")));
     assert_eq!(aapl.realized_pnl(), Some(pnl_value("-500")));
 }

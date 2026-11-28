@@ -34,10 +34,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, is_plain_object, parse_asset, read_field,
-    read_optional_bool, read_optional_string, resolve_fee, resolve_optional_account_id,
-    resolve_optional_quantity, resolve_pnl, resolve_price, resolve_quantity, FeeLike,
-    OptionalAccountIdLike, OptionalPositionEffectLike, OptionalPositionSideLike,
-    OptionalQuantityLike, OptionalSideLike, PnlLike, PriceLike, QuantityLike,
+    read_optional_bool, resolve_fee, resolve_optional_account_id, resolve_optional_quantity,
+    resolve_pnl, resolve_price, resolve_quantity, FeeLike, OptionalAccountIdLike,
+    OptionalPositionEffectLike, OptionalPositionSideLike, OptionalQuantityLike, OptionalSideLike,
+    PnlLike, PriceLike, QuantityLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::lock::JsLock;
@@ -207,8 +207,9 @@ impl JsTrade {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(constructor)]
     pub fn new(price: PriceLike, quantity: QuantityLike) -> Result<JsTrade, JsValue> {
         Ok(Self {
@@ -248,9 +249,9 @@ impl JsTrade {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a missing or wrongly typed price or quantity,
-    /// `RangeError` for an unsupported number, or `ParamError` for an invalid
-    /// domain value.
+    /// Throws `TypeError` for a missing or wrongly typed price or quantity or a
+    /// fractional or non-finite money number, `RangeError` for an integer
+    /// beyond the safe range, or `ParamError` for an invalid domain value.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         Ok(Self {
             inner: Trade {
@@ -268,8 +269,9 @@ impl JsTrade {
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed trade or field, `RangeError` for an
-/// unsupported number, or `ParamError` for an invalid price or quantity.
+/// Throws `TypeError` for a malformed trade or field or a fractional or
+/// non-finite money number, `RangeError` for an integer beyond the safe range,
+/// or `ParamError` for an invalid price or quantity.
 fn resolve_optional_trade(value: JsValue) -> Result<Option<Trade>, JsValue> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
@@ -315,7 +317,11 @@ impl JsExecutionReportOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = underlyingAsset)]
-    pub fn set_underlying_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_underlying_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "underlyingAsset")?;
         set_optional_asset(&mut self.underlying_asset, value)
     }
 
@@ -333,7 +339,11 @@ impl JsExecutionReportOperation {
     ///
     /// Throws `AssetError` when the asset string is empty.
     #[wasm_bindgen(setter, js_name = settlementAsset)]
-    pub fn set_settlement_asset(&mut self, value: Option<String>) -> Result<(), JsValue> {
+    pub fn set_settlement_asset(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "string | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_string(&value, "settlementAsset")?;
         set_optional_asset(&mut self.settlement_asset, value)
     }
 
@@ -385,8 +395,8 @@ impl JsExecutionReportOperation {
     /// Builds an operation group from a plain object literal.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let mut operation = Self::default();
-        operation.set_underlying_asset(read_optional_string(value, "underlyingAsset")?)?;
-        operation.set_settlement_asset(read_optional_string(value, "settlementAsset")?)?;
+        operation.set_underlying_asset(read_field(value, "underlyingAsset")?)?;
+        operation.set_settlement_asset(read_field(value, "settlementAsset")?)?;
         operation.set_account_id(read_field(value, "accountId")?.unchecked_into())?;
         operation.set_side(read_field(value, "side")?.unchecked_into())?;
         Ok(operation)
@@ -409,8 +419,9 @@ impl JsFinancialImpact {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(constructor)]
     pub fn new(pnl: PnlLike, fee: FeeLike) -> Result<JsFinancialImpact, JsValue> {
         Ok(Self {
@@ -429,8 +440,9 @@ impl JsFinancialImpact {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = pnl)]
     pub fn set_pnl(&mut self, value: PnlLike) -> Result<(), JsValue> {
         self.pnl = Some(resolve_pnl(value.into())?);
@@ -447,8 +459,9 @@ impl JsFinancialImpact {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = fee)]
     pub fn set_fee(&mut self, value: FeeLike) -> Result<(), JsValue> {
         self.fee = Some(resolve_fee(value.into())?);
@@ -467,8 +480,9 @@ impl JsFinancialImpact {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let pnl = read_field(value, "pnl")?;
         let fee = read_field(value, "fee")?;
@@ -543,9 +557,10 @@ impl JsExecutionReportFillDetails {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed monetary amount, `RangeError` for an
-    /// unsupported number, `ParamError` for an invalid fee, or `AssetError` for
-    /// an invalid currency.
+    /// Throws `TypeError` for a malformed monetary amount or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range, `ParamError` for an invalid fee, or `AssetError` for an invalid
+    /// currency.
     #[wasm_bindgen(setter, js_name = fee)]
     pub fn set_fee(&mut self, value: MonetaryAmountLike) -> Result<(), JsValue> {
         self.fee = JsMonetaryAmount::resolve_optional(value.into())?;
@@ -602,8 +617,9 @@ impl JsExecutionReportFillDetails {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = remainingReservedQuantity)]
     pub fn set_remaining_reserved_quantity(
         &mut self,
@@ -624,8 +640,9 @@ impl JsExecutionReportFillDetails {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed trade or field, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid price or quantity.
+    /// Throws `TypeError` for a malformed trade or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range, or `ParamError` for an invalid price or quantity.
     #[wasm_bindgen(setter, js_name = lastTrade)]
     pub fn set_last_trade(&mut self, value: TradeLike) -> Result<(), JsValue> {
         self.last_trade = resolve_optional_trade(value.into())?;
@@ -640,8 +657,13 @@ impl JsExecutionReportFillDetails {
 
     /// Sets the finality flag.
     #[wasm_bindgen(setter, js_name = isFinal)]
-    pub fn set_is_final(&mut self, value: Option<bool>) {
+    pub fn set_is_final(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "boolean | null | undefined")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        let value = crate::domain::optional_bool(&value, "isFinal")?;
         self.is_final = value;
+        Ok(())
     }
 
     /// Returns a deep copy of this fill-details group.
@@ -658,9 +680,10 @@ impl JsExecutionReportFillDetails {
     /// # Errors
     ///
     /// Throws `TypeError` for a malformed fill or field, including a present
-    /// `lock` that is not a `Lock`. An unsupported number throws `RangeError`,
-    /// an invalid domain value throws `ParamError`, and an invalid fee currency
-    /// throws `AssetError`.
+    /// `lock` that is not a `Lock`. A fractional or non-finite money number
+    /// throws `TypeError`, an integer beyond the safe range throws
+    /// `RangeError`, an invalid domain value throws `ParamError`, and an
+    /// invalid fee currency throws `AssetError`.
     fn from_object(value: &JsValue) -> Result<Self, JsValue> {
         let lock_value = read_field(value, "lock")?;
         let lock = if lock_value.is_undefined() || lock_value.is_null() {
@@ -817,8 +840,9 @@ impl JsExecutionReport {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = financialImpact)]
     pub fn set_financial_impact(&mut self, value: FinancialImpactLike) -> Result<(), JsValue> {
         self.financial_impact = coerce_group(
@@ -843,9 +867,10 @@ impl JsExecutionReport {
     /// # Errors
     ///
     /// Throws `TypeError` for a malformed fill or field, including a present
-    /// `lock` that is not a `Lock`. An unsupported number throws `RangeError`,
-    /// an invalid domain value throws `ParamError`, and an invalid fee currency
-    /// throws `AssetError`.
+    /// `lock` that is not a `Lock`. A fractional or non-finite money number
+    /// throws `TypeError`, an integer beyond the safe range throws
+    /// `RangeError`, an invalid domain value throws `ParamError`, and an
+    /// invalid fee currency throws `AssetError`.
     #[wasm_bindgen(setter, js_name = fill)]
     pub fn set_fill(&mut self, value: ExecutionReportFillDetailsLike) -> Result<(), JsValue> {
         self.fill = coerce_group(
@@ -1032,8 +1057,9 @@ impl JsExecutionReport {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed report or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed report or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier.
     pub(crate) fn coerce(value: JsValue) -> Result<JsExecutionReport, JsValue> {

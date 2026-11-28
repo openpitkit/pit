@@ -148,7 +148,7 @@ pub const OPENPIT_PRETRADE_REJECT_CODE_MARK_PRICE_UNAVAILABLE: OpenPitPretradeRe
 /// Account adjustment would violate configured bounds.
 pub const OPENPIT_PRETRADE_REJECT_CODE_ACCOUNT_ADJUSTMENT_BOUNDS_EXCEEDED:
     OpenPitPretradeRejectCode = 41;
-/// Underlying decimal arithmetic overflowed during evaluation.
+/// Decimal overflow or loss of required precision.
 pub const OPENPIT_PRETRADE_REJECT_CODE_ARITHMETIC_OVERFLOW: OpenPitPretradeRejectCode = 42;
 /// Reserved code for caller-defined reject classes.
 pub const OPENPIT_PRETRADE_REJECT_CODE_CUSTOM: OpenPitPretradeRejectCode = 254;

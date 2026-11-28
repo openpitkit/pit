@@ -215,6 +215,7 @@ class NativeAccess final {
     friend class ::openpit::accountadjustment::PnlOutcome;
     friend struct ::openpit::accountadjustment::PnlOutcomeAmount;
     friend struct ::openpit::accountadjustment::PositionOperation;
+    friend struct ::openpit::accountadjustment::ShortProceedsOutcome;
     friend class ::openpit::accountadjustment::detail::PnlStateAccess;
 
     friend class ::openpit::marketdata::Builder;

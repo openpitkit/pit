@@ -20,7 +20,7 @@
 use std::ffi::c_void;
 
 use openpit::param::{AdjustmentAmount, PositionSize};
-use openpit::{AccountAdjustmentAmount, AccountAdjustmentBounds};
+use openpit::{AccountAdjustmentAmount, AccountAdjustmentBounds, AccountAdjustmentShortProceeds};
 use openpit_interop::{
     AccountAdjustmentAmountAccess, AccountAdjustmentBoundsAccess, AccountAdjustmentOperationAccess,
     PopulatedAccountAdjustmentOperation, PopulatedAccountPnlOperation, PopulatedBalanceOperation,
@@ -66,6 +66,24 @@ pub struct OpenPitAccountAdjustmentBalanceOperation {
     /// Optional force-set of this asset slot's realized PnL state in account
     /// currency.
     pub realized_pnl: OpenPitPnlStateOptional,
+    /// Optional correction of the short-sale proceeds held for this asset
+    /// slot's open short, in one currency.
+    pub short_proceeds: OpenPitAccountAdjustmentShortProceeds,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Short-sale proceeds correction for one currency of a balance slot's open
+/// short.
+///
+/// The correction is absent when `amount.kind` is not set; `currency` must
+/// then be empty. The resulting amount must not be negative, and only a slot
+/// with an open short may hold proceeds.
+pub struct OpenPitAccountAdjustmentShortProceeds {
+    /// Currency the proceeds are held in.
+    pub currency: OpenPitStringView,
+    /// Absolute amount or delta to apply to the held proceeds.
+    pub amount: OpenPitParamAdjustmentAmount,
 }
 
 #[repr(C)]
@@ -278,12 +296,29 @@ fn import_balance_operation(
     } else {
         None
     };
+    let short_proceeds = import_short_proceeds(value.short_proceeds)?;
 
     Ok(PopulatedBalanceOperation {
         asset,
         average_entry_price,
         realized_pnl,
+        short_proceeds,
     })
+}
+
+fn import_short_proceeds(
+    value: OpenPitAccountAdjustmentShortProceeds,
+) -> Result<Option<AccountAdjustmentShortProceeds>, String> {
+    const FIELD: &str = "account_adjustment.balance.short_proceeds.currency";
+    let currency = parse_asset_view(value.currency, FIELD)?;
+    match (import_adjustment_amount(value.amount)?, currency) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(format!("{FIELD} is set without an amount")),
+        (Some(_), None) => Err(format!("{FIELD} is not set")),
+        (Some(amount), Some(currency)) => {
+            Ok(Some(AccountAdjustmentShortProceeds { currency, amount }))
+        }
+    }
 }
 
 fn import_position_operation(
@@ -300,12 +335,14 @@ fn import_position_operation(
         None
     };
     let mode = import_position_mode(value.mode)?;
+    let leverage = import_leverage(value.leverage)
+        .map_err(|error| format!("account_adjustment.position.leverage: {error}"))?;
     Ok(PopulatedPositionOperation {
         instrument,
         collateral_asset,
         average_entry_price,
         mode,
-        leverage: import_leverage(value.leverage),
+        leverage,
     })
 }
 
@@ -412,6 +449,13 @@ fn export_balance_operation(
                 value: export_pnl_state(value),
             },
             None => OpenPitPnlStateOptional::default(),
+        },
+        short_proceeds: match &value.short_proceeds {
+            Some(proceeds) => OpenPitAccountAdjustmentShortProceeds {
+                currency: OpenPitStringView::from_utf8(proceeds.currency.as_ref()),
+                amount: export_adjustment_amount(Some(proceeds.amount)),
+            },
+            None => OpenPitAccountAdjustmentShortProceeds::default(),
         },
     }
 }
@@ -582,8 +626,8 @@ mod tests {
         OpenPitAccountAdjustmentAmountOptional, OpenPitAccountAdjustmentBalanceOperation,
         OpenPitAccountAdjustmentBounds, OpenPitAccountAdjustmentBoundsOptional,
         OpenPitAccountAdjustmentOperation, OpenPitAccountAdjustmentPositionOperation,
-        OpenPitParamAdjustmentAmount, OpenPitPnlStateOptional,
-        OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_ACCOUNT_PNL,
+        OpenPitAccountAdjustmentShortProceeds, OpenPitParamAdjustmentAmount,
+        OpenPitPnlStateOptional, OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_ACCOUNT_PNL,
         OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_BALANCE,
         OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_POSITION,
     };
@@ -620,6 +664,21 @@ mod tests {
                     realized_pnl: OpenPitPnlStateOptional {
                         is_set: true,
                         value: export_pnl_state(PnlState::Halted(PnlHaltReason::MissingFx)),
+                    },
+                    short_proceeds: OpenPitAccountAdjustmentShortProceeds {
+                        currency: OpenPitStringView {
+                            ptr: b"EUR".as_ptr(),
+                            len: 3,
+                        },
+                        amount: OpenPitParamAdjustmentAmount {
+                            value: OpenPitParamPositionSize(
+                                PositionSize::from_str("250")
+                                    .expect("size")
+                                    .to_decimal()
+                                    .into(),
+                            ),
+                            kind: crate::param::OPENPIT_PARAM_ADJUSTMENT_AMOUNT_KIND_ABSOLUTE,
+                        },
                     },
                 },
                 position: OpenPitAccountAdjustmentPositionOperation::default(),
@@ -688,6 +747,12 @@ mod tests {
                 asset: Some(Asset::new("USD").expect("asset")),
                 average_entry_price: Some(Price::from_str("10").expect("price")),
                 realized_pnl: Some(PnlState::Halted(PnlHaltReason::MissingFx)),
+                short_proceeds: Some(openpit::AccountAdjustmentShortProceeds {
+                    currency: Asset::new("EUR").expect("asset"),
+                    amount: AdjustmentAmount::Absolute(
+                        PositionSize::from_str("250").expect("size")
+                    ),
+                }),
             })
         );
 
@@ -813,10 +878,49 @@ mod tests {
                     collateral_asset: None,
                     average_entry_price: None,
                     mode: Some(PositionMode::Hedged),
-                    leverage: Leverage::from_raw(10).ok(),
+                    leverage: Some(Leverage::from_raw(10).expect("valid leverage")),
                 }),
             )
         );
+    }
+
+    #[test]
+    fn import_account_adjustment_tells_an_invalid_leverage_from_not_set() {
+        let with_leverage = |leverage| OpenPitAccountAdjustment {
+            operation: OpenPitAccountAdjustmentOperation {
+                kind: OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_POSITION,
+                position: OpenPitAccountAdjustmentPositionOperation {
+                    leverage,
+                    ..OpenPitAccountAdjustmentPositionOperation::default()
+                },
+                ..OpenPitAccountAdjustmentOperation::default()
+            },
+            ..OpenPitAccountAdjustment::default()
+        };
+
+        let imported =
+            import_account_adjustment(&with_leverage(crate::param::OPENPIT_PARAM_LEVERAGE_NOT_SET))
+                .expect("import");
+        assert_eq!(
+            imported.request.operation,
+            AccountAdjustmentOperationAccess::Populated(
+                PopulatedAccountAdjustmentOperation::Position(PopulatedPositionOperation {
+                    instrument: None,
+                    collateral_asset: None,
+                    average_entry_price: None,
+                    mode: None,
+                    leverage: None,
+                }),
+            )
+        );
+
+        for raw in [9, 30001] {
+            assert_eq!(
+                import_account_adjustment(&with_leverage(raw)),
+                Err("account_adjustment.position.leverage: invalid leverage value".to_owned()),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
@@ -955,6 +1059,47 @@ mod tests {
         assert_eq!(
             import_account_adjustment(&input),
             Err("invalid account adjustment operation kind 255".to_owned())
+        );
+    }
+
+    #[test]
+    fn import_account_adjustment_rejects_a_half_set_short_proceeds_correction() {
+        let mut input = sample_balance_adjustment();
+        input.operation.balance.short_proceeds.amount = OpenPitParamAdjustmentAmount::default();
+        assert_eq!(
+            import_account_adjustment(&input),
+            Err(
+                "account_adjustment.balance.short_proceeds.currency is set without an amount"
+                    .to_owned()
+            )
+        );
+
+        let mut input = sample_balance_adjustment();
+        input.operation.balance.short_proceeds.currency = OpenPitStringView::default();
+        assert_eq!(
+            import_account_adjustment(&input),
+            Err("account_adjustment.balance.short_proceeds.currency is not set".to_owned())
+        );
+
+        let mut input = sample_balance_adjustment();
+        input.operation.balance.short_proceeds = OpenPitAccountAdjustmentShortProceeds::default();
+        let imported = import_account_adjustment(&input).expect("import");
+        let AccountAdjustmentOperationAccess::Populated(
+            PopulatedAccountAdjustmentOperation::Balance(operation),
+        ) = imported.request.operation
+        else {
+            panic!("balance operation must be populated");
+        };
+        assert_eq!(operation.short_proceeds, None);
+    }
+
+    #[test]
+    fn import_export_short_proceeds_correction_roundtrip() {
+        let imported = import_account_adjustment(&sample_balance_adjustment()).expect("import");
+        let exported = export_account_adjustment(&imported);
+        assert_eq!(
+            import_account_adjustment(&exported).expect("re-import"),
+            imported
         );
     }
 

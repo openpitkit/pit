@@ -69,9 +69,9 @@ func TestOrderLifecycle(t *testing.T) {
 	assertAccountIDOptionUnset(t, opView.AccountID())
 
 	opView.SetSide(fixture.side)
-	assertSideOptionEqual(t, opView.Side(), fixture.side)
+	assertSideOptionEqual(t, checkedRead(t, opView.Side), fixture.side)
 	opView.UnsetSide()
-	assertSideOptionUnset(t, opView.Side())
+	assertSideOptionUnset(t, checkedRead(t, opView.Side))
 
 	opView.Reset()
 	assertOrderOperationViewUnset(t, opView)
@@ -83,19 +83,19 @@ func TestOrderLifecycle(t *testing.T) {
 	assertOrderPositionViewUnset(t, positionView)
 
 	positionView.SetSide(fixture.positionSide)
-	assertPositionSideOptionEqual(t, positionView.Side(), fixture.positionSide)
+	assertPositionSideOptionEqual(t, checkedRead(t, positionView.Side), fixture.positionSide)
 	positionView.UnsetSide()
-	assertPositionSideOptionUnset(t, positionView.Side())
+	assertPositionSideOptionUnset(t, checkedRead(t, positionView.Side))
 
 	positionView.SetReduceOnly(true)
-	assertOptionalBoolEqual(t, positionView.ReduceOnly(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, positionView.ReduceOnly), true)
 	positionView.UnsetReduceOnly()
-	assertOptionalBoolUnset(t, positionView.ReduceOnly())
+	assertOptionalBoolUnset(t, checkedRead(t, positionView.ReduceOnly))
 
 	positionView.SetClosePosition(true)
-	assertOptionalBoolEqual(t, positionView.ClosePosition(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, positionView.ClosePosition), true)
 	positionView.UnsetClosePosition()
-	assertOptionalBoolUnset(t, positionView.ClosePosition())
+	assertOptionalBoolUnset(t, checkedRead(t, positionView.ClosePosition))
 
 	positionView.Reset()
 	assertOrderPositionViewUnset(t, positionView)
@@ -112,16 +112,16 @@ func TestOrderLifecycle(t *testing.T) {
 	assertAssetOptionUnset(t, marginView.CollateralAsset())
 
 	marginView.SetAutoBorrow(true)
-	assertOptionalBoolEqual(t, marginView.AutoBorrow(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, marginView.AutoBorrow), true)
 	marginView.UnsetAutoBorrow()
-	assertOptionalBoolUnset(t, marginView.AutoBorrow())
+	assertOptionalBoolUnset(t, checkedRead(t, marginView.AutoBorrow))
 
 	marginView.SetLeverage(fixture.leverage)
-	if got := marginView.Leverage(); !got.IsSet() || got.MustGet() != fixture.leverage {
+	if got := checkedRead(t, marginView.Leverage); !got.IsSet() || got.MustGet() != fixture.leverage {
 		t.Fatalf("OrderMarginView.Leverage() = %v, want %v", got, fixture.leverage)
 	}
 	marginView.UnsetLeverage()
-	if got := marginView.Leverage(); got.IsSet() {
+	if got := checkedRead(t, marginView.Leverage); got.IsSet() {
 		t.Fatalf("OrderMarginView.Leverage() = %v, want %v", got, native.ParamLeverageNotSet)
 	}
 
@@ -282,10 +282,10 @@ func TestOrderOperationFieldRoundTrip(t *testing.T) {
 				v.UnsetSide()
 			},
 			assert: func(v OrderOperation) {
-				assertSideOptionEqual(t, v.Side(), fixture.side)
+				assertSideOptionEqual(t, checkedRead(t, v.Side), fixture.side)
 			},
 			assertUnset: func(v OrderOperation) {
-				assertSideOptionUnset(t, v.Side())
+				assertSideOptionUnset(t, checkedRead(t, v.Side))
 			},
 		},
 	}
@@ -307,7 +307,7 @@ func TestOrderOperationFieldRoundTrip(t *testing.T) {
 		Side:        optional.Some(fixture.side),
 	})
 	assertOrderOperationMatchesFixture(t, op, fixture)
-	assertOrderOperationValuesMatchFixture(t, op.Values(), fixture)
+	assertOrderOperationValuesMatchFixture(t, checkedRead(t, op.Values), fixture)
 
 	op.Reset()
 	assertOrderOperationUnset(t, op)
@@ -343,11 +343,11 @@ func TestOrderReviewFieldRoundTrip(t *testing.T) {
 			if ok != tc.groupSet {
 				t.Fatalf("review group set = %v, want %v", ok, tc.groupSet)
 			}
-			if ok && review.Values().Confirmed != tc.confirmed {
-				t.Fatalf("confirmed = %v, want %v", review.Confirmed(), tc.confirmed)
+			if ok && checkedRead(t, review.Values).Confirmed != tc.confirmed {
+				t.Fatalf("confirmed = %v, want %v", checkedRead(t, review.Confirmed), tc.confirmed)
 			}
-			if ok && review.Values().AlreadyHeld != tc.alreadyHeld {
-				t.Fatalf("already held = %v, want %v", review.AlreadyHeld(), tc.alreadyHeld)
+			if ok && checkedRead(t, review.Values).AlreadyHeld != tc.alreadyHeld {
+				t.Fatalf("already held = %v, want %v", checkedRead(t, review.AlreadyHeld), tc.alreadyHeld)
 			}
 		})
 	}
@@ -355,28 +355,28 @@ func TestOrderReviewFieldRoundTrip(t *testing.T) {
 	order := NewOrder()
 	view := order.EnsureReviewView()
 	view.SetConfirmed(true)
-	if got := order.Review().MustGet().Confirmed(); got != optional.True {
+	if got := checkedRead(t, order.Review().MustGet().Confirmed); got != optional.True {
 		t.Fatalf("confirmed after SetConfirmed(true) = %v", got)
 	}
-	if got := view.Confirmed(); got != optional.True {
+	if got := checkedRead(t, view.Confirmed); got != optional.True {
 		t.Fatalf("view confirmed after SetConfirmed(true) = %v, want true", got)
 	}
-	if got := view.AlreadyHeld(); got.IsSet() {
+	if got := checkedRead(t, view.AlreadyHeld); got.IsSet() {
 		t.Fatalf("view already held after SetConfirmed(true) = %v, want unset", got)
 	}
 	view.SetAlreadyHeld(true)
-	if got := order.Review().MustGet().AlreadyHeld(); got != optional.True {
+	if got := checkedRead(t, order.Review().MustGet().AlreadyHeld); got != optional.True {
 		t.Fatalf("already held after SetAlreadyHeld(true) = %v", got)
 	}
 	view.UnsetConfirmed()
-	if got := view.Confirmed(); got.IsSet() {
+	if got := checkedRead(t, view.Confirmed); got.IsSet() {
 		t.Fatalf("confirmed after UnsetConfirmed() = %v, want unset", got)
 	}
-	if got := view.AlreadyHeld(); got != optional.True {
+	if got := checkedRead(t, view.AlreadyHeld); got != optional.True {
 		t.Fatalf("view already held after UnsetConfirmed() = %v, want true", got)
 	}
 	view.UnsetAlreadyHeld()
-	if got := view.AlreadyHeld(); got.IsSet() {
+	if got := checkedRead(t, view.AlreadyHeld); got.IsSet() {
 		t.Fatalf("already held after UnsetAlreadyHeld() = %v, want unset", got)
 	}
 
@@ -384,18 +384,18 @@ func TestOrderReviewFieldRoundTrip(t *testing.T) {
 	review.SetConfirmed(true)
 	review.SetAlreadyHeld(true)
 	review.UnsetAlreadyHeld()
-	if got := review.AlreadyHeld(); got.IsSet() {
+	if got := checkedRead(t, review.AlreadyHeld); got.IsSet() {
 		t.Fatalf("handle already held after UnsetAlreadyHeld() = %v, want unset", got)
 	}
-	if got := review.Confirmed(); got != optional.True {
+	if got := checkedRead(t, review.Confirmed); got != optional.True {
 		t.Fatalf("handle confirmed after UnsetAlreadyHeld() = %v, want true", got)
 	}
 	review.SetAlreadyHeld(true)
 	review.UnsetConfirmed()
-	if got := review.Confirmed(); got.IsSet() {
+	if got := checkedRead(t, review.Confirmed); got.IsSet() {
 		t.Fatalf("handle confirmed after UnsetConfirmed() = %v, want unset", got)
 	}
-	if got := review.AlreadyHeld(); got != optional.True {
+	if got := checkedRead(t, review.AlreadyHeld); got != optional.True {
 		t.Fatalf("handle already held after UnsetConfirmed() = %v, want true", got)
 	}
 
@@ -411,19 +411,19 @@ func TestOrderPositionFieldRoundTrip(t *testing.T) {
 	assertOrderPositionUnset(t, position)
 
 	position.SetSide(fixture.positionSide)
-	assertPositionSideOptionEqual(t, position.Side(), fixture.positionSide)
+	assertPositionSideOptionEqual(t, checkedRead(t, position.Side), fixture.positionSide)
 	position.UnsetSide()
-	assertPositionSideOptionUnset(t, position.Side())
+	assertPositionSideOptionUnset(t, checkedRead(t, position.Side))
 
 	position.SetReduceOnly(true)
-	assertOptionalBoolEqual(t, position.ReduceOnly(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, position.ReduceOnly), true)
 	position.UnsetReduceOnly()
-	assertOptionalBoolUnset(t, position.ReduceOnly())
+	assertOptionalBoolUnset(t, checkedRead(t, position.ReduceOnly))
 
 	position.SetClosePosition(true)
-	assertOptionalBoolEqual(t, position.ClosePosition(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, position.ClosePosition), true)
 	position.UnsetClosePosition()
-	assertOptionalBoolUnset(t, position.ClosePosition())
+	assertOptionalBoolUnset(t, checkedRead(t, position.ClosePosition))
 
 	position.SetValues(OrderPositionValues{
 		Side:          optional.Some(fixture.positionSide),
@@ -431,7 +431,7 @@ func TestOrderPositionFieldRoundTrip(t *testing.T) {
 		ClosePosition: optional.BoolSome(true),
 	})
 	assertOrderPositionMatchesFixture(t, position, fixture)
-	assertOrderPositionValuesMatchFixture(t, position.Values(), fixture)
+	assertOrderPositionValuesMatchFixture(t, checkedRead(t, position.Values), fixture)
 
 	position.Reset()
 	assertOrderPositionUnset(t, position)
@@ -448,16 +448,16 @@ func TestOrderMarginFieldRoundTrip(t *testing.T) {
 	assertAssetOptionUnset(t, margin.CollateralAsset())
 
 	margin.SetAutoBorrow(true)
-	assertOptionalBoolEqual(t, margin.AutoBorrow(), true)
+	assertOptionalBoolEqual(t, checkedRead(t, margin.AutoBorrow), true)
 	margin.UnsetAutoBorrow()
-	assertOptionalBoolUnset(t, margin.AutoBorrow())
+	assertOptionalBoolUnset(t, checkedRead(t, margin.AutoBorrow))
 
 	margin.SetLeverage(fixture.leverage)
-	if got := margin.Leverage(); !got.IsSet() || got.MustGet() != fixture.leverage {
+	if got := checkedRead(t, margin.Leverage); !got.IsSet() || got.MustGet() != fixture.leverage {
 		t.Fatalf("OrderMargin.Leverage() = %v, want %v", got, fixture.leverage)
 	}
 	margin.UnsetLeverage()
-	if got := margin.Leverage(); got.IsSet() {
+	if got := checkedRead(t, margin.Leverage); got.IsSet() {
 		t.Fatalf("OrderMargin.Leverage() = %v, want %v", got, native.ParamLeverageNotSet)
 	}
 
@@ -467,8 +467,42 @@ func TestOrderMarginFieldRoundTrip(t *testing.T) {
 		Leverage:        optional.Some(fixture.leverage),
 	})
 	assertOrderMarginMatchesFixture(t, margin, fixture)
-	assertOrderMarginValuesMatchFixture(t, margin.Values(), fixture)
+	assertOrderMarginValuesMatchFixture(t, checkedRead(t, margin.Values), fixture)
 
 	margin.Reset()
 	assertOrderMarginUnset(t, margin)
+}
+
+func TestMissingOrderFlagsAndInvalidNativeFields(t *testing.T) {
+	position := NewOrderPositionFromValues(OrderPositionValues{})
+	if checkedRead(t, position.ReduceOnly).IsSet() || checkedRead(t, position.ClosePosition).IsSet() {
+		t.Fatal("omitted flags must stay unset")
+	}
+	position.SetReduceOnly(false)
+	if checkedRead(t, position.ReduceOnly) != optional.False {
+		t.Fatal("explicit false lost")
+	}
+	native.OrderPositionSetReduceOnly(&position.value, native.TriBool(99))
+	if _, err := position.ReduceOnly(); err == nil {
+		t.Fatal("invalid flag read as false")
+	}
+	if _, err := position.Values(); err == nil {
+		t.Fatal("invalid flag in snapshot")
+	}
+	operation := NewOrderOperation()
+	operation.SetSide(param.Side(99))
+	if _, err := operation.Side(); err == nil {
+		t.Fatal("invalid side accepted")
+	}
+	if _, err := operation.Values(); err == nil {
+		t.Fatal("invalid side in snapshot")
+	}
+	margin := NewOrderMargin()
+	native.OrderMarginSetLeverage(&margin.value, 9)
+	if _, err := margin.Leverage(); err == nil {
+		t.Fatal("invalid leverage read as missing")
+	}
+	if _, err := margin.Values(); err == nil {
+		t.Fatal("invalid leverage in snapshot")
+	}
 }

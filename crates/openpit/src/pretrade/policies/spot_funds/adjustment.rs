@@ -35,11 +35,13 @@ use crate::pretrade::{PolicyAccountAdjustmentResult, RejectScope, Rejects};
 use crate::storage::ConfigCell;
 use crate::{Mutations, PnlState};
 
+use super::execution::short_proceeds_outcome;
 use super::rejects::{
     account_adjustment_bounds_exceeded_reject, account_pnl_block_for_barriers, adj_field,
     arithmetic_overflow_reject,
 };
 use super::rollback::{AccountPnlAssertionRollback, AdjustmentRollback, AvgRestore, PnlRestore};
+use super::short_proceeds::ShortProceedsChange;
 use super::views::AdjustmentRequestView;
 use super::SpotFundsPolicy;
 
@@ -52,6 +54,7 @@ use super::SpotFundsPolicy;
 struct AdjustmentSlotUpdate {
     new: Holdings,
     rollback: AdjustmentRollback,
+    short_proceeds: Option<ShortProceedsChange>,
 }
 
 impl<Sync, MarketDataSyncMode> SpotFundsPolicy<Sync, MarketDataSyncMode>
@@ -107,6 +110,11 @@ where
         let incoming = adj_field(self, "incoming", adjustment.incoming())?;
         let incoming_lower = adj_field(self, "incoming lower bound", adjustment.incoming_lower())?;
         let incoming_upper = adj_field(self, "incoming upper bound", adjustment.incoming_upper())?;
+        let short_proceeds = adj_field(
+            self,
+            "short-sale proceeds",
+            adjustment.balance_short_proceeds(),
+        )?;
         Ok(AdjustmentRequestView {
             asset,
             balance,
@@ -120,6 +128,7 @@ where
             incoming,
             incoming_lower,
             incoming_upper,
+            short_proceeds,
         })
     }
 
@@ -167,6 +176,7 @@ where
             && request.balance_realized_pnl.is_none()
             && request.held.is_none()
             && request.incoming.is_none()
+            && request.short_proceeds.is_none()
         {
             return Ok(PolicyAccountAdjustmentResult::default());
         }
@@ -355,8 +365,23 @@ where
                                 ),
                             ))
                         })?;
+                    // A field that moves the position, or the proceeds field,
+                    // must leave proceeds held only for a short position.
+                    let short_proceeds = if request.balance.is_some()
+                        || request.held.is_some()
+                        || request.short_proceeds.is_some()
+                    {
+                        self.adjust_short_proceeds(
+                            key.clone(),
+                            request.short_proceeds.as_ref(),
+                            &new,
+                        )?
+                    } else {
+                        None
+                    };
                     *slot = new; // synchronous write, see register_*_rollback comments
                     Ok(AdjustmentSlotUpdate {
+                        short_proceeds,
                         new,
                         rollback: AdjustmentRollback {
                             available_delta,
@@ -380,11 +405,23 @@ where
             }
             self.register_adjustment_rollback(
                 mutations,
-                account_control,
-                key,
+                account_control.clone(),
+                key.clone(),
                 rollback,
                 active_mutation,
             );
+            if let Some(change) = update
+                .short_proceeds
+                .as_ref()
+                .filter(|change| !change.delta.is_zero())
+            {
+                self.register_short_proceeds_rollback(
+                    mutations,
+                    account_control,
+                    key,
+                    change.clone(),
+                );
+            }
 
             let balance_outcome = request.balance.map(|_| OutcomeAmount {
                 delta: rollback.available_delta,
@@ -438,6 +475,7 @@ where
                     incoming: incoming_outcome,
                     realized_pnl,
                     average_entry_price,
+                    short_proceeds: update.short_proceeds.map(short_proceeds_outcome),
                 }],
                 account_blocks: Vec::new(),
             })

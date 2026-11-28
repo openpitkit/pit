@@ -99,9 +99,11 @@ impl JsLock {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed entry, non-iterable argument, or
-    /// wrong field type. A numeric field outside its supported range throws
-    /// `RangeError`; an invalid price value throws `ParamError`.
+    /// Throws `TypeError` for a malformed entry, non-iterable argument, wrong
+    /// field type, or fractional or non-finite numeric price. Throws
+    /// `RangeError` for a policy group id outside its supported range or an
+    /// integer price beyond the safe range; an invalid domain price throws
+    /// `ParamError`.
     #[wasm_bindgen(constructor)]
     pub fn new(entries: LockEntriesLike) -> Result<JsLock, JsValue> {
         let entries: JsValue = entries.into();
@@ -123,8 +125,10 @@ impl JsLock {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong field type, `RangeError` for an invalid
-    /// numeric range, or `ParamError` for an invalid price value.
+    /// Throws `TypeError` for a wrong field type or a fractional or non-finite
+    /// numeric price, `RangeError` for a policy group id outside its supported
+    /// range or an integer price beyond the safe range, or `ParamError` for an
+    /// invalid domain price.
     #[wasm_bindgen(js_name = push)]
     pub fn push(
         &mut self,
@@ -143,9 +147,10 @@ impl JsLock {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a non-iterable argument or a wrong field type,
-    /// `RangeError` for an invalid numeric range, or `ParamError` for an
-    /// invalid price value.
+    /// Throws `TypeError` for a non-iterable argument, wrong field type, or a
+    /// fractional or non-finite numeric price, `RangeError` for a policy group
+    /// id outside its supported range or an integer price beyond the safe
+    /// range, or `ParamError` for an invalid domain price.
     #[wasm_bindgen(js_name = pushMany)]
     pub fn push_many(
         &mut self,
@@ -164,9 +169,11 @@ impl JsLock {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed entry, non-iterable argument, or
-    /// wrong field type. A numeric field outside its supported range throws
-    /// `RangeError`; an invalid price value throws `ParamError`.
+    /// Throws `TypeError` for a malformed entry, non-iterable argument, wrong
+    /// field type, or fractional or non-finite numeric price. Throws
+    /// `RangeError` for a policy group id outside its supported range or an
+    /// integer price beyond the safe range; an invalid domain price throws
+    /// `ParamError`.
     #[wasm_bindgen(js_name = extend)]
     pub fn extend(&mut self, entries: LockEntryIterable) -> Result<(), JsValue> {
         push_pairs_into_lock(&mut self.inner, &entries.into())
@@ -257,7 +264,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromJson)]
-    pub fn from_json(text: &str) -> Result<JsLock, JsValue> {
+    pub fn from_json(
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let text = crate::domain::require_string(&text, "text")?;
+        let text = text.as_str();
         let inner: PreTradeLock =
             serde_json::from_str(text).map_err(|error| decode_error("json", &error.to_string()))?;
         Ok(Self { inner })
@@ -281,7 +292,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromMsgpack)]
-    pub fn from_msgpack(data: &[u8]) -> Result<JsLock, JsValue> {
+    pub fn from_msgpack(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let data = crate::domain::require_bytes(&data, "data")?;
+        let data = data.as_slice();
         let inner: PreTradeLock = rmp_serde::from_slice(data)
             .map_err(|error| decode_error("msgpack", &error.to_string()))?;
         Ok(Self { inner })
@@ -306,7 +321,11 @@ impl JsLock {
     ///
     /// Throws `ParamError` on malformed input.
     #[wasm_bindgen(js_name = fromCbor)]
-    pub fn from_cbor(data: &[u8]) -> Result<JsLock, JsValue> {
+    pub fn from_cbor(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+    ) -> Result<JsLock, JsValue> {
+        let data = crate::domain::require_bytes(&data, "data")?;
+        let data = data.as_slice();
         let inner: PreTradeLock = ciborium::de::from_reader(data)
             .map_err(|error| decode_error("cbor", &error.to_string()))?;
         Ok(Self { inner })
@@ -378,9 +397,10 @@ fn push_pairs_into_lock(lock: &mut PreTradeLock, entries: &JsValue) -> Result<()
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a non-iterable argument or a wrong price type,
-/// `RangeError` for an unsupported numeric price, or `ParamError` for an
-/// invalid price value. Iterator exceptions propagate unchanged.
+/// Throws `TypeError` for a non-iterable argument or a wrong price type or a
+/// fractional or non-finite money number, `RangeError` for an integer beyond
+/// the safe range, or `ParamError` for an invalid price value. Iterator
+/// exceptions propagate unchanged.
 fn collect_prices(prices: JsValue) -> Result<Vec<Price>, JsValue> {
     let iterator = js_sys::try_iter(&prices)?.ok_or_else(|| {
         make_error(

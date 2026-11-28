@@ -45,7 +45,6 @@ enum class ParamErrorCode : std::uint32_t {
   DivisionByZero = 2,
   Overflow = 3,
   Underflow = 4,
-  InvalidFloat = 5,
   InvalidFormat = 6,
   InvalidPrice = 7,
   InvalidLeverage = 8,

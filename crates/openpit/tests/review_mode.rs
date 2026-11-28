@@ -676,6 +676,7 @@ impl TestPolicy {
             incoming: None,
             realized_pnl: None,
             average_entry_price: None,
+            short_proceeds: None,
         });
         if entries.is_empty() {
             Ok(Some(result))

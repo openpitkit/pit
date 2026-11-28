@@ -18,12 +18,21 @@
 package param
 
 import (
+	"strconv"
+
 	"github.com/shopspring/decimal"
 	"go.openpit.dev/openpit/internal/native"
 )
 
 func newDecimalFromHandle(source native.ParamDecimal) decimal.Decimal {
 	return native.NewDecimalFromNative(source)
+}
+
+// decimalText spells v as `<coefficient>e<exponent>`, exact text that the
+// core's decimal grammar reads at any width. Unlike v.String(), which trims
+// trailing zeros, it keeps v's own scale.
+func decimalText(v decimal.Decimal) string {
+	return v.Coefficient().String() + "e" + strconv.FormatInt(int64(v.Exponent()), 10)
 }
 
 // newParamValueOrPanic returns a value or panics if the error is not nil.

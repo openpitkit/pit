@@ -121,3 +121,10 @@ func TestBoolUnsetClearsValue(t *testing.T) {
 		t.Fatal("IsSet() = true after Unset, want false")
 	}
 }
+
+func TestBoolZeroIsUnset(t *testing.T) {
+	var zero Bool
+	if zero.IsSet() || !False.IsSet() || False.Or(true) {
+		t.Fatal("unset and explicit false must differ")
+	}
+}

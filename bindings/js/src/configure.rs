@@ -178,8 +178,11 @@ export interface SpotFundsConfigureOptions {
    * throw PolicyConfigureError without applying any changes. Omit
    * this option or pass null to leave existing bounds unchanged.
    * The checked position starts with recorded available plus held. A long
-   * projection adds open positive incoming; a short projection subtracts open
-   * positive held. Only the side the order moves toward is checked, so a
+   * projection adds open incoming; a short projection subtracts open held.
+   * Fills and releases never take either below zero; when an account
+   * adjustment leaves the order side's one negative, that projection is
+   * undefined and every configured limit reports PositionLimitExceeded in its
+   * own mode. Only the side the order moves toward is checked, so a
    * position-reducing order passes while that projection stays within the
    * bound. A Reject breach is PositionLimitExceeded at Order scope; a review
    * breach adds a PositionLimitExceeded review mark with the limit's mode.
@@ -188,6 +191,30 @@ export interface SpotFundsConfigureOptions {
    * reservations.
    */
   positionLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
+  /**
+   * Pin, replace, or clear an inclusive short depth per (account, asset,
+   * mode). A sale of that asset may then go beyond inventory while its
+   * projected position stays at or above minus the depth; the depth also
+   * applies in TrackOnly mode, and a position limit on the same asset still
+   * bounds both directions. Each entry requires a limit; null clears only
+   * that mode's depth, and clearing every mode restores the ordinary funds
+   * check on sales. Repeated keys throw PolicyConfigureError without applying
+   * any changes. Omit this option or pass null to leave existing depths
+   * unchanged. A Reject breach is PositionLimitExceeded at Order scope; a
+   * review breach adds a PositionLimitExceeded review mark with the depth's
+   * mode. A short depth never authorizes spending the quote asset: the
+   * proceeds of the part of a sale beyond inventory are held apart from free
+   * funds until a buy covers the short. A cover within the open short is never
+   * refused for funds; it releases the held proceeds in proportion to the
+   * covered quantity and settles the rest of its cost in free funds, even
+   * below zero. While free funds in the settlement currency are negative, a
+   * new short sale fails with ShortSaleRestriction in the order's limit mode.
+   * AccountOutcomeEntry.shortProceeds reports each change of the held
+   * proceeds, and AccountAdjustmentBalanceOperation.shortProceeds corrects
+   * them. Changes apply from the next order without re-evaluating open
+   * reservations.
+   */
+  shortLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
 }
 
 /**
@@ -279,9 +306,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = rateLimit)]
     pub fn rate_limit(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: RateLimitConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -355,9 +384,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = pnlBoundsKillswitch)]
     pub fn pnl_bounds_killswitch(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: PnlBoundsKillswitchConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -403,9 +434,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = setAccountPnl)]
     pub fn set_account_pnl(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SetAccountPnlOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -434,9 +467,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = orderSizeLimit)]
     pub fn order_size_limit(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: OrderSizeLimitConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -502,9 +537,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = reviewRule)]
     pub fn review_rule(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: ReviewRuleConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -567,22 +604,27 @@ impl JsConfigurator {
     /// # Errors
     ///
     /// Throws `PolicyConfigureError` on unknown policy, type mismatch, or
-    /// validation failure. Throws `TypeError` for malformed options, including
-    /// a non-string mode in a `positionLimits` entry. Throws
+    /// validation failure, including a repeated key in `positionLimits` or
+    /// `shortLimits`. Throws `TypeError` for malformed options, including
+    /// a non-string mode in a `positionLimits` or `shortLimits` entry. Throws
     /// `ParamError`/`AssetError`/`AccountIdError` for invalid values. Throws
-    /// `RangeError` for an unknown limit mode, `positionLimits` rule mode,
-    /// or `pricingSource`. It also throws `RangeError` when a numeric
-    /// `globalSlippageBps` is not an integer in `0..=65535`, or a numeric
-    /// `positionLimits` entry's `limit` is not a finite safe integer.
-    /// Throws `LifecycleError` when the owning engine is
-    /// re-entered synchronously from one of its policy callbacks.
-    /// Unknown option or entry keys throw `TypeError`.
+    /// `RangeError` for an unknown limit mode, `positionLimits` or
+    /// `shortLimits` rule mode, or `pricingSource`. It also throws
+    /// `RangeError` when a numeric `globalSlippageBps` is not an integer in
+    /// `0..=65535`. A numeric `positionLimits` or `shortLimits` entry's
+    /// `limit` throws `TypeError` for a fractional or non-finite number, or
+    /// `RangeError` for an integer beyond the safe range.
+    /// Throws `LifecycleError` when the owning engine is re-entered
+    /// synchronously from one of its policy callbacks. Unknown option or entry
+    /// keys throw `TypeError`.
     #[wasm_bindgen(js_name = spotFunds)]
     pub fn spot_funds(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SpotFundsConfigureOptionsLike,
     ) -> Result<(), JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -596,6 +638,7 @@ impl JsConfigurator {
                 "accountLimitModes",
                 "accountGroupLimitModes",
                 "positionLimits",
+                "shortLimits",
             ],
         )?;
         let global_slippage_bps = optional_u16_field(&options, "globalSlippageBps")?;
@@ -617,8 +660,12 @@ impl JsConfigurator {
             "accountGroupId",
             resolve_account_group_id,
         )?;
-        let position_limits =
-            optional_position_limit_entries(read_field(&options, "positionLimits")?)?;
+        let position_limits = optional_position_limit_entries(
+            read_field(&options, "positionLimits")?,
+            "positionLimits",
+        )?;
+        let short_limits =
+            optional_position_limit_entries(read_field(&options, "shortLimits")?, "shortLimits")?;
 
         self.inner
             .spot_funds(name, |settings| {
@@ -649,6 +696,9 @@ impl JsConfigurator {
                 }
                 if let Some(entries) = position_limits {
                     settings.set_position_limits(entries)?;
+                }
+                if let Some(entries) = short_limits {
+                    settings.set_short_limits(entries)?;
                 }
                 Ok::<(), SpotFundsConfigError>(())
             })
@@ -691,9 +741,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = spotFundsPnlBoundsKillswitch)]
     pub fn spot_funds_pnl_bounds_killswitch(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SpotFundsPnlBoundsKillswitchConfigureOptionsLike,
     ) -> Result<JsAccountBlockOutcomes, JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -758,9 +810,11 @@ impl JsConfigurator {
     #[wasm_bindgen(js_name = setSpotFundsAccountPnl)]
     pub fn set_spot_funds_account_pnl(
         &self,
-        name: &str,
+        #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
         options: SetSpotFundsAccountPnlOptionsLike,
     ) -> Result<JsPolicyConfigurationResult, JsValue> {
+        let name = crate::domain::require_string(&name, "name")?;
+        let name = name.as_str();
         self.ensure_callable()?;
         let options = options.into();
         require_object(
@@ -945,17 +999,18 @@ type PositionLimitEntry = (
 
 fn optional_position_limit_entries(
     value: JsValue,
+    field: &str,
 ) -> Result<Option<Vec<PositionLimitEntry>>, JsValue> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
     }
-    let iterator = js_sys::try_iter(&value)?.ok_or_else(|| iterable_error("positionLimits"))?;
+    let iterator = js_sys::try_iter(&value)?.ok_or_else(|| iterable_error(field))?;
     let mut entries = Vec::new();
     for item in iterator {
         let item = item?;
         require_object(
             &item,
-            "positionLimits entry",
+            &format!("{field} entry"),
             &["accountId", "asset", "mode", "limit"],
         )?;
         let mode = parse_rule_mode(&read_field(&item, "mode")?, "mode")?;
