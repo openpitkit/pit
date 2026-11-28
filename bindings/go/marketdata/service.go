@@ -669,6 +669,8 @@ func (s *Service) Get(
 	switch status {
 	case native.MarketDataGetStatusFound:
 		return newQuoteFromHandle(quote), nil
+	case native.MarketDataGetStatusUnavailable:
+		return Quote{}, ErrQuoteUnavailable
 	case native.MarketDataGetStatusUnknownInstrument:
 		return Quote{}, ErrUnknownInstrument
 	case native.MarketDataGetStatusQuoteExpired:
@@ -678,7 +680,7 @@ func (s *Service) Get(
 	case native.MarketDataGetStatusError:
 		return Quote{}, ErrInvalidQuoteResolution
 	default:
-		return Quote{}, ErrQuoteUnavailable
+		return Quote{}, fmt.Errorf("openpit_marketdata_service_get: unexpected status %d", status)
 	}
 }
 
