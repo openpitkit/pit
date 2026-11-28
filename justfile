@@ -896,11 +896,21 @@ fmt-md: ensure-node
 
 # Prepare a release with notes from an absolute path outside the repository.
 [unix]
-release kind notes_file: check-full
+release kind notes_file: (_preview-release kind notes_file) check-full
     OPENPIT_RELEASE_NOTES_FILE="{{ notes_file }}" cargo release {{ kind }} --execute --no-confirm
 [windows]
-release kind notes_file: check-full
+release kind notes_file: (_preview-release kind notes_file) check-full
     set "OPENPIT_RELEASE_NOTES_FILE={{ notes_file }}" && cargo release {{ kind }} --execute --no-confirm
+
+# Run the notes hook before cargo-release can write the new versions.
+[private]
+[unix]
+_preview-release kind notes_file:
+    OPENPIT_RELEASE_NOTES_FILE="{{ notes_file }}" cargo release --no-confirm -- "{{ kind }}"
+[private]
+[windows]
+_preview-release kind notes_file:
+    set "OPENPIT_RELEASE_NOTES_FILE={{ notes_file }}" && cargo release --no-confirm -- "{{ kind }}"
 
 # Require nonempty release notes committed for the exact production version.
 check-release-notes version:
