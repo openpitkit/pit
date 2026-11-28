@@ -477,9 +477,6 @@ static void (*_fn_openpit_destroy_reference_book)(OpenPitReferenceBook *) = NULL
 static OpenPitReferenceBookRegisterStatus (*_fn_openpit_reference_book_register)(OpenPitReferenceBook *, const OpenPitInstrument *, OpenPitInstrumentId *, OpenPitOutError) = NULL;
 static OpenPitReferenceBookRegisterStatus (*_fn_openpit_reference_book_register_with_id)(OpenPitReferenceBook *, const OpenPitInstrument *, OpenPitInstrumentId, OpenPitInstrumentId *, OpenPitOutError) = NULL;
 static bool (*_fn_openpit_reference_book_resolve)(const OpenPitReferenceBook *, const OpenPitInstrument *, OpenPitInstrumentId *) = NULL;
-static OpenPitReferenceBookStatus (*_fn_openpit_reference_book_set_settlement_scheme)(OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitSettlementScheme, OpenPitOutError) = NULL;
-static OpenPitReferenceBookStatus (*_fn_openpit_reference_book_clear_settlement_scheme)(OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitOutError) = NULL;
-static OpenPitReferenceBookStatus (*_fn_openpit_reference_book_get_settlement_scheme)(const OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitSettlementScheme *, bool *, OpenPitOutError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_create_shared_string)(OpenPitStringView) = NULL;
 static void (*_fn_openpit_destroy_shared_string)(OpenPitSharedString *) = NULL;
 static OpenPitStringView (*_fn_openpit_shared_string_view)(const OpenPitSharedString *) = NULL;
@@ -1377,12 +1374,6 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_reference_book_register_with_id == NULL) return "openpit_reference_book_register_with_id";
     _fn_openpit_reference_book_resolve = (bool (*)(const OpenPitReferenceBook *, const OpenPitInstrument *, OpenPitInstrumentId *))openpit_dlsym(handle, "openpit_reference_book_resolve");
     if (_fn_openpit_reference_book_resolve == NULL) return "openpit_reference_book_resolve";
-    _fn_openpit_reference_book_set_settlement_scheme = (OpenPitReferenceBookStatus (*)(OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitSettlementScheme, OpenPitOutError))openpit_dlsym(handle, "openpit_reference_book_set_settlement_scheme");
-    if (_fn_openpit_reference_book_set_settlement_scheme == NULL) return "openpit_reference_book_set_settlement_scheme";
-    _fn_openpit_reference_book_clear_settlement_scheme = (OpenPitReferenceBookStatus (*)(OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitOutError))openpit_dlsym(handle, "openpit_reference_book_clear_settlement_scheme");
-    if (_fn_openpit_reference_book_clear_settlement_scheme == NULL) return "openpit_reference_book_clear_settlement_scheme";
-    _fn_openpit_reference_book_get_settlement_scheme = (OpenPitReferenceBookStatus (*)(const OpenPitReferenceBook *, OpenPitInstrumentId, OpenPitSettlementScheme *, bool *, OpenPitOutError))openpit_dlsym(handle, "openpit_reference_book_get_settlement_scheme");
-    if (_fn_openpit_reference_book_get_settlement_scheme == NULL) return "openpit_reference_book_get_settlement_scheme";
     _fn_openpit_create_shared_string = (OpenPitSharedString * (*)(OpenPitStringView))openpit_dlsym(handle, "openpit_create_shared_string");
     if (_fn_openpit_create_shared_string == NULL) return "openpit_create_shared_string";
     _fn_openpit_destroy_shared_string = (void (*)(OpenPitSharedString *))openpit_dlsym(handle, "openpit_destroy_shared_string");
@@ -3162,18 +3153,6 @@ OpenPitReferenceBookRegisterStatus openpit_reference_book_register_with_id(OpenP
 
 bool openpit_reference_book_resolve(const OpenPitReferenceBook * book, const OpenPitInstrument * instrument, OpenPitInstrumentId * out_id) {
     return _fn_openpit_reference_book_resolve(book, instrument, out_id);
-}
-
-OpenPitReferenceBookStatus openpit_reference_book_set_settlement_scheme(OpenPitReferenceBook * book, OpenPitInstrumentId instrument_id, OpenPitSettlementScheme settlement_scheme, OpenPitOutError out_error) {
-    return _fn_openpit_reference_book_set_settlement_scheme(book, instrument_id, settlement_scheme, out_error);
-}
-
-OpenPitReferenceBookStatus openpit_reference_book_clear_settlement_scheme(OpenPitReferenceBook * book, OpenPitInstrumentId instrument_id, OpenPitOutError out_error) {
-    return _fn_openpit_reference_book_clear_settlement_scheme(book, instrument_id, out_error);
-}
-
-OpenPitReferenceBookStatus openpit_reference_book_get_settlement_scheme(const OpenPitReferenceBook * book, OpenPitInstrumentId instrument_id, OpenPitSettlementScheme * out_scheme, bool * out_is_set, OpenPitOutError out_error) {
-    return _fn_openpit_reference_book_get_settlement_scheme(book, instrument_id, out_scheme, out_is_set, out_error);
 }
 
 OpenPitSharedString * openpit_create_shared_string(OpenPitStringView value) {

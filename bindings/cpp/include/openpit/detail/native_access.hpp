@@ -102,8 +102,6 @@ class NativeAccess final {
     friend struct ::openpit::AdjustmentResult;
     friend struct ::openpit::PolicyConfigurationResult;
     friend struct ::openpit::PostTradeResult;
-    friend struct ::openpit::SettlementLag;
-    friend struct ::openpit::SettlementScheme;
 
     friend class ::openpit::param::AccountGroupId;
     friend class ::openpit::param::AccountId;

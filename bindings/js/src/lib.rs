@@ -79,7 +79,7 @@ pub use outcome::{
     JsAccountAdjustmentOutcome, JsAccountOutcomeEntry, JsAccountPnlOutcome, JsOutcomeAmount,
     JsPnlHaltReason, JsPnlOutcome, JsPnlOutcomeAmount,
 };
-pub use reference_book::{JsReferenceBook, JsSettlementLag, JsSettlementScheme, JsSettlementUnit};
+pub use reference_book::JsReferenceBook;
 pub use reject::{is_reject_code_evaluation_failure, JsAccountBlock, JsReject};
 
 pub use context::{JsAccountAdjustmentContext, JsAccountControl, JsContext, JsPostTradeContext};

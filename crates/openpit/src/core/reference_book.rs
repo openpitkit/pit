@@ -15,80 +15,10 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{Display, Formatter};
 
 use super::{Instrument, InstrumentId};
-
-/// Unit used to express a settlement delay.
-///
-/// `BusinessDays` is the zero value and the default. Calendar interpretation
-/// belongs to settlement processing, which is intentionally outside this
-/// reference-book seam.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum SettlementUnit {
-    /// Business days in the caller-supplied settlement calendar.
-    #[default]
-    BusinessDays = 0,
-    /// Consecutive calendar days.
-    CalendarDays = 1,
-}
-
-/// A delay between trade time and settlement of one leg.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct SettlementLag {
-    n: u64,
-    unit: SettlementUnit,
-}
-
-impl SettlementLag {
-    /// Creates a settlement delay.
-    pub const fn new(n: u64, unit: SettlementUnit) -> Self {
-        Self { n, unit }
-    }
-
-    /// Returns the number of elapsed `unit`s required for settlement.
-    pub const fn n(self) -> u64 {
-        self.n
-    }
-
-    /// Returns the unit used to measure the delay.
-    pub const fn unit(self) -> SettlementUnit {
-        self.unit
-    }
-}
-
-/// Settlement delays for delivery and payment legs of an instrument.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct SettlementScheme {
-    delivery: SettlementLag,
-    payment: SettlementLag,
-}
-
-impl SettlementScheme {
-    /// Creates a scheme with independently configured delivery and payment
-    /// lags.
-    pub const fn new(delivery: SettlementLag, payment: SettlementLag) -> Self {
-        Self { delivery, payment }
-    }
-
-    /// Creates a scheme where both legs settle after `n` business days.
-    pub const fn uniform(n: u64) -> Self {
-        let lag = SettlementLag::new(n, SettlementUnit::BusinessDays);
-        Self::new(lag, lag)
-    }
-
-    /// Returns the delivery leg's settlement delay.
-    pub const fn delivery(self) -> SettlementLag {
-        self.delivery
-    }
-
-    /// Returns the payment leg's settlement delay.
-    pub const fn payment(self) -> SettlementLag {
-        self.payment
-    }
-}
 
 /// Error returned when an instrument registration conflicts with an existing
 /// reference-book entry.
@@ -122,43 +52,18 @@ impl Display for ReferenceBookRegistrationError {
 
 impl std::error::Error for ReferenceBookRegistrationError {}
 
-/// Error returned when an operation needs an instrument ID absent from a
-/// [`ReferenceBook`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnknownReferenceBookInstrumentId {
-    /// The instrument ID that was not found in the reference book.
-    pub instrument_id: InstrumentId,
-}
-
-impl Display for UnknownReferenceBookInstrumentId {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "unknown reference-book instrument id: {}",
-            self.instrument_id.0
-        )
-    }
-}
-
-impl std::error::Error for UnknownReferenceBookInstrumentId {}
-
-struct ReferenceBookEntry {
-    settlement_scheme: Option<SettlementScheme>,
-}
-
 /// Per-instrument reference data independent of market-data registration.
 ///
-/// A reference book assigns or records stable [`InstrumentId`] values and
-/// maintains typed attributes for each registered instrument. It does not
-/// start market-data services or imply a registration there. A caller that
-/// needs both subsystems can explicitly reuse an ID with
+/// A reference book assigns or records stable [`InstrumentId`] values.
+/// Market-data registration is independent. To share an ID across both
+/// registries, pass it to
 /// [`MarketDataService::register_with_id`].
 ///
 /// [`MarketDataService::register_with_id`]:
 /// crate::marketdata::MarketDataService::register_with_id
 #[derive(Default)]
 pub struct ReferenceBook {
-    by_id: HashMap<InstrumentId, ReferenceBookEntry>,
+    ids: HashSet<InstrumentId>,
     by_instrument: HashMap<Instrument, InstrumentId>,
     next_auto_id: u64,
 }
@@ -208,7 +113,7 @@ impl ReferenceBook {
         if self.by_instrument.contains_key(&instrument) {
             return Err(ReferenceBookRegistrationError::DuplicateInstrument { instrument });
         }
-        if self.by_id.contains_key(&instrument_id) {
+        if self.ids.contains(&instrument_id) {
             return Err(ReferenceBookRegistrationError::DuplicateId { instrument_id });
         }
 
@@ -221,67 +126,11 @@ impl ReferenceBook {
         self.by_instrument.get(instrument).copied()
     }
 
-    /// Sets the typed settlement scheme for a registered instrument.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`UnknownReferenceBookInstrumentId`] when `instrument_id` is not
-    /// registered.
-    pub fn set_settlement_scheme(
-        &mut self,
-        instrument_id: InstrumentId,
-        settlement_scheme: SettlementScheme,
-    ) -> Result<(), UnknownReferenceBookInstrumentId> {
-        let entry = self
-            .by_id
-            .get_mut(&instrument_id)
-            .ok_or(UnknownReferenceBookInstrumentId { instrument_id })?;
-        entry.settlement_scheme = Some(settlement_scheme);
-        Ok(())
-    }
-
-    /// Clears the settlement scheme for a registered instrument.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`UnknownReferenceBookInstrumentId`] when `instrument_id` is not
-    /// registered.
-    pub fn clear_settlement_scheme(
-        &mut self,
-        instrument_id: InstrumentId,
-    ) -> Result<(), UnknownReferenceBookInstrumentId> {
-        let entry = self
-            .by_id
-            .get_mut(&instrument_id)
-            .ok_or(UnknownReferenceBookInstrumentId { instrument_id })?;
-        entry.settlement_scheme = None;
-        Ok(())
-    }
-
-    /// Returns the settlement scheme assigned to a registered instrument.
-    ///
-    /// A successful `None` result means the instrument has no settlement
-    /// configuration yet; this is T+0 behavior until T2 consumes the setting.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`UnknownReferenceBookInstrumentId`] when `instrument_id` is not
-    /// registered.
-    pub fn settlement_scheme(
-        &self,
-        instrument_id: InstrumentId,
-    ) -> Result<Option<SettlementScheme>, UnknownReferenceBookInstrumentId> {
-        self.by_id
-            .get(&instrument_id)
-            .map(|entry| entry.settlement_scheme)
-            .ok_or(UnknownReferenceBookInstrumentId { instrument_id })
-    }
-
     fn next_auto_id(&mut self) -> InstrumentId {
         loop {
             let candidate = InstrumentId(self.next_auto_id);
             self.next_auto_id += 1;
-            if !self.by_id.contains_key(&candidate) {
+            if !self.ids.contains(&candidate) {
                 return candidate;
             }
         }
@@ -289,12 +138,7 @@ impl ReferenceBook {
 
     fn insert(&mut self, instrument: Instrument, instrument_id: InstrumentId) {
         self.by_instrument.insert(instrument, instrument_id);
-        self.by_id.insert(
-            instrument_id,
-            ReferenceBookEntry {
-                settlement_scheme: None,
-            },
-        );
+        self.ids.insert(instrument_id);
         if self.next_auto_id == instrument_id.0 {
             self.next_auto_id += 1;
         }
@@ -305,10 +149,7 @@ impl ReferenceBook {
 mod tests {
     use crate::param::Asset;
 
-    use super::{
-        Instrument, InstrumentId, ReferenceBook, ReferenceBookRegistrationError, SettlementLag,
-        SettlementScheme, SettlementUnit, UnknownReferenceBookInstrumentId,
-    };
+    use super::{Instrument, InstrumentId, ReferenceBook, ReferenceBookRegistrationError};
 
     fn instrument() -> Instrument {
         Instrument::new(
@@ -318,49 +159,29 @@ mod tests {
     }
 
     #[test]
-    fn settlement_defaults_to_zero_business_days() {
-        assert_eq!(SettlementUnit::default(), SettlementUnit::BusinessDays);
-        assert_eq!(SettlementLag::default().n(), 0);
-        assert_eq!(
-            SettlementLag::default().unit(),
-            SettlementUnit::BusinessDays
-        );
-        assert_eq!(SettlementScheme::default(), SettlementScheme::uniform(0));
-    }
-
-    #[test]
-    fn uniform_scheme_uses_business_days_for_both_legs() {
-        let scheme = SettlementScheme::uniform(2);
-
-        assert_eq!(
-            scheme.delivery(),
-            SettlementLag::new(2, SettlementUnit::BusinessDays)
-        );
-        assert_eq!(
-            scheme.payment(),
-            SettlementLag::new(2, SettlementUnit::BusinessDays)
-        );
-    }
-
-    #[test]
-    fn resolves_instruments_and_preserves_separate_legs() {
+    fn resolves_registered_instruments() {
         let mut book = ReferenceBook::new();
         let instrument = instrument();
         let instrument_id = InstrumentId::new(42);
-        let scheme = SettlementScheme::new(
-            SettlementLag::new(2, SettlementUnit::BusinessDays),
-            SettlementLag::new(1, SettlementUnit::CalendarDays),
-        );
 
         assert_eq!(
             book.register_with_id(instrument.clone(), instrument_id),
             Ok(instrument_id)
         );
         assert_eq!(book.resolve(&instrument), Some(instrument_id));
-        assert_eq!(book.settlement_scheme(instrument_id), Ok(None));
+    }
 
-        assert_eq!(book.set_settlement_scheme(instrument_id, scheme), Ok(()));
-        assert_eq!(book.settlement_scheme(instrument_id), Ok(Some(scheme)));
+    #[test]
+    fn auto_registration_skips_caller_assigned_ids() {
+        let mut book = ReferenceBook::new();
+        let first = instrument();
+        let second = Instrument::new(Asset::new("MSFT").unwrap(), Asset::new("USD").unwrap());
+        let third = Instrument::new(Asset::new("NVDA").unwrap(), Asset::new("USD").unwrap());
+        let reserved = InstrumentId::new(1);
+        assert_eq!(book.register_with_id(first.clone(), reserved), Ok(reserved));
+        assert_eq!(book.register(second), Ok(InstrumentId::new(0)));
+        assert_eq!(book.register(third), Ok(InstrumentId::new(2)));
+        assert_eq!(book.resolve(&first), Some(reserved));
     }
 
     #[test]
@@ -382,20 +203,6 @@ mod tests {
             book.register_with_id(aapl.clone(), InstrumentId::new(43)),
             Err(ReferenceBookRegistrationError::DuplicateInstrument { instrument: aapl })
         );
-    }
-
-    #[test]
-    fn reports_unknown_ids_for_settlement_configuration() {
-        let mut book = ReferenceBook::new();
-        let id = InstrumentId::new(99);
-        let error = UnknownReferenceBookInstrumentId { instrument_id: id };
-
-        assert_eq!(book.settlement_scheme(id), Err(error));
-        assert_eq!(
-            book.set_settlement_scheme(id, SettlementScheme::uniform(1)),
-            Err(error)
-        );
-        assert_eq!(book.clear_settlement_scheme(id), Err(error));
     }
 
     #[test]

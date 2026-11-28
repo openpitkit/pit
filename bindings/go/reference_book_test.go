@@ -38,7 +38,7 @@ func referenceBookInstrument(t *testing.T, underlying string) param.Instrument {
 	return param.NewInstrument(asset, usd)
 }
 
-func TestReferenceBookStoresTypedSettlementAndResolvesID(t *testing.T) {
+func TestReferenceBookResolvesRegisteredID(t *testing.T) {
 	book := NewReferenceBook()
 	defer book.Close()
 
@@ -56,24 +56,9 @@ func TestReferenceBookStoresTypedSettlementAndResolvesID(t *testing.T) {
 	if !ok || resolved != id {
 		t.Fatalf("Resolve() = (%v, %v), want (%v, true)", resolved, ok, id)
 	}
-
-	scheme := NewSettlementScheme(
-		NewSettlementLag(2, SettlementUnitBusinessDays),
-		NewSettlementLag(1, SettlementUnitCalendarDays),
-	)
-	if err := book.SetSettlementScheme(id, scheme); err != nil {
-		t.Fatalf("SetSettlementScheme() error = %v", err)
-	}
-	actual, ok, err := book.SettlementScheme(id)
-	if err != nil || !ok || actual != scheme {
-		t.Fatalf("SettlementScheme() = (%v, %v, %v), want (%v, true, nil)", actual, ok, err, scheme)
-	}
-	if _, ok, err := book.SettlementScheme(NewInstrumentIDFromUint64(99)); ok || !errors.Is(err, ErrReferenceBookUnknownInstrument) {
-		t.Fatalf("SettlementScheme(unknown) = (_, %v, %v), want (_, false, ErrReferenceBookUnknownInstrument)", ok, err)
-	}
 }
 
-func TestReferenceBookReportsDomainErrorsAndValidatesUnits(t *testing.T) {
+func TestReferenceBookReportsDomainErrors(t *testing.T) {
 	book := NewReferenceBook()
 	defer book.Close()
 
@@ -82,9 +67,6 @@ func TestReferenceBookReportsDomainErrorsAndValidatesUnits(t *testing.T) {
 	id := NewInstrumentIDFromUint64(42)
 	if _, err := book.RegisterWithID(aapl, id); err != nil {
 		t.Fatalf("RegisterWithID() error = %v", err)
-	}
-	if _, ok, err := book.SettlementScheme(id); ok || err != nil {
-		t.Fatalf("SettlementScheme(unconfigured) = (_, %v, %v), want (_, false, nil)", ok, err)
 	}
 	_, err := book.RegisterWithID(msft, id)
 	var duplicateID *ReferenceBookRegistrationError
@@ -107,15 +89,6 @@ func TestReferenceBookReportsDomainErrorsAndValidatesUnits(t *testing.T) {
 		duplicateInstrument.Instrument.String() != aapl.String() {
 		t.Fatalf("duplicate instrument payload = %#v", duplicateInstrument)
 	}
-	if err := book.SetSettlementScheme(NewInstrumentIDFromUint64(99), UniformSettlementScheme(1)); !errors.Is(err, ErrReferenceBookUnknownInstrument) {
-		t.Fatalf("unknown id error = %v, want ErrReferenceBookUnknownInstrument", err)
-	}
-	if err := book.SetSettlementScheme(id, NewSettlementScheme(
-		NewSettlementLag(1, SettlementUnit(99)),
-		NewSettlementLag(1, SettlementUnitBusinessDays),
-	)); !errors.Is(err, ErrInvalidSettlementUnit) {
-		t.Fatalf("invalid unit error = %v, want ErrInvalidSettlementUnit", err)
-	}
 }
 
 func TestReferenceBookCloseIsIdempotentAndReportsClosed(t *testing.T) {
@@ -132,16 +105,6 @@ func TestReferenceBookCloseIsIdempotentAndReportsClosed(t *testing.T) {
 		},
 		"RegisterWithID": func() error {
 			_, err := book.RegisterWithID(instrument, id)
-			return err
-		},
-		"SetSettlementScheme": func() error {
-			return book.SetSettlementScheme(id, UniformSettlementScheme(1))
-		},
-		"ClearSettlementScheme": func() error {
-			return book.ClearSettlementScheme(id)
-		},
-		"SettlementScheme": func() error {
-			_, _, err := book.SettlementScheme(id)
 			return err
 		},
 	}
@@ -163,16 +126,3 @@ func TestInstrumentIDIsSharedWithMarketData(_ *testing.T) {
 }
 
 func acceptMarketDataInstrumentID(_ marketdata.InstrumentID) {}
-
-func TestUniformSettlementSchemeDefaultsToBusinessDays(t *testing.T) {
-	scheme := UniformSettlementScheme(2)
-	if scheme.Delivery != NewSettlementLag(2, SettlementUnitBusinessDays) {
-		t.Fatalf("delivery = %v, want 2 business days", scheme.Delivery)
-	}
-	if scheme.Payment != NewSettlementLag(2, SettlementUnitBusinessDays) {
-		t.Fatalf("payment = %v, want 2 business days", scheme.Payment)
-	}
-	if (SettlementLag{}).Unit != SettlementUnitBusinessDays {
-		t.Fatalf("zero SettlementLag unit = %v, want business days", (SettlementLag{}).Unit)
-	}
-}

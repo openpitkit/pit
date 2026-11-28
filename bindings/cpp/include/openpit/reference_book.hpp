@@ -29,43 +29,6 @@
 
 namespace openpit {
 
-// Unit used to express a settlement delay.
-enum class SettlementUnit : std::uint8_t {
-  // Business days in the caller-provided settlement calendar. This is the
-  // zero/default value.
-  BusinessDays = 0,
-  // Consecutive calendar days.
-  CalendarDays = 1,
-};
-
-// Settlement delay for one delivery or payment leg.
-struct SettlementLag {
-  std::uint64_t n = 0;
-  SettlementUnit unit = SettlementUnit::BusinessDays;
-
-  [[nodiscard]] constexpr bool operator==(
-      const SettlementLag& other) const noexcept {
-    return n == other.n && unit == other.unit;
-  }
-};
-
-// Independent settlement delays for delivery and payment legs.
-struct SettlementScheme {
-  SettlementLag delivery;
-  SettlementLag payment;
-
-  [[nodiscard]] static constexpr SettlementScheme Uniform(
-      std::uint64_t n) noexcept {
-    const SettlementLag lag{n, SettlementUnit::BusinessDays};
-    return SettlementScheme{lag, lag};
-  }
-
-  [[nodiscard]] constexpr bool operator==(
-      const SettlementScheme& other) const noexcept {
-    return delivery == other.delivery && payment == other.payment;
-  }
-};
-
 // Outcome of a reference-book registration. Boundary failures throw Error.
 enum class ReferenceBookRegisterStatus : std::uint8_t {
   Ok = 0,
@@ -85,23 +48,6 @@ struct ReferenceBookRegisterResult {
   }
 };
 
-// Outcome of a reference-book settlement update. Boundary failures throw Error.
-enum class ReferenceBookStatus : std::uint8_t {
-  Ok = 0,
-  UnknownInstrument = 1,
-};
-
-// Value result from a reference-book settlement lookup. An Ok result without a
-// scheme means that the instrument is registered but has no configuration.
-struct ReferenceBookSettlementSchemeResult {
-  std::optional<SettlementScheme> settlementScheme;
-  ReferenceBookStatus status = ReferenceBookStatus::Ok;
-
-  [[nodiscard]] bool Ok() const noexcept {
-    return status == ReferenceBookStatus::Ok;
-  }
-};
-
 namespace detail {
 
 struct ReferenceBookDeleter {
@@ -110,29 +56,9 @@ struct ReferenceBookDeleter {
   }
 };
 
-[[nodiscard]] inline OpenPitSettlementLag ToRaw(SettlementLag value) noexcept {
-  return OpenPitSettlementLag{value.n,
-                              static_cast<OpenPitSettlementUnit>(value.unit)};
-}
-
-[[nodiscard]] inline SettlementLag FromRaw(
-    OpenPitSettlementLag value) noexcept {
-  return SettlementLag{value.n, static_cast<SettlementUnit>(value.unit)};
-}
-
-[[nodiscard]] inline OpenPitSettlementScheme ToRaw(
-    SettlementScheme value) noexcept {
-  return OpenPitSettlementScheme{ToRaw(value.delivery), ToRaw(value.payment)};
-}
-
-[[nodiscard]] inline SettlementScheme FromRaw(
-    OpenPitSettlementScheme value) noexcept {
-  return SettlementScheme{FromRaw(value.delivery), FromRaw(value.payment)};
-}
-
 }  // namespace detail
 
-// Move-only RAII owner for typed per-instrument reference data.
+// Move-only RAII owner for the instrument ID registry.
 class ReferenceBook {
  public:
   ReferenceBook() : m_handle(openpit_create_reference_book()) {
@@ -179,39 +105,6 @@ class ReferenceBook {
     return InstrumentId(id);
   }
 
-  [[nodiscard]] ReferenceBookStatus SetSettlementScheme(
-      InstrumentId id, SettlementScheme scheme) {
-    OpenPitSharedString* error = nullptr;
-    const OpenPitReferenceBookStatus status =
-        openpit_reference_book_set_settlement_scheme(
-            m_handle.Get(), ::openpit::detail::Native(id),
-            detail::ToRaw(scheme), &error);
-    return MapStatus(status, error,
-                     "openpit_reference_book_set_settlement_scheme");
-  }
-
-  [[nodiscard]] ReferenceBookStatus ClearSettlementScheme(InstrumentId id) {
-    OpenPitSharedString* error = nullptr;
-    const OpenPitReferenceBookStatus status =
-        openpit_reference_book_clear_settlement_scheme(
-            m_handle.Get(), ::openpit::detail::Native(id), &error);
-    return MapStatus(status, error,
-                     "openpit_reference_book_clear_settlement_scheme");
-  }
-
-  [[nodiscard]] ReferenceBookSettlementSchemeResult SettlementSchemeFor(
-      InstrumentId id) const {
-    OpenPitSettlementScheme raw{};
-    bool isSet = false;
-    OpenPitSharedString* error = nullptr;
-    const OpenPitReferenceBookStatus status =
-        openpit_reference_book_get_settlement_scheme(
-            m_handle.Get(), ::openpit::detail::Native(id), &raw, &isSet,
-            &error);
-    return MapSettlementScheme(status, isSet, raw, error,
-                               "openpit_reference_book_get_settlement_scheme");
-  }
-
  private:
   [[nodiscard]] static ReferenceBookRegisterResult MapRegister(
       OpenPitReferenceBookRegisterStatus status, OpenPitSharedString* error,
@@ -230,30 +123,6 @@ class ReferenceBook {
     } else if (status ==
                OpenPitReferenceBookRegisterStatus_DuplicateInstrument) {
       result.conflictingInstrument = instrument;
-    }
-    return result;
-  }
-
-  [[nodiscard]] static ReferenceBookStatus MapStatus(
-      OpenPitReferenceBookStatus status, OpenPitSharedString* error,
-      const char* fallback) {
-    if (status == OpenPitReferenceBookStatus_Error) {
-      detail::ThrowFromSharedString(error, fallback);
-    }
-    return static_cast<ReferenceBookStatus>(status);
-  }
-
-  [[nodiscard]] static ReferenceBookSettlementSchemeResult MapSettlementScheme(
-      OpenPitReferenceBookStatus status, bool isSet,
-      OpenPitSettlementScheme scheme, OpenPitSharedString* error,
-      const char* fallback) {
-    if (status == OpenPitReferenceBookStatus_Error) {
-      detail::ThrowFromSharedString(error, fallback);
-    }
-    ReferenceBookSettlementSchemeResult result;
-    result.status = static_cast<ReferenceBookStatus>(status);
-    if (result.Ok() && isSet) {
-      result.settlementScheme = detail::FromRaw(scheme);
     }
     return result;
   }

@@ -36,12 +36,6 @@ from ._openpit import OrderPosition as _OrderPosition
 from ._openpit import OrderReview as _OrderReview
 from ._openpit import ReferenceBook as ReferenceBook
 from ._openpit import ReferenceBookRegistrationError as ReferenceBookRegistrationError
-from ._openpit import SettlementLag as SettlementLag
-from ._openpit import SettlementScheme as SettlementScheme
-from ._openpit import SettlementUnit as SettlementUnit
-from ._openpit import (
-    UnknownReferenceBookInstrumentId as UnknownReferenceBookInstrumentId,
-)
 from .param import (
     AccountId,
     Asset,
@@ -76,10 +70,7 @@ rollback); using it afterwards is unspecified.
 """
 
 InstrumentId.__doc__ = """Stable identifier shared by OpenPit subsystems."""
-SettlementUnit.__doc__ = """Unit used to express a settlement delay."""
-SettlementLag.__doc__ = """Settlement delay for one delivery or payment leg."""
-SettlementScheme.__doc__ = """Independent delivery and payment settlement delays."""
-ReferenceBook.__doc__ = """Instrument registry and typed reference attributes.
+ReferenceBook.__doc__ = """Registry of instrument identifiers.
 
 It is independent from ``openpit.marketdata``. To use the same identity in a
 market-data service, register a caller-assigned ``InstrumentId`` in both.
@@ -830,8 +821,4 @@ __all__ = [
     "OrderReview",
     "ReferenceBook",
     "ReferenceBookRegistrationError",
-    "SettlementLag",
-    "SettlementScheme",
-    "SettlementUnit",
-    "UnknownReferenceBookInstrumentId",
 ]

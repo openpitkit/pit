@@ -215,8 +215,6 @@ typedef struct OpenPitPretradePreTradeResult OpenPitPretradePreTradeResult;
 typedef struct OpenPitPretradeReject OpenPitPretradeReject;
 typedef struct OpenPitPretradeRejectList OpenPitPretradeRejectList;
 typedef struct OpenPitReferenceBook OpenPitReferenceBook;
-typedef struct OpenPitSettlementLag OpenPitSettlementLag;
-typedef struct OpenPitSettlementScheme OpenPitSettlementScheme;
 typedef struct OpenPitSharedBytes OpenPitSharedBytes;
 typedef struct OpenPitSharedString OpenPitSharedString;
 typedef struct OpenPitStringView OpenPitStringView;
@@ -425,13 +423,6 @@ typedef OpenPitInstrumentId OpenPitMarketDataInstrumentId;
  * next bucket permitted by this value.
  */
 typedef uint8_t OpenPitMarketDataQuoteResolution;
-
-/**
- * Raw settlement-unit code for FFI payloads.
- *
- * The value is validated before conversion to a settlement-unit value.
- */
-typedef uint8_t OpenPitSettlementUnit;
 
 /**
  * Sentinel value indicating leverage is not set.
@@ -1172,16 +1163,6 @@ typedef uint8_t OpenPitSettlementUnit;
     ((OpenPitMarketDataQuoteResolution) 2)
 
 /**
- * Business-day settlement delay.
- */
-#define OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS ((OpenPitSettlementUnit) 0)
-
-/**
- * Calendar-day settlement delay.
- */
-#define OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS ((OpenPitSettlementUnit) 1)
-
-/**
  * Result of `openpit_engine_apply_account_adjustment`.
  */
 typedef uint8_t OpenPitAccountAdjustmentApplyStatus;
@@ -1578,24 +1559,6 @@ typedef uint8_t OpenPitReferenceBookRegisterStatus;
  */
 #define OpenPitReferenceBookRegisterStatus_Error \
     ((OpenPitReferenceBookRegisterStatus) 255)
-
-/**
- * Result for reference-book attribute updates.
- */
-typedef uint8_t OpenPitReferenceBookStatus;
-/**
- * The operation completed successfully.
- */
-#define OpenPitReferenceBookStatus_Ok ((OpenPitReferenceBookStatus) 0)
-/**
- * The requested instrument ID is not registered.
- */
-#define OpenPitReferenceBookStatus_UnknownInstrument \
-    ((OpenPitReferenceBookStatus) 1)
-/**
- * The input payload or handle was invalid.
- */
-#define OpenPitReferenceBookStatus_Error ((OpenPitReferenceBookStatus) 255)
 
 /**
  * Decimal value represented as `mantissa * 10^-scale`.
@@ -2362,34 +2325,6 @@ struct OpenPitPretradePreTradeLockEntry {
 struct OpenPitPretradePreTradeLockEntriesView {
     const OpenPitPretradePreTradeLockEntry * ptr;
     size_t len;
-};
-
-/**
- * Flat settlement delay payload.
- */
-struct OpenPitSettlementLag {
-    /**
-     * Number of elapsed settlement units.
-     */
-    uint64_t n;
-    /**
-     * One of the `OPENPIT_SETTLEMENT_UNIT_*` codes.
-     */
-    OpenPitSettlementUnit unit;
-};
-
-/**
- * Flat settlement payload with independent delivery and payment legs.
- */
-struct OpenPitSettlementScheme {
-    /**
-     * Settlement delay for delivery of the traded asset.
-     */
-    OpenPitSettlementLag delivery;
-    /**
-     * Settlement delay for payment in the settlement asset.
-     */
-    OpenPitSettlementLag payment;
 };
 
 /**
@@ -10387,44 +10322,6 @@ bool openpit_reference_book_resolve(
     const OpenPitReferenceBook * book,
     const OpenPitInstrument * instrument,
     OpenPitInstrumentId * out_id
-);
-
-/**
- * Sets the settlement scheme for a registered instrument.
- *
- * Invalid raw settlement-unit codes are rejected before a core enum is
- * constructed. `UnknownInstrument` means the book has no matching ID.
- */
-OpenPitReferenceBookStatus openpit_reference_book_set_settlement_scheme(
-    OpenPitReferenceBook * book,
-    OpenPitInstrumentId instrument_id,
-    OpenPitSettlementScheme settlement_scheme,
-    OpenPitOutError out_error
-);
-
-/**
- * Clears the settlement scheme for a registered instrument.
- */
-OpenPitReferenceBookStatus openpit_reference_book_clear_settlement_scheme(
-    OpenPitReferenceBook * book,
-    OpenPitInstrumentId instrument_id,
-    OpenPitOutError out_error
-);
-
-/**
- * Retrieves the settlement scheme for a registered instrument.
- *
- * `Ok` with `out_is_set == false` means that the instrument is registered but
- * has no settlement scheme. `UnknownInstrument` means that `instrument_id` is
- * not registered. On `Ok` with `out_is_set == true`, `out_scheme` receives the
- * configured value.
- */
-OpenPitReferenceBookStatus openpit_reference_book_get_settlement_scheme(
-    const OpenPitReferenceBook * book,
-    OpenPitInstrumentId instrument_id,
-    OpenPitSettlementScheme * out_scheme,
-    bool * out_is_set,
-    OpenPitOutError out_error
 );
 
 /**

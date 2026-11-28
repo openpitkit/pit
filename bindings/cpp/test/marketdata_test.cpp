@@ -112,7 +112,7 @@ TEST(CoreInstrumentId, MarketDataAliasIsTheRootType) {
 //------------------------------------------------------------------------------
 // ReferenceBook
 
-TEST(ReferenceBook, ResolvesInstrumentAndStoresSettlementScheme) {
+TEST(ReferenceBook, ResolvesRegisteredInstrument) {
   openpit::ReferenceBook book;
   const openpit::model::Instrument instrument(::openpit::param::Asset("AAPL"),
                                               ::openpit::param::Asset("USD"));
@@ -124,29 +124,9 @@ TEST(ReferenceBook, ResolvesInstrumentAndStoresSettlementScheme) {
   ASSERT_TRUE(registration.instrumentId.has_value());
   EXPECT_EQ(*registration.instrumentId, id);
   EXPECT_EQ(book.Resolve(instrument), id);
-
-  const auto absent = book.SettlementSchemeFor(id);
-  EXPECT_EQ(absent.status, openpit::ReferenceBookStatus::Ok);
-  EXPECT_FALSE(absent.settlementScheme.has_value());
-
-  const openpit::SettlementScheme scheme{
-      openpit::SettlementLag{2, openpit::SettlementUnit::BusinessDays},
-      openpit::SettlementLag{1, openpit::SettlementUnit::CalendarDays},
-  };
-  EXPECT_EQ(book.SetSettlementScheme(id, scheme),
-            openpit::ReferenceBookStatus::Ok);
-  const auto configured = book.SettlementSchemeFor(id);
-  EXPECT_EQ(configured.status, openpit::ReferenceBookStatus::Ok);
-  ASSERT_TRUE(configured.settlementScheme.has_value());
-  EXPECT_EQ(*configured.settlementScheme, scheme);
-
-  const auto unknown =
-      book.SettlementSchemeFor(openpit::InstrumentId::FromUint64(99));
-  EXPECT_EQ(unknown.status, openpit::ReferenceBookStatus::UnknownInstrument);
-  EXPECT_FALSE(unknown.settlementScheme.has_value());
 }
 
-TEST(ReferenceBook, ReportsDuplicateAndUnknownInputs) {
+TEST(ReferenceBook, ReportsDuplicateRegistrations) {
   openpit::ReferenceBook book;
   const openpit::model::Instrument aapl(::openpit::param::Asset("AAPL"),
                                         ::openpit::param::Asset("USD"));
@@ -168,20 +148,6 @@ TEST(ReferenceBook, ReportsDuplicateAndUnknownInputs) {
   ASSERT_TRUE(duplicateInstrument.conflictingInstrument.has_value());
   EXPECT_EQ(duplicateInstrument.conflictingInstrument->underlyingAsset.View(),
             "AAPL");
-  EXPECT_EQ(book.SetSettlementScheme(openpit::InstrumentId::FromUint64(99),
-                                     openpit::SettlementScheme::Uniform(1)),
-            openpit::ReferenceBookStatus::UnknownInstrument);
-}
-
-TEST(ReferenceBook, UniformSettlementUsesBusinessDays) {
-  const openpit::SettlementScheme scheme =
-      openpit::SettlementScheme::Uniform(2);
-  EXPECT_EQ(scheme.delivery,
-            (openpit::SettlementLag{2, openpit::SettlementUnit::BusinessDays}));
-  EXPECT_EQ(scheme.payment,
-            (openpit::SettlementLag{2, openpit::SettlementUnit::BusinessDays}));
-  EXPECT_EQ(openpit::SettlementLag{}.unit,
-            openpit::SettlementUnit::BusinessDays);
 }
 
 //------------------------------------------------------------------------------

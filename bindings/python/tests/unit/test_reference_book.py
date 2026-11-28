@@ -27,35 +27,17 @@ def instrument(symbol: str = "AAPL") -> openpit.core.Instrument:
 
 
 @pytest.mark.unit
-def test_reference_book_resolves_ids_and_preserves_separate_settlement_legs() -> None:
+def test_reference_book_resolves_ids() -> None:
     book = openpit.core.ReferenceBook()
     identifier = openpit.core.InstrumentId(42)
     aapl = instrument()
 
     assert book.register_with_id(aapl, identifier) == identifier
     assert book.resolve(aapl) == identifier
-    assert book.settlement_scheme(identifier) is None
-
-    scheme = openpit.core.SettlementScheme(
-        openpit.core.SettlementLag(
-            2,
-            openpit.core.SettlementUnit.BUSINESS_DAYS,
-        ),
-        openpit.core.SettlementLag(
-            1,
-            openpit.core.SettlementUnit.CALENDAR_DAYS,
-        ),
-    )
-    book.set_settlement_scheme(identifier, scheme)
-    assert book.settlement_scheme(identifier) == scheme
-    assert scheme.delivery.n == 2
-    assert scheme.delivery.unit == openpit.core.SettlementUnit.BUSINESS_DAYS
-    assert scheme.payment.n == 1
-    assert scheme.payment.unit == openpit.core.SettlementUnit.CALENDAR_DAYS
 
 
 @pytest.mark.unit
-def test_reference_book_reports_duplicate_and_unknown_ids() -> None:
+def test_reference_book_reports_duplicate_registrations() -> None:
     book = openpit.core.ReferenceBook()
     identifier = openpit.core.InstrumentId(42)
     book.register_with_id(instrument(), identifier)
@@ -71,30 +53,8 @@ def test_reference_book_reports_duplicate_and_unknown_ids() -> None:
         book.register_with_id(instrument(), openpit.core.InstrumentId(43))
     assert duplicate_instrument.value.instrument_id is None
     assert duplicate_instrument.value.instrument.underlying_asset == "AAPL"
-    with pytest.raises(openpit.core.UnknownReferenceBookInstrumentId) as error:
-        book.set_settlement_scheme(
-            openpit.core.InstrumentId(99),
-            openpit.core.SettlementScheme.uniform(1),
-        )
-    assert error.value.instrument_id == openpit.core.InstrumentId(99)
-    with pytest.raises(openpit.core.UnknownReferenceBookInstrumentId):
-        book.settlement_scheme(openpit.core.InstrumentId(99))
 
 
 @pytest.mark.unit
-def test_uniform_settlement_defaults_to_business_days_and_marketdata_aliases_id() -> (
-    None
-):
-    scheme = openpit.core.SettlementScheme.uniform(2)
-    assert scheme.delivery.n == 2
-    assert scheme.payment.n == 2
-    assert scheme.delivery.unit == openpit.core.SettlementUnit.BUSINESS_DAYS
-    assert scheme.payment.unit == openpit.core.SettlementUnit.BUSINESS_DAYS
-    assert (
-        openpit.core.SettlementLag(
-            0,
-            openpit.core.SettlementUnit.BUSINESS_DAYS,
-        ).unit
-        == openpit.core.SettlementUnit.BUSINESS_DAYS
-    )
+def test_marketdata_aliases_id() -> None:
     assert openpit.marketdata.InstrumentId is openpit.core.InstrumentId

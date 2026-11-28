@@ -90,7 +90,6 @@ export {
   UnknownInstrumentId,
   ReferenceBookRegistrationError,
   ReferenceBookRegistrationErrorKind,
-  UnknownReferenceBookInstrumentId,
   AccountGroupRegistrationError,
   AccountBlockError,
   LifecycleError,
