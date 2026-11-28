@@ -261,3 +261,6 @@ fn exact_sub(
         Err(ExactArithmeticError::Inexact)
     }
 }
+
+#[cfg(test)]
+mod tests;
