@@ -16,10 +16,11 @@
 # Please see https://openpit.dev and the OWNERS file for details.
 
 
-import datetime
 import typing
+from datetime import timedelta
 
 import openpit
+import openpit.marketdata
 import pytest
 
 # Mirrors public Python examples from:
@@ -96,7 +97,6 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
     ) -> openpit.pretrade.PolicyPreTradeResult:
-        del ctx
         assert order.operation is not None
         prev_reserved = self._reserved
         next_reserved = openpit.param.Volume(100.0)
@@ -146,7 +146,6 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
     ) -> openpit.pretrade.PolicyPreTradeResult:
-        del ctx
         assert order.operation is not None
 
         # Translate the public order surface into one number that this policy
@@ -516,7 +515,8 @@ def test_example_wiki_pipeline_start_stage_reject() -> None:
     else:
         # Keep the request object if later code wants to enter the main stage.
         request = start_result.request
-        _ = request
+
+    assert start_result and request is not None
 
 
 @pytest.mark.integration
@@ -1329,7 +1329,7 @@ def test_example_wiki_spot_funds_market_orders() -> None:
     market_data.push(
         aapl_id,
         openpit.marketdata.Quote(mark="200"),
-        datetime.timedelta(),
+        timedelta(),
     )
 
     # Spot funds with market orders enabled at 1500 bps worst-case slippage.

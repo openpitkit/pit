@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 
 import openpit
+import openpit.pretrade.policies
 import pytest
 from openpit.param import AccountId, Price, Quantity, Side, TradeAmount, Volume
 from openpit.pretrade.policies import (
@@ -134,7 +135,6 @@ def test_readme_quickstart() -> None:
     # - Example: Build an Engine
 
     # 1. Build the engine (one time at the platform initialization).
-    policies = openpit.pretrade.policies
     broker_max_qty = openpit.param.Quantity("500")
     broker_max_notional = openpit.param.Volume("100000")
     asset_max_qty = openpit.param.Quantity("200")
@@ -142,19 +142,19 @@ def test_readme_quickstart() -> None:
     engine = (
         openpit.Engine.builder()
         .no_sync()
-        .builtin(policies.build_order_validation())
+        .builtin(openpit.pretrade.policies.build_order_validation())
         .builtin(
-            policies.build_pnl_bounds_killswitch().broker_barriers(
-                policies.PnlBoundsBrokerBarrier(
+            openpit.pretrade.policies.build_pnl_bounds_killswitch().broker_barriers(
+                openpit.pretrade.policies.PnlBoundsBrokerBarrier(
                     settlement_asset="USD",
                     lower_bound=openpit.param.Pnl("-1000"),
                 )
             )
         )
         .builtin(
-            policies.build_rate_limit().broker_barriers(
-                policies.RateLimitBrokerBarrier(
-                    limit=policies.RateLimit(
+            openpit.pretrade.policies.build_rate_limit().broker_barriers(
+                openpit.pretrade.policies.RateLimitBrokerBarrier(
+                    limit=openpit.pretrade.policies.RateLimit(
                         max_orders=100,
                         window=datetime.timedelta(seconds=1),
                     )
@@ -164,25 +164,25 @@ def test_readme_quickstart() -> None:
         .builtin(
             # Quantity is keyed by the underlying asset, notional by the
             # settlement asset; broker caps apply on top.
-            policies.build_order_size_limit()
+            openpit.pretrade.policies.build_order_size_limit()
             .broker_barrier(
-                policies.OrderSizeBrokerBarrier(
-                    limit=policies.OrderSizeLimit(
+                openpit.pretrade.policies.OrderSizeBrokerBarrier(
+                    limit=openpit.pretrade.policies.OrderSizeLimit(
                         max_quantity=broker_max_qty,
                         max_notional=broker_max_notional,
                     )
                 )
             )
             .asset_barriers(
-                policies.OrderSizeAssetBarrier(
-                    limit=policies.OrderSizeLimit(
+                openpit.pretrade.policies.OrderSizeAssetBarrier(
+                    limit=openpit.pretrade.policies.OrderSizeLimit(
                         max_quantity=asset_max_qty,
                         max_notional=None,
                     ),
                     asset="AAPL",
                 ),
-                policies.OrderSizeAssetBarrier(
-                    limit=policies.OrderSizeLimit(
+                openpit.pretrade.policies.OrderSizeAssetBarrier(
+                    limit=openpit.pretrade.policies.OrderSizeLimit(
                         max_quantity=None,
                         max_notional=asset_max_notional,
                     ),
