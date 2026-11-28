@@ -98,6 +98,25 @@ impl Leverage {
         Self::from_raw(multiplier * Self::SCALE)
     }
 
+    /// Reads an exact multiplier without a floating-point conversion.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidLeverage`] for malformed, out-of-range or
+    /// off-step input.
+    #[allow(clippy::should_implement_trait)]
+    pub fn from_str(text: &str) -> Result<Self, Error> {
+        let value = super::decimal_text::parse_exact(text, ParamKind::Leverage)
+            .map_err(|_| Error::InvalidLeverage)?
+            .normalize();
+        let raw = match value.scale() {
+            0 => value.mantissa() * i128::from(Self::SCALE),
+            1 => value.mantissa(),
+            _ => return Err(Error::InvalidLeverage),
+        };
+        Self::from_raw(u16::try_from(raw).map_err(|_| Error::InvalidLeverage)?)
+    }
+
     /// Creates leverage from floating-point multiplier.
     ///
     /// Value must be finite, in range `1.0..=3000.0`, and aligned to step
@@ -124,7 +143,7 @@ impl Leverage {
 
         let scaled = multiplier * f64::from(Self::SCALE);
         let rounded = scaled.round();
-        if (scaled - rounded).abs() > 1e-9 {
+        if rounded / f64::from(Self::SCALE) != multiplier {
             return Err(Error::InvalidLeverage);
         }
 
@@ -254,6 +273,16 @@ mod tests {
     }
 
     #[test]
+    fn leverage_text_is_exact() {
+        for text in ["1.1", "11e-1", "1.100"] {
+            assert_eq!(Leverage::from_str(text), Leverage::from_raw(11));
+        }
+        for text in ["1.10000000000000000001", "1.11", "-1", "3000.1", "NaN"] {
+            assert_eq!(Leverage::from_str(text), Err(Error::InvalidLeverage));
+        }
+    }
+
+    #[test]
     fn from_u16_rejects_zero() {
         assert_eq!(Leverage::from_u16(0), Err(Error::InvalidLeverage));
     }
@@ -290,6 +319,7 @@ mod tests {
             0.0_f64,
             0.9_f64,
             1.11_f64,
+            1.1_f64.next_up(),
             3000.1_f64,
             f64::NAN,
             f64::INFINITY,

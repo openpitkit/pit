@@ -153,30 +153,13 @@ func NewPnlFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) 
 	return NewPnlFromHandle(nativeValue), nil
 }
 
-// NewPnlFromDecimalRounded converts a shopspring decimal to a rounded Pnl.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewPnlFromDecimalRounded rounds the original coefficient once in the core.
 func NewPnlFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Pnl, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Pnl{}, err
-	}
-	nativeValue, err := native.CreateParamPnlFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(nativeValue), nil
+	return NewPnlFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // NewPnlFromFee converts a Fee to a Pnl value.

@@ -53,15 +53,8 @@ const (
 //   - underlying value is uint16 in fixed-point scale 10;
 //   - one decimal place is encoded in the raw integer.
 //
-// API behavior:
-//   - this type does not perform upfront business validation;
-//   - it is a transport-friendly wrapper around native leverage payload;
-//   - invalid values are expected to be rejected by operations that consume
-//     leverage and return their own errors.
-//
-// Zero value:
-//   - zero value is valid as a payload state and represents "not set"
-//     (`native.ParamLeverageNotSet`) when interpreted as optional leverage.
+// Constructors validate the inclusive range and the step before encoding.
+// A zero payload denotes an absent optional leverage.
 type Leverage struct {
 	native native.ParamLeverage
 }
@@ -89,29 +82,25 @@ func NewLeverageOptionFromHandle(v native.ParamLeverage) optional.Option[Leverag
 	return optional.Some(NewLeverageFromHandle(v))
 }
 
-// NewLeverageFromUint16 builds leverage from integer multiplier.
-//
-// Conversion uses fixed-point encoding:
-//
-//	raw = multiplier * LeverageScale
-//
-// No business validation is performed.
-func NewLeverageFromUint16(multiplier uint16) Leverage {
-	return Leverage{
-		native: native.ParamLeverage(multiplier) * LeverageScale,
+// NewLeverageFromUint16 validates the range before fixed-point encoding.
+func NewLeverageFromUint16(multiplier uint16) (Leverage, error) {
+	if multiplier < LeverageMin || multiplier > LeverageMax {
+		return Leverage{}, ErrInvalidLeverage
 	}
+	return Leverage{native: native.ParamLeverage(multiplier) * LeverageScale}, nil
 }
 
-// NewLeverageFromFloat32 builds leverage from float32 multiplier.
-//
-// Conversion uses fixed-point encoding with rounding to nearest tenth:
-//
-//	raw = round(multiplier * LeverageScale)
-//
-// No business validation is performed.
-func NewLeverageFromFloat32(multiplier float32) Leverage {
-	raw := native.ParamLeverage(math.Round(float64(multiplier * float32(LeverageScale))))
-	return Leverage{native: raw}
+// NewLeverageFromFloat32 accepts only representable tenths in the business range.
+func NewLeverageFromFloat32(multiplier float32) (Leverage, error) {
+	if !(multiplier >= float32(LeverageMin) && multiplier <= float32(LeverageMax)) {
+		return Leverage{}, ErrInvalidLeverage
+	}
+	raw := native.ParamLeverage(math.Round(float64(multiplier) * float64(LeverageScale)))
+	value := Leverage{native: raw}
+	if value.Value() != multiplier {
+		return Leverage{}, ErrInvalidLeverage
+	}
+	return value, nil
 }
 
 // Raw returns underlying fixed-point leverage payload.

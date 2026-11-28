@@ -153,30 +153,13 @@ func NewFeeFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) 
 	return NewFeeFromHandle(nativeValue), nil
 }
 
-// NewFeeFromDecimalRounded converts a shopspring decimal to a rounded Fee.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewFeeFromDecimalRounded rounds the original coefficient once in the core.
 func NewFeeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Fee, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Fee{}, err
-	}
-	nativeValue, err := native.CreateParamFeeFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(nativeValue), nil
+	return NewFeeFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // Decimal returns the value as a shopspring decimal.

@@ -38,6 +38,11 @@ func newOrderFixture(t *testing.T) orderFixture {
 		t.Fatalf("NewPriceFromString() error = %v", err)
 	}
 
+	leverage, err := param.NewLeverageFromUint16(5)
+	if err != nil {
+		t.Fatalf("NewLeverageFromUint16() error = %v", err)
+	}
+
 	return orderFixture{
 		tradeAmount:  param.NewQuantityTradeAmount(quantity),
 		instrument:   param.NewInstrument(mustModelAsset(t, "USD"), mustModelAsset(t, "USD")),
@@ -46,7 +51,7 @@ func newOrderFixture(t *testing.T) orderFixture {
 		side:         param.SideBuy,
 		positionSide: param.PositionSideLong,
 		asset:        mustModelAsset(t, "USD"),
-		leverage:     param.NewLeverageFromUint16(5),
+		leverage:     leverage,
 	}
 }
 

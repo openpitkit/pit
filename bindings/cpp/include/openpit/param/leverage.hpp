@@ -24,7 +24,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 
@@ -43,29 +42,23 @@ class Leverage final {
 
   /// Creates an integral leverage multiplier.
   [[nodiscard]] static Leverage FromUint16(std::uint16_t multiplier) {
-    constexpr auto maxRaw = std::numeric_limits<detail::RawLeverage>::max();
-    if (multiplier > maxRaw / Scale) {
-      throw ::openpit::Error(
-          "leverage multiplier exceeds the fixed-point representation");
+    if (multiplier < Min || multiplier > Max) {
+      throw ::openpit::Error("invalid leverage value");
     }
     return Leverage(static_cast<detail::RawLeverage>(multiplier * Scale));
   }
 
-  /// Creates a finite multiplier rounded to the fixed-point scale.
+  /// Accepts only representable tenths in the business range.
   [[nodiscard]] static Leverage FromFloat(float multiplier) {
-    if (!std::isfinite(multiplier)) {
-      throw ::openpit::Error("leverage multiplier must be finite");
+    if (!(multiplier >= Min && multiplier <= Max)) {
+      throw ::openpit::Error("invalid leverage value");
     }
-    const double scaled =
-        static_cast<double>(multiplier) * static_cast<double>(Scale);
-    const double rounded = std::round(scaled);
-    if (rounded < 0.0 ||
-        rounded > static_cast<double>(
-                      std::numeric_limits<detail::RawLeverage>::max())) {
-      throw ::openpit::Error(
-          "leverage multiplier exceeds the fixed-point representation");
+    const Leverage result(static_cast<detail::RawLeverage>(
+        std::round(static_cast<double>(multiplier) * Scale)));
+    if (result.Value() != multiplier) {
+      throw ::openpit::Error("invalid leverage value");
     }
-    return Leverage(static_cast<detail::RawLeverage>(rounded));
+    return result;
   }
 
   [[nodiscard]] constexpr bool IsSet() const noexcept {

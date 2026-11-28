@@ -82,7 +82,10 @@ func TestNotionalCalculateMarginRequired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewNotionalFromString failed: %v", err)
 	}
-	leverage := NewLeverageFromUint16(100)
+	leverage, err := NewLeverageFromUint16(100)
+	if err != nil {
+		t.Fatalf("NewLeverageFromUint16 failed: %v", err)
+	}
 
 	margin, err := notional.CalculateMarginRequired(leverage)
 	if err != nil {

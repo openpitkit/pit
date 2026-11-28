@@ -162,31 +162,13 @@ func NewQuantityFromFloatRounded(
 	return NewQuantityFromHandle(nativeValue), nil
 }
 
-// NewQuantityFromDecimalRounded converts a shopspring decimal to a rounded
-// Quantity.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewQuantityFromDecimalRounded rounds the original coefficient once in the core.
 func NewQuantityFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Quantity, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Quantity{}, err
-	}
-	nativeValue, err := native.CreateParamQuantityFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Quantity{}, err
-	}
-	return NewQuantityFromHandle(nativeValue), nil
+	return NewQuantityFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // Decimal returns the value as a shopspring decimal.

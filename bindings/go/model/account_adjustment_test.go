@@ -415,6 +415,10 @@ func newAccountAdjustmentFixture(t *testing.T) accountAdjustmentFixture {
 	if err != nil {
 		t.Fatalf("NewPositionSizeFromString() error = %v", err)
 	}
+	leverage, err := param.NewLeverageFromUint16(5)
+	if err != nil {
+		t.Fatalf("NewLeverageFromUint16() error = %v", err)
+	}
 
 	return accountAdjustmentFixture{
 		asset:          mustModelAsset(t, "USD"),
@@ -424,7 +428,7 @@ func newAccountAdjustmentFixture(t *testing.T) accountAdjustmentFixture {
 		altPrice:       altPrice,
 		pnl:            pnl,
 		altPnl:         altPnl,
-		leverage:       param.NewLeverageFromUint16(5),
+		leverage:       leverage,
 		mode:           param.PositionModeHedged,
 		deltaAmount:    param.NewDeltaAdjustmentAmount(balanceUpper),
 		absoluteAmount: param.NewAbsoluteAdjustmentAmount(balanceLower),

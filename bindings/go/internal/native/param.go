@@ -125,26 +125,6 @@ func CreateParamPnlFromF64Rounded(
 	return result, nil
 }
 
-func CreateParamPnlFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPnl, error) {
-	var result ParamPnl
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_pnl_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_pnl_from_decimal_rounded failed")
-	}
-	return result, nil
-}
-
 func ParamPnlGetDecimal(value ParamPnl) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
@@ -531,29 +511,6 @@ func CreateParamPriceFromF64Rounded(
 	return result, nil
 }
 
-func CreateParamPriceFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPrice, error) {
-	var result ParamPrice
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_price_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_price_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamPriceGetDecimal(value ParamPrice) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
@@ -918,29 +875,6 @@ func CreateParamQuantityFromF64Rounded(
 	return result, nil
 }
 
-func CreateParamQuantityFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamQuantity, error) {
-	var result ParamQuantity
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_quantity_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_quantity_from_decimal_rounded failed",
-			)
-	}
-	return result, nil
-}
-
 func ParamQuantityGetDecimal(value ParamQuantity) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
@@ -1275,29 +1209,6 @@ func CreateParamVolumeFromF64Rounded(
 	) {
 		return result,
 			consumeParamError(paramErr, "openpit_create_param_volume_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamVolumeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamVolume, error) {
-	var result ParamVolume
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_volume_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_volume_from_decimal_rounded failed",
-			)
 	}
 	return result, nil
 }
@@ -1647,29 +1558,6 @@ func CreateParamNotionalFromF64Rounded(
 	) {
 		return result,
 			consumeParamError(paramErr, "openpit_create_param_notional_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamNotionalFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamNotional, error) {
-	var result ParamNotional
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_notional_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(
-				paramErr,
-				"openpit_create_param_notional_from_decimal_rounded failed",
-			)
 	}
 	return result, nil
 }
@@ -2090,27 +1978,6 @@ func CreateParamCashFlowFromF64Rounded(
 	return result, nil
 }
 
-func CreateParamCashFlowFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamCashFlow, error) {
-	var result ParamCashFlow
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_cash_flow_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr,
-			"openpit_create_param_cash_flow_from_decimal_rounded failed",
-		)
-	}
-	return result, nil
-}
-
 func ParamCashFlowGetDecimal(value ParamCashFlow) ParamDecimal {
 	// Keep direct field access for Go hot paths: this is a zero-cost read of the
 	// transparent wrapper and avoids extra cgo call overhead.
@@ -2501,27 +2368,6 @@ func CreateParamPositionSizeFromF64Rounded(
 	) {
 		return result, consumeParamError(paramErr,
 			"openpit_create_param_position_size_from_f64_rounded failed",
-		)
-	}
-	return result, nil
-}
-
-func CreateParamPositionSizeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamPositionSize, error) {
-	var result ParamPositionSize
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_position_size_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result, consumeParamError(paramErr,
-			"openpit_create_param_position_size_from_decimal_rounded failed",
 		)
 	}
 	return result, nil
@@ -3004,26 +2850,6 @@ func CreateParamFeeFromF64Rounded(
 	) {
 		return result,
 			consumeParamError(paramErr, "openpit_create_param_fee_from_f64_rounded failed")
-	}
-	return result, nil
-}
-
-func CreateParamFeeFromDecimalRounded(
-	v ParamDecimal,
-	scale uint32,
-	strategy ParamRoundingStrategy,
-) (ParamFee, error) {
-	var result ParamFee
-	var paramErr ParamErrorHandle
-	if !C.openpit_create_param_fee_from_decimal_rounded(
-		v,
-		C.uint32_t(scale),
-		strategy,
-		&result,
-		C.OpenPitOutParamError(&paramErr), //nolint:gocritic // CGo out-parameter requires address-of operator
-	) {
-		return result,
-			consumeParamError(paramErr, "openpit_create_param_fee_from_decimal_rounded failed")
 	}
 	return result, nil
 }

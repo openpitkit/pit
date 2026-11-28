@@ -154,31 +154,13 @@ func NewVolumeFromFloatRounded(v float64, scale uint32, strategy RoundingStrateg
 	return NewVolumeFromHandle(nativeValue), nil
 }
 
-// NewVolumeFromDecimalRounded converts a shopspring decimal to a rounded
-// Volume.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewVolumeFromDecimalRounded rounds the original coefficient once in the core.
 func NewVolumeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Volume, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Volume{}, err
-	}
-	nativeValue, err := native.CreateParamVolumeFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(nativeValue), nil
+	return NewVolumeFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // Decimal returns the value as a shopspring decimal.

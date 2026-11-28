@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -244,6 +245,12 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 					source := decimal.NewFromBigInt(coefficient, tt.exponent)
 					got, err := constructor.call(source)
 					if tt.wantOverflow {
+						if strings.HasSuffix(constructor.name, "Rounded") {
+							if !errors.Is(err, ErrInvalidFormat) {
+								t.Fatalf("error = %v, want ErrInvalidFormat", err)
+							}
+							return
+						}
 						if !errors.Is(err, ErrOverflow) {
 							t.Fatalf("error = %v, want ErrOverflow", err)
 						}
@@ -258,5 +265,25 @@ func TestDecimalConversionCoefficientBoundaries(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestRoundOriginalCoefficient(t *testing.T) {
+	for _, text := range []string{"0.0099999999999999999999999999999", "0.00999999999999999999999999999999999999999999999999999999"} {
+		input, err := decimal.NewFromString(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewQuantityFromDecimal(input); err == nil {
+			t.Fatal("strict import lost precision")
+		}
+		value, err := NewQuantityFromDecimalRounded(input, 2, RoundingStrategyDown)
+		if err != nil || !value.Decimal().IsZero() {
+			t.Fatalf("%s: got %v, %v", text, value, err)
+		}
+	}
+	tiny, err := NewQuantityFromDecimalRounded(decimal.New(1, -2147483648), 2, RoundingStrategyUp)
+	if err != nil || tiny.String() != "0.01" {
+		t.Fatalf("tiny = %v, %v", tiny, err)
 	}
 }

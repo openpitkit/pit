@@ -18,6 +18,8 @@
 package param
 
 import (
+	"errors"
+	"math"
 	"testing"
 
 	"go.openpit.dev/openpit/internal/native"
@@ -91,7 +93,10 @@ func TestNewLeverageOptionFromHandle(t *testing.T) {
 func TestNewLeverageFromUint16EncodesFixedPoint(t *testing.T) {
 	t.Parallel()
 
-	leverage := NewLeverageFromUint16(100)
+	leverage, err := NewLeverageFromUint16(100)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if leverage.Handle() != 1000 {
 		t.Fatalf("Handle() = %d, want %d", leverage.Handle(), 1000)
 	}
@@ -103,7 +108,10 @@ func TestNewLeverageFromUint16EncodesFixedPoint(t *testing.T) {
 func TestNewLeverageFromFloat32EncodesFixedPoint(t *testing.T) {
 	t.Parallel()
 
-	leverage := NewLeverageFromFloat32(100.5)
+	leverage, err := NewLeverageFromFloat32(100.5)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if leverage.Handle() != 1005 {
 		t.Fatalf("Handle() = %d, want %d", leverage.Handle(), 1005)
 	}
@@ -115,7 +123,10 @@ func TestNewLeverageFromFloat32EncodesFixedPoint(t *testing.T) {
 func TestLeverageCalculateMarginRequired(t *testing.T) {
 	t.Parallel()
 
-	leverage := NewLeverageFromFloat32(100)
+	leverage, err := NewLeverageFromFloat32(100)
+	if err != nil {
+		t.Fatal(err)
+	}
 	notional := newNotionalOrPanic(NewNotionalFromInt64(1000))
 	margin, err := leverage.CalculateMarginRequired(notional)
 	if err != nil {
@@ -123,5 +134,24 @@ func TestLeverageCalculateMarginRequired(t *testing.T) {
 	}
 	if margin.String() != "10" {
 		t.Fatalf("CalculateMarginRequired() = %v, want %v", margin.String(), "10")
+	}
+}
+
+func TestLeverageRejectsInvalidMultipliers(t *testing.T) {
+	for _, v := range []uint16{0, 3001, 6554, 65535} {
+		if _, err := NewLeverageFromUint16(v); !errors.Is(err, ErrInvalidLeverage) {
+			t.Fatalf("%d: %v", v, err)
+		}
+	}
+	for _, v := range []float32{0, 1.26, 3000.1, float32(math.NaN()), float32(math.Inf(1)), math.Nextafter32(1.1, 2)} {
+		if _, err := NewLeverageFromFloat32(v); !errors.Is(err, ErrInvalidLeverage) {
+			t.Fatalf("%v: %v", v, err)
+		}
+	}
+	for i := 10; i <= 30000; i++ {
+		value, err := NewLeverageFromFloat32(float32(i) / 10)
+		if err != nil || int(value.Raw()) != i {
+			t.Fatalf("raw %d: %v %v", i, value, err)
+		}
 	}
 }

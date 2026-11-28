@@ -167,31 +167,13 @@ func NewNotionalFromFloatRounded(
 	return NewNotionalFromHandle(nativeValue), nil
 }
 
-// NewNotionalFromDecimalRounded converts a shopspring decimal to a rounded
-// Notional.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewNotionalFromDecimalRounded rounds the original coefficient once in the core.
 func NewNotionalFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (Notional, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return Notional{}, err
-	}
-	nativeValue, err := native.CreateParamNotionalFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return Notional{}, err
-	}
-	return NewNotionalFromHandle(nativeValue), nil
+	return NewNotionalFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // NewNotionalFromVolume converts trade volume into position notional.

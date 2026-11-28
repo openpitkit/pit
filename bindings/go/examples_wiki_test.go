@@ -1756,8 +1756,14 @@ func TestExampleWikiDomainTypesDirectionalTypes(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Domain-Types/ - Create Leverage
 func TestExampleWikiDomainTypesLeverage(t *testing.T) {
-	fromMultiplier := param.NewLeverageFromUint16(100)
-	fromFloat := param.NewLeverageFromFloat32(100.5)
+	fromMultiplier, err := param.NewLeverageFromUint16(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromFloat, err := param.NewLeverageFromFloat32(100.5)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if got := fromMultiplier.Value(); got != 100.0 {
 		t.Fatalf("fromMultiplier.Value() = %v, want %v", got, 100.0)

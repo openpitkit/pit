@@ -108,6 +108,11 @@ func TestAccountAdjustmentNativeE2E_BatchAppliesAndInvokesPolicyPerItem(t *testi
 		t.Fatalf("NewAccountAdjustmentFromValues(first) error = %v", err)
 	}
 
+	leverage, err := param.NewLeverageFromUint16(4)
+	if err != nil {
+		t.Fatalf("NewLeverageFromUint16(4) error = %v", err)
+	}
+
 	second, err := model.NewAccountAdjustmentFromValues(
 		model.AccountAdjustmentValues{
 			PositionOperation: optional.Some(
@@ -123,7 +128,7 @@ func TestAccountAdjustmentNativeE2E_BatchAppliesAndInvokesPolicyPerItem(t *testi
 						AverageEntryPrice: optional.Some(
 							mustAdjustmentNativePrice(t, "102.25"),
 						),
-						Leverage: optional.Some(param.NewLeverageFromUint16(4)),
+						Leverage: optional.Some(leverage),
 						Mode:     optional.Some(param.PositionModeHedged),
 					},
 				),

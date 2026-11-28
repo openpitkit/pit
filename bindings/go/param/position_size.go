@@ -179,31 +179,13 @@ func NewPositionSizeFromFloatRounded(
 	return NewPositionSizeFromHandle(nativeValue), nil
 }
 
-// NewPositionSizeFromDecimalRounded converts a shopspring decimal to a rounded
-// PositionSize.
-//
-// Returns an error wrapping ErrOverflow if the mantissa - the coefficient with
-// a positive exponent folded in - exceeds signed 128-bit range, or v's scale
-// (its negated exponent) does not fit int32. Returns a core error if that
-// mantissa exceeds 96 bits or v's scale exceeds 28.
+// NewPositionSizeFromDecimalRounded rounds the original coefficient once in the core.
 func NewPositionSizeFromDecimalRounded(
 	v decimal.Decimal,
 	scale uint32,
 	strategy RoundingStrategy,
 ) (PositionSize, error) {
-	nativeDecimal, err := native.NewNativeDecimalFromDecimal(v)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	nativeValue, err := native.CreateParamPositionSizeFromDecimalRounded(
-		nativeDecimal,
-		scale,
-		strategy.native(),
-	)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(nativeValue), nil
+	return NewPositionSizeFromStringRounded(decimalText(v), scale, strategy)
 }
 
 // NewPositionSizeFromPnl converts a Pnl to a PositionSize.
