@@ -2620,6 +2620,50 @@ def test_nested_engine_call_from_account_adjustment_hook_owns_its_error() -> Non
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("optional", [False, True])
+@pytest.mark.parametrize("failure_first", [True, False])
+def test_group_failure_does_not_read_or_fill_the_quote_cache(
+    optional: bool, failure_first: bool
+) -> None:
+    builder = openpit.Engine.builder().no_sync()
+    service = builder.market_data(openpit.marketdata.QuoteTtl.infinite()).build()
+    instrument = service.register(openpit.Instrument("AAPL", "USD"))
+    account = openpit.param.AccountId.from_int(99224416)
+    group = openpit.param.AccountGroupId.from_int(7)
+    resolution = openpit.marketdata.QuoteResolution.ACCOUNT_THEN_GROUP_THEN_DEFAULT
+    service.push(instrument, openpit.marketdata.Quote(mark="100"), datetime.timedelta())
+    grouped = openpit.marketdata.Quote(mark="150")
+    service.push_for(instrument, grouped, datetime.timedelta(), [], [group])
+    observed: list[openpit.marketdata.Quote] = []
+
+    class Broken:
+        @property
+        def account_group(self) -> None:
+            raise RuntimeError("group lookup failed")
+
+    class Valid:
+        account_group = group
+
+    def fail() -> None:
+        read = service.get_optional if optional else service.get
+        read(instrument, account, Broken(), resolution)
+
+    def succeed() -> None:
+        observed.append(service.get(instrument, account, Valid(), resolution))
+
+    hook = "perform_pre_trade_check"
+    first, second = (fail, succeed) if failure_first else (succeed, fail)
+    engine = (
+        builder.pre_trade(policy=HookProbePolicy(name="first", hook=hook, action=first))
+        .pre_trade(policy=HookProbePolicy(name="second", hook=hook, action=second))
+        .build()
+    )
+    with pytest.raises(RuntimeError, match="group lookup failed"):
+        engine.apply_drop_copy(order=conftest.make_order(account_id=account))
+    assert observed == [grouped]
+
+
+@pytest.mark.unit
 def test_nested_market_data_lookup_keeps_the_enclosing_exception() -> None:
     """A caught nested failure must not hide the enclosing operation's own."""
     service = (

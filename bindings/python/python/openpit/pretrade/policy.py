@@ -80,6 +80,7 @@ import abc
 import collections.abc
 import dataclasses
 import typing
+from typing import Optional
 
 if typing.TYPE_CHECKING:
     from .. import (
@@ -158,7 +159,7 @@ class PolicyReject:
 @dataclasses.dataclass(frozen=True)
 class PolicyPreTradeResult:
     """
-    Return type of :meth:`Policy.perform_pre_trade_check`.
+    Explicit outcome of :meth:`Policy.perform_pre_trade_check`.
 
     Attributes:
         rejects: Rejects and review marks produced by the policy.
@@ -259,7 +260,7 @@ class Policy(abc.ABC):
 
     Implementation rule:
     - override the methods needed by the registration path used by the policy
-    - return :class:`PolicyPreTradeResult` for main-stage outcomes
+    - return :class:`PolicyPreTradeResult` or ``None`` for main-stage outcomes
     - return :class:`openpit.pretrade.PostTradeResult` for post-trade outcomes
     - return :class:`PolicyAccountAdjustmentResult` from account adjustments;
       its ``account_adjustments`` field carries per-asset outcomes
@@ -326,7 +327,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> PolicyPreTradeResult:
+    ) -> Optional[PolicyPreTradeResult]:  # noqa: UP045
         """
         Evaluate order context in main stage.
 
@@ -343,7 +344,8 @@ class Policy(abc.ABC):
             order: Incoming order candidate.
 
         Returns:
-            PolicyPreTradeResult:
+            Optional[PolicyPreTradeResult]:
+                - return ``None`` for no objection and no other outcome
                 - use ``PolicyPreTradeResult.accept(...)`` for pass path
                 - use ``PolicyPreTradeResult.reject(...)`` for rejects and marks
 

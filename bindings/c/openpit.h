@@ -3498,12 +3498,10 @@ typedef void (*OpenPitMutationFreeFn)(
  *
  * Writes the group id to `out_account_group_id` and returns `Found` when the
  * account belongs to a group, `NoGroup` when it has none, and `Failed` when
- * the group could not be determined. Invoked lazily by
- * `openpit_marketdata_service_get`, at most once per read, while the service
- * holds its read guards: when quote selection reaches the group or
- * default-group bucket, or when TTL resolution needs a group tier. Even a
- * quote found in the per-account bucket can require the group for its TTL. The
- * callback must not re-enter the market-data service.
+ * the group could not be determined. During an engine call the resolver runs
+ * once before each lookup, including cache hits. Otherwise it runs only when
+ * selection or TTL needs the group, under service read guards. The callback
+ * must not re-enter the market-data service.
  *
  * Only `NoGroup` (0), `Found` (1), and `Failed` (2) are valid return values.
  * Returning any other byte is an error and is handled as `Failed`: the
@@ -9795,10 +9793,10 @@ bool openpit_marketdata_service_push_by_instrument(
  * pair/resolution queries share one result for this engine call.
  *
  * `resolve_account_group` is a **required** callback that supplies the reading
- * account's group **lazily** - it is invoked at most once per read, under the
- * service's read guards, when quote selection reaches a group or default-group
- * bucket or when TTL resolution needs a group tier. Even a quote found in the
- * per-account bucket can require the group for its TTL. The callback must not
+ * account's group. During an engine call it runs before every lookup, even on
+ * cache hits. Failure neither reads nor populates the quote cache. Outside an
+ * engine call it runs at most once under the service's read guards, when quote
+ * selection or TTL resolution needs a group tier. The callback must not
  * re-enter the market-data service. It receives the caller-supplied
  * `user_data` context pointer and, when the account belongs to a group, writes
  * the group id to `out_account_group_id` and returns `Found`; when the account

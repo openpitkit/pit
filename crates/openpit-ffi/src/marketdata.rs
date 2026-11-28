@@ -23,13 +23,12 @@
 //! external quote feed: handles are safe to use concurrently, so a feed can
 //! push quotes while the engine reads them.
 
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::time::Duration;
 
 use openpit::marketdata::{
-    AccountInfo, AlreadyRegistered, MarketDataBuilder, MarketDataService, PushForError, Quote,
-    QuoteResolution, QuoteTtl, RegistrationError, UnknownInstrumentId,
+    AlreadyRegistered, MarketDataBuilder, MarketDataService, PushForError, Quote, QuoteResolution,
+    QuoteTtl, RegistrationError, UnknownInstrumentId,
 };
 use openpit::param::{AccountGroupId, AccountId, Price, DEFAULT_ACCOUNT_GROUP};
 use openpit::InstrumentId;
@@ -348,11 +347,9 @@ pub enum OpenPitMarketDataAccountGroupResolution {
 ///
 /// Writes the group id to `out_account_group_id` and returns `Found` when the
 /// account belongs to a group, `NoGroup` when it has none, and `Failed` when
-/// the group could not be determined. Invoked lazily by
-/// `openpit_marketdata_service_get`, at most once per read, while the service
-/// holds its read guards: when quote selection reaches the group or
-/// default-group bucket, or when TTL resolution needs a group tier. Even a
-/// quote found in the per-account bucket can require the group for its TTL.
+/// the group could not be determined. During an engine call the resolver
+/// runs once before each lookup, including cache hits. Otherwise it runs
+/// only when selection or TTL needs the group, under service read guards.
 /// The callback must not re-enter the market-data service.
 ///
 /// Only `NoGroup` (0), `Found` (1), and `Failed` (2) are valid return values.
@@ -368,34 +365,6 @@ pub type OpenPitMarketDataAccountGroupResolver = Option<
         out_account_group_id: *mut OpenPitParamAccountGroupId,
     ) -> u8,
 >;
-
-/// Adapter that wraps a `(resolve, user_data)` callback pair and implements
-/// the core [`AccountInfo`] trait so the callback is only invoked when the
-/// resolution logic actually needs the group.
-///
-/// The core trait has no failure channel, so a `Failed` answer is latched here
-/// and turned into a read-level failure once the core call returns.
-struct CallbackAccountInfo {
-    resolve: extern "C" fn(*mut c_void, *mut OpenPitParamAccountGroupId) -> u8,
-    user_data: *mut c_void,
-    failed: Cell<bool>,
-}
-
-impl AccountInfo for CallbackAccountInfo {
-    fn group(&self) -> Option<AccountGroupId> {
-        let mut raw: OpenPitParamAccountGroupId = 0;
-        match (self.resolve)(self.user_data, &mut raw) {
-            value if value == OpenPitMarketDataAccountGroupResolution::Found as u8 => {
-                Some(import_group(raw))
-            }
-            value if value == OpenPitMarketDataAccountGroupResolution::NoGroup as u8 => None,
-            _ => {
-                self.failed.set(true);
-                None
-            }
-        }
-    }
-}
 
 // -----------------------------------------------------------------------------
 // Service creation
@@ -1185,10 +1154,10 @@ pub extern "C" fn openpit_marketdata_service_push_by_instrument(
 /// one result for this engine call.
 ///
 /// `resolve_account_group` is a **required** callback that supplies the reading
-/// account's group **lazily** - it is invoked at most once per read, under the
-/// service's read guards, when quote selection reaches a group or
-/// default-group bucket or when TTL resolution needs a group tier. Even a
-/// quote found in the per-account bucket can require the group for its TTL.
+/// account's group. During an engine call it runs before every lookup,
+/// even on cache hits. Failure neither reads nor populates the quote cache.
+/// Outside an engine call it runs at most once under the service's read
+/// guards, when quote selection or TTL resolution needs a group tier.
 /// The callback must not re-enter the market-data service. It receives the
 /// caller-supplied `user_data` context pointer and, when the account belongs to
 /// a group, writes the group id to `out_account_group_id` and returns `Found`;
@@ -1241,22 +1210,25 @@ pub extern "C" fn openpit_marketdata_service_get(
     let Some(resolution) = import_quote_resolution(resolution) else {
         return OpenPitMarketDataGetStatus::Error;
     };
-    let adapter = CallbackAccountInfo {
-        resolve,
-        user_data,
-        failed: Cell::new(false),
+    let group = || {
+        let mut raw = 0;
+        match resolve(user_data, &mut raw) {
+            value if value == OpenPitMarketDataAccountGroupResolution::Found as u8 => {
+                Ok(Some(import_group(raw)))
+            }
+            value if value == OpenPitMarketDataAccountGroupResolution::NoGroup as u8 => Ok(None),
+            _ => Err(OpenPitMarketDataGetStatus::AccountGroupResolutionFailed),
+        }
     };
-    let outcome = unsafe { &*service }.handle.get(
+    let outcome = match unsafe { &*service }.handle.get_with_group_resolver(
         InstrumentId::new(instrument_id),
         AccountId::from_u64(account_id),
-        &adapter,
+        group,
         resolution,
-    );
-    // The group answer fed into the lookup was not trustworthy, so neither is
-    // the bucket it selected: fail the read instead of reporting its quote.
-    if adapter.failed.get() {
-        return OpenPitMarketDataGetStatus::AccountGroupResolutionFailed;
-    }
+    ) {
+        Ok(outcome) => outcome,
+        Err(status) => return status,
+    };
     match outcome {
         Ok(quote) => {
             unsafe { *out_quote = OpenPitMarketDataQuote::from_quote(quote) };
@@ -2096,6 +2068,17 @@ mod tests {
             OpenPitMarketDataGetStatus::AccountGroupResolutionFailed
         );
         assert!(!out.mark.is_set);
+
+        let status = openpit_marketdata_service_get(
+            service,
+            id,
+            7,
+            Some(failing_group_resolver),
+            std::ptr::null_mut(),
+            OPENPIT_MARKET_DATA_QUOTE_RESOLUTION_ACCOUNT_ONLY,
+            &mut out,
+        );
+        assert_eq!(status, OpenPitMarketDataGetStatus::Unavailable);
 
         openpit_destroy_marketdata_service(service);
     }

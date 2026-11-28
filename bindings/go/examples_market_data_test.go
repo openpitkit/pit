@@ -80,12 +80,16 @@ func TestExampleWikiMarketDataPushAndRead(_ *testing.T) {
 	// default bucket. Pass any marketdata.AccountInfo; in policy code this is
 	// usually the pretrade.Context. The test mirror uses a no-group stub.
 	accountID := param.NewAccountIDFromUint64(1)
-	quote, ok := service.GetOptional(
+	result, err := service.GetOptional(
 		aaplID,
 		accountID,
 		noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get()
+	)
+	if err != nil {
+		panic(err)
+	}
+	quote, ok := result.Get()
 	if !ok {
 		panic("quote must be present")
 	}
@@ -145,12 +149,16 @@ func TestExampleWikiMarketDataReplacesObservations(_ *testing.T) {
 	}
 
 	accountID := param.NewAccountIDFromUint64(1)
-	quote, ok := service.GetOptional(
+	result, err := service.GetOptional(
 		aaplID,
 		accountID,
 		noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get()
+	)
+	if err != nil {
+		panic(err)
+	}
+	quote, ok := result.Get()
 	if !ok {
 		panic("quote must be present")
 	}
@@ -194,19 +202,27 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 	}
 
 	accountID := param.NewAccountIDFromUint64(1)
-	if _, ok := service.GetOptional(
+	result, err := service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get(); !ok {
+	)
+	if err != nil {
+		panic(err)
+	}
+	if !result.IsSet() {
 		panic("quote must be present right after push")
 	}
 
 	// After the lifetime elapses the quote reads as absent.
 	time.Sleep(80 * time.Millisecond)
-	if _, ok := service.GetOptional(
+	result, err = service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get(); ok {
+	)
+	if err != nil {
+		panic(err)
+	}
+	if result.IsSet() {
 		panic("quote must be absent after TTL expires")
 	}
 
@@ -219,10 +235,14 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 	); err != nil {
 		panic(err)
 	}
-	quote, ok := service.GetOptional(
+	result, err = service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get()
+	)
+	if err != nil {
+		panic(err)
+	}
+	quote, ok := result.Get()
 	if !ok {
 		panic("quote must be present after fresh push")
 	}
@@ -261,10 +281,14 @@ func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 	// Clear hides the quote but keeps the instrument registered.
 	service.Clear(aaplID)
 	accountID := param.NewAccountIDFromUint64(1)
-	if _, ok := service.GetOptional(
+	result, err := service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get(); ok {
+	)
+	if err != nil {
+		panic(err)
+	}
+	if result.IsSet() {
 		panic("quote must be absent after clear")
 	}
 
@@ -277,10 +301,14 @@ func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 	); err != nil {
 		panic(err)
 	}
-	quote, ok := service.GetOptional(
+	result, err = service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).Get()
+	)
+	if err != nil {
+		panic(err)
+	}
+	quote, ok := result.Get()
 	if !ok {
 		panic("quote must be present after recovery push")
 	}
@@ -481,12 +509,16 @@ func TestExampleWikiMarketDataPushForFanOut(t *testing.T) {
 	}
 
 	// Read back for account 10 under AccountOnly - hits the per-account bucket.
-	quote, ok := service.GetOptional(
+	result, err := service.GetOptional(
 		aaplID,
 		param.NewAccountIDFromUint64(10),
 		noGroupInfo{},
 		marketdata.QuoteResolutionAccountOnly,
-	).Get()
+	)
+	if err != nil {
+		panic(err)
+	}
+	quote, ok := result.Get()
 	if !ok {
 		panic("quote must be present for account 10")
 	}

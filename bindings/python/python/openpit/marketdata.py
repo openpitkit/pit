@@ -75,10 +75,11 @@ _set_doc(
     ``account_info`` is any object that
     exposes an ``account_group`` property returning an ``AccountGroupId`` or
     ``None`` - engine contexts (e.g. ``PreTradeContext``, ``PostTradeContext``)
-    satisfy this automatically. The service reads ``account_group`` at most
-    once, under its locks, when quote selection or the TTL cascade reaches
-    a group tier. Even an account quote can require a group TTL. Do not call
-    back into the same service from the getter.
+    satisfy this automatically. During an engine call both methods read
+    ``account_group`` before each lookup, even on a cache hit. Otherwise they
+    read it only when selection or TTL needs the group, under service locks.
+    Both propagate getter errors without caching a quote. Do not call back
+    into the same service from the getter.
     """,
 )
 _set_doc(

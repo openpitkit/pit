@@ -301,10 +301,10 @@ class Service {
   // Reading
 
   // Reads the latest quote for `instrumentId` with account-aware resolution.
-  // The core calls `accountInfo.AccountGroup()` under its locks at most
-  // once, when quote selection or TTL resolution reaches a group tier.
-  // Even an account quote can require a group TTL. The callback must not
-  // re-enter this service.
+  // During an engine call, Get and Find call `accountInfo.AccountGroup()`
+  // once before each lookup, even on cache hits. Otherwise they call it
+  // only when selection or TTL needs the group, under service read locks.
+  // The callback must not re-enter this service.
   // Policy callbacks pass their context's snapshotted account/group; identical
   // pair/resolution queries share one result for the engine call.
   //
@@ -347,7 +347,7 @@ class Service {
   // Reads the latest quote for `instrumentId`, returning `std::nullopt` for
   // every non-`Found` outcome (unknown instrument, unavailable quote, or
   // expired quote). Use `Get` when those cases or a stale quote must be
-  // inspected.
+  // inspected. AccountGroup exceptions propagate as in Get.
   template <typename AccountInfo>
   [[nodiscard]] std::optional<Quote> Find(InstrumentId instrumentId,
                                           param::AccountId accountId,

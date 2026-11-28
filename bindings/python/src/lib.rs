@@ -596,50 +596,19 @@ impl PyQuote {
     }
 }
 
-/// Adapter that satisfies `openpit::marketdata::AccountInfo` for an arbitrary
-/// Python object that exposes an `account_group` attribute.
-///
-/// `group()` is called lazily by the core service, at most once per read, when
-/// quote selection reaches a group tier or the TTL cascade needs the group;
-/// even a quote found in the per-account bucket can need the group for its
-/// TTL.  Because the call reads back into Python, the GIL must be held for the
-/// entire duration of `MarketDataService::get` / `get_optional` - callers must
-/// NOT use `py.detach` around those calls.
-///
-/// The core trait answers with `Option<AccountGroupId>` and has no failure
-/// channel, so the resolution is really tri-state here: a group, no group, or a
-/// failed read. A failure (attribute missing, wrong type, throwing property) is
-/// parked in the caller's [`PythonCallbackScope`] frame and `group()` returns
-/// `None` only so the core call can unwind; `get`/`get_optional` then drain
-/// that frame and raise before interpreting the lookup, so a failed read never
-/// reaches the caller as a legitimate "this account has no group" answer.
-struct PyAccountInfo<'py> {
-    obj: &'py Bound<'py, PyAny>,
-}
-
-impl openpit::marketdata::AccountInfo for PyAccountInfo<'_> {
-    fn group(&self) -> Option<openpit::param::AccountGroupId> {
-        let attr = match self.obj.getattr("account_group") {
-            Ok(v) => v,
-            Err(err) => {
-                set_python_callback_error(err);
-                return None;
-            }
-        };
-        if attr.is_none() {
-            return None;
-        }
-        match attr.extract::<PyRef<'_, PyAccountGroupId>>() {
-            Ok(g) => Some(g.inner),
-            Err(err) => {
-                // identifier(approved): naming the accepted type is the point
-                set_python_callback_error(PyTypeError::new_err(format!(
-                    "account_info.account_group must be AccountGroupId or None, got: {err}"
-                )));
-                None
-            }
-        }
+fn resolve_account_group(account_info: &Bound<'_, PyAny>) -> PyResult<Option<AccountGroupId>> {
+    let attr = account_info.getattr("account_group")?;
+    if attr.is_none() {
+        return Ok(None);
     }
+    attr.extract::<PyRef<'_, PyAccountGroupId>>()
+        .map(|group| Some(group.inner))
+        .map_err(|err| {
+            // identifier(approved): naming the accepted type is the point
+            PyTypeError::new_err(format!(
+                "account_info.account_group must be AccountGroupId or None, got: {err}"
+            ))
+        })
 }
 
 #[pyclass(
@@ -942,19 +911,12 @@ impl PyMarketDataService {
         resolution: PyQuoteResolution,
     ) -> PyResult<Option<PyQuote>> {
         let account_id = parse_account_id_input(account_id)?;
-        // GIL is held throughout so the adapter can read Python attributes
-        // lazily.
-        let scope = PythonCallbackScope::enter();
-        let adapter = PyAccountInfo { obj: account_info };
-        let result = self
-            .inner
-            .get(instrument_id.inner, account_id, &adapter, resolution.into());
-        // A failed group answer is not a "no group" answer, so the bucket it
-        // selected is not trustworthy either: fail the read instead of
-        // reporting its quote.
-        if let Some(err) = scope.finish() {
-            return Err(err);
-        }
+        let result = self.inner.get_with_group_resolver(
+            instrument_id.inner,
+            account_id,
+            || resolve_account_group(account_info),
+            resolution.into(),
+        )?;
         match result {
             Ok(inner) => Ok(Some(PyQuote { inner })),
             Err(openpit::MarketDataError::UnknownInstrument)
@@ -974,19 +936,12 @@ impl PyMarketDataService {
         resolution: PyQuoteResolution,
     ) -> PyResult<PyQuote> {
         let account_id = parse_account_id_input(account_id)?;
-        // GIL is held throughout so the adapter can read Python attributes
-        // lazily.
-        let scope = PythonCallbackScope::enter();
-        let adapter = PyAccountInfo { obj: account_info };
-        let result = self
-            .inner
-            .get(instrument_id.inner, account_id, &adapter, resolution.into());
-        // A failed group answer is not a "no group" answer, so the bucket it
-        // selected is not trustworthy either: fail the read instead of
-        // reporting its quote.
-        if let Some(err) = scope.finish() {
-            return Err(err);
-        }
+        let result = self.inner.get_with_group_resolver(
+            instrument_id.inner,
+            account_id,
+            || resolve_account_group(account_info),
+            resolution.into(),
+        )?;
         result
             .map(|inner| PyQuote { inner })
             .map_err(create_market_data_error)

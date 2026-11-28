@@ -26,7 +26,7 @@ use super::builder::MarketDataSync;
 use super::error::{
     AlreadyRegistered, MarketDataError, PushForError, RegistrationError, UnknownInstrumentId,
 };
-use super::internals::{QuoteState, Slot, SlotQuotes, SlotTtls};
+use super::internals::{QuoteState, Slot, SlotTtls};
 use super::lock::{MarketDataLock, ServiceTtlGate};
 use super::quote::{Quote, QuoteTtl};
 use super::resolution::{AccountInfo, QuoteResolution};
@@ -687,63 +687,101 @@ impl<Sync: MarketDataSync> MarketDataService<Sync> {
             account_id,
             resolution,
             || {
-                let slot_idx = {
-                    let guard = self.registry.read();
-                    match guard.by_id.get(&instrument_id).copied() {
-                        Some(idx) => idx,
-                        None => return Err(MarketDataError::UnknownInstrument),
-                    }
-                };
-                let guard = self.slots.read();
-                let slot = guard
-                    .get(slot_idx as usize)
-                    .ok_or(MarketDataError::QuoteUnavailable)?;
-
-                // A single memoized group resolution shared by quote selection
-                // and the TTL cascade, so `account_info.group()` runs at most
-                // once per read.
-                let mut group_cell: Option<Option<AccountGroupId>> = None;
-
-                let state = slot.state.read();
-                let selected = select_quote(
-                    &state.quotes,
-                    account_id,
-                    account_info,
-                    resolution,
-                    &mut group_cell,
-                )
-                .ok_or(MarketDataError::QuoteUnavailable)?;
-                let effective_ttl =
-                    self.effective_ttl(&state.ttls, account_id, account_info, &mut group_cell);
-                if let Some(ttl) = effective_ttl {
-                    let effective_age = Instant::now()
-                        .saturating_duration_since(selected.pushed_at)
-                        .saturating_add(selected.source_age);
-                    if effective_age >= ttl {
-                        return Err(MarketDataError::QuoteExpired(selected.quote));
-                    }
-                }
-                Ok(selected.quote)
+                let Ok(result) = self.read_quote(instrument_id, account_id, resolution, || {
+                    Ok::<_, std::convert::Infallible>(account_info.group())
+                });
+                result
             },
         )
     }
 
-    /// Walks the TTL cascade for `(slot, account_id, group)` and returns the
-    /// effective lifetime: `Some(d)` for a finite deadline, `None` for "no
-    /// expiry". See the type-level cascade documentation for the tier order.
+    /// Reads a quote with a fallible account group resolver.
+    ///
+    /// During an engine call the resolver runs before every lookup, even on
+    /// cache hits. Otherwise it runs only if selection or TTL needs the group,
+    /// under the service's read guards. Do not re-enter the service from it.
+    ///
+    /// # Errors
+    ///
+    /// The outer error is the resolver's original error. It never enters the
+    /// quote cache. The inner result has the same errors as [`Self::get`].
+    pub fn get_with_group_resolver<Error>(
+        &self,
+        instrument_id: InstrumentId,
+        account_id: AccountId,
+        resolve: impl FnOnce() -> Result<Option<AccountGroupId>, Error>,
+        resolution: QuoteResolution,
+    ) -> Result<Result<Quote, MarketDataError>, Error> {
+        if crate::pretrade::start_pre_trade_time::call_quotes_active() {
+            let group = resolve()?;
+            return Ok(self.get(instrument_id, account_id, &group, resolution));
+        }
+        self.read_quote(instrument_id, account_id, resolution, resolve)
+    }
+
+    fn read_quote<Error>(
+        &self,
+        instrument_id: InstrumentId,
+        account_id: AccountId,
+        resolution: QuoteResolution,
+        resolve: impl FnOnce() -> Result<Option<AccountGroupId>, Error>,
+    ) -> Result<Result<Quote, MarketDataError>, Error> {
+        let Some(slot_idx) = self.registry.read().by_id.get(&instrument_id).copied() else {
+            return Ok(Err(MarketDataError::UnknownInstrument));
+        };
+        let guard = self.slots.read();
+        let Some(slot) = guard.get(slot_idx as usize) else {
+            return Ok(Err(MarketDataError::QuoteUnavailable));
+        };
+        let state = slot.state.read();
+        let account_quote = state.quotes.accounts.get(&account_id);
+        if account_quote.is_none() && resolution == QuoteResolution::AccountOnly {
+            return Ok(Err(MarketDataError::QuoteUnavailable));
+        }
+        let account_ttl = state.ttls.accounts.get(&account_id);
+        let (selected, effective_ttl) = match (account_quote, account_ttl) {
+            (Some(quote), Some(ttl)) => (quote, ttl.as_duration()),
+            _ => {
+                let group = resolve()?;
+                let selected = account_quote
+                    .or_else(|| group.and_then(|id| state.quotes.groups.get(&id)))
+                    .or_else(|| {
+                        if resolution == QuoteResolution::AccountThenGroupThenDefault {
+                            state.quotes.groups.get(&DEFAULT_ACCOUNT_GROUP)
+                        } else {
+                            None
+                        }
+                    });
+                let Some(quote) = selected else {
+                    return Ok(Err(MarketDataError::QuoteUnavailable));
+                };
+                let ttl = match account_ttl {
+                    Some(ttl) => ttl.as_duration(),
+                    None => self.effective_ttl(&state.ttls, account_id, group),
+                };
+                (quote, ttl)
+            }
+        };
+        if let Some(ttl) = effective_ttl {
+            let effective_age = Instant::now()
+                .saturating_duration_since(selected.pushed_at)
+                .saturating_add(selected.source_age);
+            if effective_age >= ttl {
+                return Ok(Err(MarketDataError::QuoteExpired(selected.quote)));
+            }
+        }
+        Ok(Ok(selected.quote))
+    }
+
+    /// Walks tiers 2-8 after `read_quote` has ruled out tier 1.
     fn effective_ttl(
         &self,
         ttls: &SlotTtls,
         account_id: AccountId,
-        account_info: &impl AccountInfo,
-        group_cell: &mut Option<Option<AccountGroupId>>,
+        group: Option<AccountGroupId>,
     ) -> Option<Duration> {
-        // Tier 1: instrument × account.
-        if let Some(setting) = ttls.accounts.get(&account_id) {
-            return setting.as_duration();
-        }
-        // Tier 2: instrument × group (only when account_info has a group).
-        if let Some(group) = resolve_group(account_info, group_cell) {
+        // Tier 2: instrument × group.
+        if let Some(group) = group {
             if let Some(setting) = ttls.groups.get(&group) {
                 return setting.as_duration();
             }
@@ -764,7 +802,7 @@ impl<Sync: MarketDataSync> MarketDataService<Sync> {
             }
             // Tiers 5-6: service-level group, then service-level default-group.
             let service_group_ttl = self.group_ttl.read();
-            if let Some(group) = resolve_group(account_info, group_cell) {
+            if let Some(group) = group {
                 if let Some(setting) = service_group_ttl.get(&group) {
                     return setting.as_duration();
                 }
@@ -891,46 +929,6 @@ fn store_into<BucketKey: std::hash::Hash + Eq>(
             source_age,
         },
     );
-}
-
-/// Resolves and memoizes the account group for the duration of one read.
-///
-/// `account_info.group()` is invoked at most once: the first call fills
-/// `group_cell`, every later call returns the cached value.
-fn resolve_group(
-    account_info: &impl AccountInfo,
-    group_cell: &mut Option<Option<AccountGroupId>>,
-) -> Option<AccountGroupId> {
-    *group_cell.get_or_insert_with(|| account_info.group())
-}
-
-/// Selects the candidate [`QuoteState`] for `(account_id, group)` under
-/// `resolution`, walking the per-account, group, and default buckets in order
-/// and returning the first hit. The group is resolved lazily through
-/// `group_cell` only when the per-account bucket misses and the mode needs it.
-fn select_quote(
-    quotes: &SlotQuotes,
-    account_id: AccountId,
-    account_info: &impl AccountInfo,
-    resolution: QuoteResolution,
-    group_cell: &mut Option<Option<AccountGroupId>>,
-) -> Option<QuoteState> {
-    if let Some(state) = quotes.accounts.get(&account_id) {
-        return Some(*state);
-    }
-    match resolution {
-        QuoteResolution::AccountOnly => None,
-        QuoteResolution::AccountThenGroup => resolve_group(account_info, group_cell)
-            .and_then(|group| quotes.groups.get(&group).copied()),
-        QuoteResolution::AccountThenGroupThenDefault => {
-            if let Some(group) = resolve_group(account_info, group_cell) {
-                if let Some(state) = quotes.groups.get(&group) {
-                    return Some(*state);
-                }
-            }
-            quotes.groups.get(&DEFAULT_ACCOUNT_GROUP).copied()
-        }
-    }
 }
 
 #[cfg(test)]

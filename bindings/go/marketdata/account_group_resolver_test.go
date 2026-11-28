@@ -132,15 +132,20 @@ func TestGetFallsThroughForGroupLessAccount(t *testing.T) {
 	}
 }
 
-func TestGetOptionalYieldsNoneWhenAccountGroupPanics(t *testing.T) {
+func TestGetOptionalReportsAccountGroupPanic(t *testing.T) {
 	service, id := newServiceWithDefaultBucketQuote(t)
 
-	quote := service.GetOptional(
+	quote, err := service.GetOptional(
 		id,
 		param.NewAccountIDFromUint64(7),
 		panickingAccountInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	)
+	var failure *marketdata.AccountGroupResolutionError
+	if !errors.Is(err, marketdata.ErrAccountGroupResolution) ||
+		!errors.As(err, &failure) || failure.Panic != accountGroupPanicValue {
+		t.Fatalf("GetOptional() lost the group panic: %v", err)
+	}
 	if quote.IsSet() {
 		t.Fatal("GetOptional() returned a quote for an unresolved account group")
 	}
@@ -229,13 +234,14 @@ func TestServiceCloseIsIdempotentAndMethodsDoNotUseReleasedHandle(t *testing.T) 
 		t.Fatalf("ClearAccountGroupTTL() after Close error = %v, want nil", err)
 	}
 	service.Clear(id)
-	if service.GetOptional(
+	result, err := service.GetOptional(
 		id,
 		account,
 		noGroupAccountInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).IsSet() {
-		t.Fatal("GetOptional() after Close returned a quote")
+	)
+	if result.IsSet() || !errors.Is(err, marketdata.ErrServiceClosed) {
+		t.Fatalf("GetOptional() after Close = %v, %v", result, err)
 	}
 	if _, ok := service.Resolve(instrument); ok {
 		t.Fatal("Resolve() after Close found an instrument")

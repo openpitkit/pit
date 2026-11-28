@@ -604,53 +604,26 @@ func (s *Service) PushByInstrument(
 // resolution.
 // Policy callbacks pass their context's cheaper snapshotted account/group;
 // identical pair/resolution queries share one result for the engine call.
-// The core calls accountInfo.AccountGroup at most once, when quote selection
-// or TTL resolution reaches a group tier. Even an account quote can require
-// a group TTL. See [AccountInfo] for the callback restrictions.
+// See [AccountInfo] for group resolution timing and callback restrictions.
 //
-// The returned option is set only when a usable quote was found. An
-// unavailable, expired, or unknown instrument yields optional.None, and so does
-// a failing accountInfo. Use Get when the reason matters: it reports a failed
-// group resolution as ErrAccountGroupResolution instead of hiding it.
+// An unknown instrument or an unavailable or expired quote yields an empty
+// option without an error. Other errors, including ErrAccountGroupResolution,
+// are returned as by [Service.Get].
 func (s *Service) GetOptional(
 	instrumentID InstrumentID,
 	accountID param.AccountID,
 	accountInfo AccountInfo,
 	resolution QuoteResolution,
-) optional.Option[Quote] {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.handle == nil {
-		return optional.None[Quote]()
+) (optional.Option[Quote], error) {
+	quote, err := s.Get(instrumentID, accountID, accountInfo, resolution)
+	if err == nil {
+		return optional.Some(quote), nil
 	}
-	status, quote, _ := s.get(instrumentID, accountID, accountInfo, resolution)
-	if status != native.MarketDataGetStatusFound {
-		return optional.None[Quote]()
+	if errors.Is(err, ErrUnknownInstrument) || errors.Is(err, ErrQuoteUnavailable) ||
+		errors.Is(err, ErrQuoteExpired) {
+		return optional.None[Quote](), nil
 	}
-	return optional.Some(newQuoteFromHandle(quote))
-}
-
-// get performs the native read, keeping the caller's AccountInfo reachable for
-// the duration of the call and returning the resolver state that carries
-// whatever the account-group resolver failed with.
-func (s *Service) get(
-	instrumentID InstrumentID,
-	accountID param.AccountID,
-	accountInfo AccountInfo,
-	resolution QuoteResolution,
-) (native.MarketDataGetStatus, native.MarketDataQuote, *resolverState) {
-	state := &resolverState{info: accountInfo}
-	stateHandle := cgo.NewHandle(state)
-	status, quote := native.MarketDataServiceGet(
-		s.handle,
-		instrumentID.Handle(),
-		accountID.Handle(),
-		accountGroupResolverFnAddr(),
-		callback.NewUserDataFromHandle(stateHandle),
-		resolution,
-	)
-	stateHandle.Delete()
-	return status, quote, state
+	return optional.None[Quote](), err
 }
 
 // Get reads the latest quote for instrumentID with account-aware resolution,
@@ -682,7 +655,17 @@ func (s *Service) Get(
 	if s.handle == nil {
 		return Quote{}, ErrServiceClosed
 	}
-	status, quote, state := s.get(instrumentID, accountID, accountInfo, resolution)
+	state := &resolverState{info: accountInfo}
+	stateHandle := cgo.NewHandle(state)
+	status, quote := native.MarketDataServiceGet(
+		s.handle,
+		instrumentID.Handle(),
+		accountID.Handle(),
+		accountGroupResolverFnAddr(),
+		callback.NewUserDataFromHandle(stateHandle),
+		resolution,
+	)
+	stateHandle.Delete()
 	switch status {
 	case native.MarketDataGetStatusFound:
 		return newQuoteFromHandle(quote), nil

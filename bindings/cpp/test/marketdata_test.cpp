@@ -515,6 +515,10 @@ TEST(MarketDataService, AccountGroupResolverRethrowsOriginalException) {
                    id, AccountId::FromUint64(1), ThrowingGroupInfo{},
                    md::QuoteResolution::AccountThenGroupThenDefault)),
                std::runtime_error);
+  EXPECT_THROW(static_cast<void>(service.Find(
+                   id, AccountId::FromUint64(1), ThrowingGroupInfo{},
+                   md::QuoteResolution::AccountThenGroupThenDefault)),
+               std::runtime_error);
 }
 
 TEST(MarketDataService, ClearHidesQuoteButKeepsRegistration) {

@@ -22,8 +22,10 @@ import (
 	"go.openpit.dev/openpit/pkg/optional"
 )
 
-// AccountInfo supplies the reading account's group on demand. The engine's
-// pretrade.Context already satisfies it.
+// AccountInfo supplies the reading account's group. The engine's
+// pretrade.Context already satisfies it. During an engine call AccountGroup
+// runs before every lookup, including cache hits. Otherwise it runs only
+// when selection or TTL needs the group.
 //
 // AccountGroup runs inside the Service read that asked for it, while that read
 // holds the service's locks. It must not call into the same market-data

@@ -64,6 +64,10 @@ pub(crate) fn call_quotes() -> CallQuotesGuard {
     CallQuotesGuard(CALL_QUOTES.with(|slot| slot.replace(Some(CallQuotes::default()))))
 }
 
+pub(crate) fn call_quotes_active() -> bool {
+    CALL_QUOTES.with(|slot| slot.borrow().is_some())
+}
+
 impl Drop for CallQuotesGuard {
     fn drop(&mut self) {
         CALL_QUOTES.with(|slot| slot.replace(self.0.take()));
@@ -214,6 +218,42 @@ mod tests {
             1,
             "execution and settlement-currency fee must resolve one pair once"
         );
+    }
+
+    #[test]
+    fn resolver_errors_neither_fill_nor_bypass_the_call_cache() {
+        use crate::marketdata::{MarketDataBuilder, QuoteTtl};
+        use crate::param::{AccountGroupId, Price};
+        use std::time::Duration;
+
+        let service = MarketDataBuilder::<crate::FullSync>::new(QuoteTtl::Infinite).build();
+        let id = service
+            .register(Instrument::new(
+                Asset::new("AAPL").unwrap(),
+                Asset::new("USD").unwrap(),
+            ))
+            .unwrap();
+        let account = AccountId::from_u64(7);
+        let group = AccountGroupId::from_u32(3).unwrap();
+        let grouped = Quote::new().with_mark(Price::from_str("150").unwrap());
+        service.push(id, Quote::default(), Duration::ZERO).unwrap();
+        service
+            .push_for(id, grouped, Duration::ZERO, &[], &[group])
+            .unwrap();
+        let read = |result| {
+            service.get_with_group_resolver(
+                id,
+                account,
+                || result,
+                QuoteResolution::AccountThenGroupThenDefault,
+            )
+        };
+        let _call = call_quotes();
+        assert_eq!(read(Err("first")), Err("first"));
+        assert_eq!(read(Ok(Some(group))), Ok(Ok(grouped)));
+        service.clear(id);
+        assert_eq!(read(Err("second")), Err("second"));
+        assert_eq!(read(Ok(Some(group))), Ok(Ok(grouped)));
     }
 
     #[test]
