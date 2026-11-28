@@ -21,6 +21,7 @@ from datetime import timedelta
 
 import openpit
 import openpit.marketdata
+import openpit.pretrade.policies
 import pytest
 
 # Mirrors public Python examples from:

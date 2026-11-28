@@ -145,31 +145,46 @@ describe("Review-Rules.md wiki example", () => {
         },
       });
 
+    // A group member: no rejects and one ReviewWithHold mark.
     const review = run(1001, aapl);
-    expect(review.isPass).toBe(true);
-    expect(review.rejects).toEqual([]);
-    expect(review.reviews.map((mark) => mark.mode)).toEqual([
-      RuleMode.ReviewWithHold,
-    ]);
+    console.log(review.isPass, review.rejects.length, review.reviews[0]?.mode);
 
+    // A restricted pair: one ComplianceRestriction reject and no marks.
     const checkRejected = (accountId: number, instrument: Instrument) => {
       const result = run(accountId, instrument);
-      expect(result.rejects.map((reject) => reject.code)).toEqual([
-        "ComplianceRestriction",
-      ]);
-      expect(result.reviews).toEqual([]);
+      console.log(
+        result.rejects.map((reject) => reject.code),
+        result.reviews.length,
+      );
+      if (
+        result.rejects.length !== 1 ||
+        result.rejects[0]?.code !== "ComplianceRestriction" ||
+        result.reviews.length !== 0
+      ) {
+        throw new Error(
+          "expected a single compliance rejection without review marks",
+        );
+      }
     };
     checkRejected(1002, msft);
+    // The same account on another instrument passes with no marks.
     const passed = run(1002, aapl);
-    expect(passed.isPass).toBe(true);
-    expect(passed.rejects).toEqual([]);
-    expect(passed.reviews).toEqual([]);
+    console.log(passed.isPass, passed.rejects.length, passed.reviews.length);
 
     engine.configure().reviewRule("restricted-instruments", {
       globalRule: new ReviewRule({ instruments: [tsla] }),
     });
     checkRejected(1003, tsla);
     checkRejected(1002, msft);
+
+    expect(review.isPass).toBe(true);
+    expect(review.rejects).toEqual([]);
+    expect(review.reviews.map((mark) => mark.mode)).toEqual([
+      RuleMode.ReviewWithHold,
+    ]);
+    expect(passed.isPass).toBe(true);
+    expect(passed.rejects).toEqual([]);
+    expect(passed.reviews).toEqual([]);
   });
 });
 
