@@ -20,7 +20,6 @@ from __future__ import annotations
 import abc
 import collections.abc
 import dataclasses
-from typing import Optional
 
 from .. import (
     AccountAdjustment,
@@ -93,7 +92,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> Optional[PolicyPreTradeResult]: ...  # noqa: UP045
+    ) -> PolicyPreTradeResult | None: ...
     def apply_execution_report(
         self,
         ctx: PostTradeContext,

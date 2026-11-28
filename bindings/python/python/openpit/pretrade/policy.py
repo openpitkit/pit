@@ -80,7 +80,6 @@ import abc
 import collections.abc
 import dataclasses
 import typing
-from typing import Optional
 
 if typing.TYPE_CHECKING:
     from .. import (
@@ -327,7 +326,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> Optional[PolicyPreTradeResult]:  # noqa: UP045
+    ) -> PolicyPreTradeResult | None:
         """
         Evaluate order context in main stage.
 
@@ -344,7 +343,7 @@ class Policy(abc.ABC):
             order: Incoming order candidate.
 
         Returns:
-            Optional[PolicyPreTradeResult]:
+            PolicyPreTradeResult | None:
                 - return ``None`` for no objection and no other outcome
                 - use ``PolicyPreTradeResult.accept(...)`` for pass path
                 - use ``PolicyPreTradeResult.reject(...)`` for rejects and marks
