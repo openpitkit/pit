@@ -440,8 +440,9 @@ Signed cash-flow amount expressed in the settlement currency.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``CashFlow`` operands, and ``*``, ``/`` and ``%`` accept an
-``int`` scalar.
-Cross-type arithmetic (for example ``CashFlow + Fee``) raises ``TypeError``.
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``CashFlow + Fee``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -458,8 +459,9 @@ Execution fee or rebate expressed in the settlement currency.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Fee`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
-scalar.
-Cross-type arithmetic (for example ``Fee + Pnl``) raises ``TypeError``.
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Fee + Pnl``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -490,8 +492,9 @@ Signed profit-and-loss amount expressed in the settlement currency.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Pnl`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
-scalar.
-Cross-type arithmetic (for example ``Pnl + Fee``) raises ``TypeError``.
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Pnl + Fee``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -509,9 +512,9 @@ Signed position size in instrument units.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``PositionSize`` operands, and ``*``, ``/`` and ``%`` accept an
-``int`` scalar.
-Cross-type arithmetic (for example ``PositionSize + Quantity``) raises
-``TypeError``.
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``PositionSize + Quantity``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -529,8 +532,9 @@ Per-unit instrument price.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Price`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
-scalar.
-Cross-type arithmetic (for example ``Price + Quantity``) raises ``TypeError``.
+scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Price + Quantity``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -547,8 +551,9 @@ Unsigned order or fill size in instrument units.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Quantity`` operands, and ``*``, ``/`` and ``%`` accept an
-``int`` scalar.
-Cross-type arithmetic (for example ``Quantity + Price``) raises ``TypeError``.
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Quantity + Price``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -568,8 +573,9 @@ Always non-negative. Used to calculate required margin and evaluate risk.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Notional`` operands, and ``*``, ``/`` and ``%`` accept an
-``int`` scalar.
-Cross-type arithmetic (for example ``Notional + Volume``) raises ``TypeError``.
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Notional + Volume``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
@@ -586,8 +592,9 @@ Unsigned notional volume in the settlement currency.
 
 Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
 accept only ``Volume`` operands, and ``*``, ``/`` and ``%`` accept an
-``int`` scalar.
-Cross-type arithmetic (for example ``Volume + Quantity``) raises ``TypeError``.
+``int`` scalar other than ``bool``.
+Arithmetic with another money type (for example
+``Volume + Quantity``) raises ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
