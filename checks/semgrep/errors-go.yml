@@ -82,3 +82,37 @@ rules:
         - /examples/go/spot_table/platform.go
         - /examples/go/spot_table/runner.go
         - /examples/go/spot_table/table.go
+
+  # A native wrapper sets its error only for the error status. A default branch
+  # that returns that variable turns a status the wrapper does not know into
+  # success: a quote reported as published, an empty ID with no error.
+  - id: status-default-returns-unset-error
+    message: >-
+      The default branch of this status switch returns the error variable,
+      which the native wrapper sets only for the error status. An unexpected
+      status then reports success. Handle the error status in its own case and
+      return an explicit error naming the native function and the status from
+      default.
+    severity: ERROR
+    languages: [go]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              switch $STATUS {
+              case $A:
+                ...
+              default:
+                return $ERR
+              }
+          - pattern: |
+              switch $STATUS {
+              case $A:
+                ...
+              default:
+                return $V, $ERR
+              }
+      - metavariable-regex:
+          metavariable: $ERR
+          regex: ^err$
+    paths:
+      exclude: [/checks/semgrep/tests/**]

@@ -131,8 +131,10 @@ func (b *ReferenceBook) Register(instrument param.Instrument) (InstrumentID, err
 			Instrument: &instrument,
 			Kind:       ReferenceBookRegistrationErrorKindDuplicateInstrument,
 		}
-	default:
+	case native.ReferenceBookRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_reference_book_register: unexpected status %d", status)
 	}
 }
 
@@ -167,8 +169,10 @@ func (b *ReferenceBook) RegisterWithID(
 			Instrument: &instrument,
 			Kind:       ReferenceBookRegistrationErrorKindDuplicateInstrument,
 		}
-	default:
+	case native.ReferenceBookRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_reference_book_register_with_id: unexpected status %d", status)
 	}
 }
 

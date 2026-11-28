@@ -152,8 +152,10 @@ func (s *Service) Register(instrument param.Instrument) (InstrumentID, error) {
 		return newInstrumentIDFromHandle(id), nil
 	case native.MarketDataRegisterStatusAlreadyRegistered:
 		return InstrumentID{}, &AlreadyRegisteredError{Instrument: instrument}
-	default:
+	case native.MarketDataRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_marketdata_service_register: unexpected status %d", status)
 	}
 }
 
@@ -179,8 +181,10 @@ func (s *Service) RegisterWithTTL(
 		return newInstrumentIDFromHandle(id), nil
 	case native.MarketDataRegisterStatusAlreadyRegistered:
 		return InstrumentID{}, &AlreadyRegisteredError{Instrument: instrument}
-	default:
+	case native.MarketDataRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_marketdata_service_register_with_ttl: unexpected status %d", status)
 	}
 }
 
@@ -214,8 +218,10 @@ func (s *Service) RegisterWithID(
 			Kind:       RegistrationErrorKindDuplicateInstrument,
 			Instrument: &instrument,
 		}
-	default:
+	case native.MarketDataRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_marketdata_service_register_with_id: unexpected status %d", status)
 	}
 }
 
@@ -251,8 +257,10 @@ func (s *Service) RegisterWithIDAndTTL(
 			Kind:       RegistrationErrorKindDuplicateInstrument,
 			Instrument: &instrument,
 		}
-	default:
+	case native.MarketDataRegisterStatusError:
 		return InstrumentID{}, err
+	default:
+		return InstrumentID{}, fmt.Errorf("openpit_marketdata_service_register_with_id_and_ttl: unexpected status %d", status)
 	}
 }
 
@@ -309,8 +317,10 @@ func (s *Service) PushFor(
 		return newUnknownInstrumentIDError(instrumentID)
 	case native.MarketDataRegisterStatusNoTarget:
 		return ErrNoTarget
-	default:
+	case native.MarketDataRegisterStatusError:
 		return err
+	default:
+		return fmt.Errorf("openpit_marketdata_service_push_for: unexpected status %d", status)
 	}
 }
 
@@ -567,8 +577,10 @@ func (s *Service) Push(
 		return nil
 	case native.MarketDataRegisterStatusUnknownInstrument:
 		return newUnknownInstrumentIDError(instrumentID)
-	default:
+	case native.MarketDataRegisterStatusError:
 		return err
+	default:
+		return fmt.Errorf("openpit_marketdata_service_push: unexpected status %d", status)
 	}
 }
 

@@ -394,6 +394,7 @@ check-semgrep: _ensure-python-env
     {{ semgrep_path }} --test --config checks/semgrep/financial-types-python.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-python.rs
     {{ semgrep_path }} --test --config checks/semgrep/financial-types-python.yml --metrics=off --disable-version-check checks/semgrep/tests/financial-types-python.pyi
     {{ semgrep_path }} --test --config checks/semgrep/fallbacks-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/fallbacks-rust.rs
+    {{ semgrep_path }} --test --config checks/semgrep/errors-go.yml --metrics=off --disable-version-check checks/semgrep/tests/errors-go.go
     {{ semgrep_path }} --test --config checks/semgrep/js-binding-arguments.yml --metrics=off --disable-version-check checks/semgrep/tests/js-binding-arguments.rs
     {{ semgrep_path }} --test --config checks/semgrep/async-exceptions-cpp.yml --metrics=off --disable-version-check checks/semgrep/tests/async-exceptions-cpp.cpp
     {{ semgrep_path }} --test --config checks/semgrep/resolve-once-rust.yml --metrics=off --disable-version-check checks/semgrep/tests/resolve-once-rust.rs
