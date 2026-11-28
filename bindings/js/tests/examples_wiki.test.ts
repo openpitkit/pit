@@ -57,6 +57,7 @@ import {
 } from "@openpit/engine/param";
 import {
   type AccountAdjustment,
+  AccountAdjustmentBalanceOperation,
   type AccountAdjustmentInit,
   ExecutionReport,
   type ExecutionReportInit,
@@ -818,12 +819,16 @@ describe("Account-Adjustments.md wiki examples", () => {
         _accountId: AccountId,
         adjustment: AccountAdjustment,
       ): PolicyAccountAdjustmentResult {
-        // Use the asset as the aggregation key for the cumulative limit.
+        // Only balance operations with an asset count toward the limit; the
+        // asset is the aggregation key.
         const operation = adjustment.operation;
-        const assetId =
-          operation !== undefined && "asset" in operation
-            ? (operation.asset ?? "")
-            : "";
+        if (
+          !(operation instanceof AccountAdjustmentBalanceOperation) ||
+          operation.asset === undefined
+        ) {
+          return { accountBlocks: [] };
+        }
+        const assetId = operation.asset;
 
         const previous = this.totals.get(assetId);
         const current = previous ?? PositionSize.fromInt(0n);

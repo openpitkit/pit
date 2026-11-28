@@ -1642,16 +1642,20 @@ fn example_wiki_storage_custom_policy() -> Result<(), Box<dyn std::error::Error>
             }
         }
 
-        pub fn record_pnl(&self, account: AccountId, settlement: Asset, delta: Pnl) {
+        pub fn record_pnl(
+            &self,
+            account: AccountId,
+            settlement: Asset,
+            delta: Pnl,
+        ) -> Result<(), openpit::param::Error> {
             self.realized.with_mut(
                 (account, settlement),
                 || Pnl::ZERO,
                 |entry, _is_new| {
-                    if let Ok(updated) = entry.checked_add(delta) {
-                        *entry = updated;
-                    }
+                    *entry = entry.checked_add(delta)?;
+                    Ok(())
                 },
-            );
+            )
         }
 
         pub fn current_pnl(&self, account: AccountId, settlement: &Asset) -> Pnl {
@@ -1667,7 +1671,7 @@ fn example_wiki_storage_custom_policy() -> Result<(), Box<dyn std::error::Error>
 
     let account = AccountId::from_u64(1);
     let usd = Asset::new("USD")?;
-    policy.record_pnl(account, usd.clone(), Pnl::from_str("-50")?);
+    policy.record_pnl(account, usd.clone(), Pnl::from_str("-50")?)?;
     assert_eq!(policy.current_pnl(account, &usd), Pnl::from_str("-50")?);
     Ok(())
 }
