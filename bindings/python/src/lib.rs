@@ -6604,8 +6604,8 @@ impl PyLeverage {
     }
 
     #[getter]
-    fn value(&self) -> f32 {
-        self.inner.value()
+    fn value(&self) -> f64 {
+        f64::from(self.inner.raw()) / f64::from(Leverage::SCALE)
     }
 
     #[pyo3(signature = (notional))]
@@ -10303,7 +10303,7 @@ fn _openpit(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("_LEVERAGE_SCALE", Leverage::SCALE)?;
     module.add("_LEVERAGE_MIN", Leverage::MIN)?;
     module.add("_LEVERAGE_MAX", Leverage::MAX)?;
-    module.add("_LEVERAGE_STEP", Leverage::STEP)?;
+    module.add("_LEVERAGE_STEP", 1.0 / f64::from(Leverage::SCALE))?;
     module.add_function(wrap_pyfunction!(_validate_asset, module)?)?;
     module.add_function(wrap_pyfunction!(_check_review_rule_level, module)?)?;
     module.add_function(wrap_pyfunction!(
