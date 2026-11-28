@@ -17,7 +17,11 @@
 
 package param
 
-import "go.openpit.dev/openpit/internal/native"
+import (
+	"fmt"
+
+	"go.openpit.dev/openpit/internal/native"
+)
 
 // PositionEffect is fill effect on position.
 type PositionEffect native.ParamPositionEffect
@@ -30,8 +34,12 @@ const (
 )
 
 func (v PositionEffect) String() string {
-	if v == PositionEffectOpen {
+	switch v {
+	case PositionEffectOpen:
 		return "open"
+	case PositionEffectClose:
+		return "close"
+	default:
+		return fmt.Sprintf("PositionEffect(%d)", uint8(v))
 	}
-	return "close"
 }

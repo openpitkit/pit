@@ -78,10 +78,14 @@ func (v Side) Sign() int8 {
 
 // String returns a human-readable representation of the side.
 func (v Side) String() string {
-	if v == SideBuy {
+	switch v {
+	case SideBuy:
 		return "buy"
+	case SideSell:
+		return "sell"
+	default:
+		return fmt.Sprintf("Side(%d)", uint8(v))
 	}
-	return "sell"
 }
 
 // Handle returns the underlying native handle.

@@ -143,6 +143,20 @@ func TestNewSideFromHandle(t *testing.T) {
 	}
 }
 
+func TestUnknownDirectionsKeepTheirValueInDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	if got := Side(200).String(); got != "Side(200)" {
+		t.Errorf("unknown side rendered as %q", got)
+	}
+	if got := PositionSide(200).String(); got != "PositionSide(200)" {
+		t.Errorf("unknown position side rendered as %q", got)
+	}
+	if got := PositionEffect(200).String(); got != "PositionEffect(200)" {
+		t.Errorf("unknown position effect rendered as %q", got)
+	}
+}
+
 func TestNewSideFromHandlePanicsOnUnknown(t *testing.T) {
 	t.Parallel()
 

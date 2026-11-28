@@ -71,8 +71,12 @@ func (v PositionSide) Opposite() PositionSide {
 
 // String returns a human-readable representation of the position side.
 func (v PositionSide) String() string {
-	if v == PositionSideLong {
+	switch v {
+	case PositionSideLong:
 		return "long"
+	case PositionSideShort:
+		return "short"
+	default:
+		return fmt.Sprintf("PositionSide(%d)", uint8(v))
 	}
-	return "short"
 }
