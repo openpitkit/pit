@@ -1510,6 +1510,7 @@ enum PositionAxis {
     Short,
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn configure_position_limit(
     engine: *mut crate::engine::OpenPitEngine,
     name: OpenPitStringView,

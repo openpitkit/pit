@@ -40,6 +40,7 @@ use crate::storage::LockingPolicyFactory;
 
 use super::super::{account_scoped::AccountScoped, pnl_bounds};
 use super::market_order_pricer::WithSlippage;
+use super::position_limit::Limits;
 
 /// Upper bound (inclusive) on any slippage value, in basis points.
 const MAX_SLIPPAGE_BPS: u16 = 10_000;
@@ -87,6 +88,15 @@ pub enum SpotFundsConfigError {
         /// Mode whose position-limit slot was repeated.
         mode: RuleMode,
     },
+    /// An (account, asset, mode) key was repeated in the short-limit input.
+    DuplicateShortLimit {
+        /// Account whose key was repeated.
+        account_id: AccountId,
+        /// Asset whose short limit was repeated.
+        asset: Asset,
+        /// Mode whose short-limit slot was repeated.
+        mode: RuleMode,
+    },
 }
 
 impl Display for SpotFundsConfigError {
@@ -125,6 +135,13 @@ impl Display for SpotFundsConfigError {
                 write!(
                     f,
                     "duplicate position limit for asset {asset}, mode {}",
+                    mode.as_str()
+                )
+            }
+            Self::DuplicateShortLimit { asset, mode, .. } => {
+                write!(
+                    f,
+                    "duplicate short limit for asset {asset}, mode {}",
                     mode.as_str()
                 )
             }
@@ -682,7 +699,15 @@ impl SpotFundsSettings {
         &mut self,
         limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
     ) -> Result<(), SpotFundsConfigError> {
-        Self::update_position_limits(&mut self.position_limits, limits)
+        Self::update_position_limits(
+            &mut self.position_limits,
+            limits,
+            |account_id, asset, mode| SpotFundsConfigError::DuplicatePositionLimit {
+                account_id,
+                asset,
+                mode,
+            },
+        )
     }
 
     /// Updates short depths atomically, retaining unlisted keys.
@@ -690,17 +715,24 @@ impl SpotFundsSettings {
     /// # Errors
     ///
     /// Duplicate account, asset and mode keys return
-    /// [`SpotFundsConfigError::DuplicatePositionLimit`] without applying any change.
+    /// [`SpotFundsConfigError::DuplicateShortLimit`] without applying any change.
     pub fn set_short_limits(
         &mut self,
         limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
     ) -> Result<(), SpotFundsConfigError> {
-        Self::update_position_limits(&mut self.short_limits, limits)
+        Self::update_position_limits(&mut self.short_limits, limits, |account_id, asset, mode| {
+            SpotFundsConfigError::DuplicateShortLimit {
+                account_id,
+                asset,
+                mode,
+            }
+        })
     }
 
     fn update_position_limits(
         target: &mut HashMap<(AccountId, Asset, RuleMode), Quantity>,
         limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
+        duplicate: fn(AccountId, Asset, RuleMode) -> SpotFundsConfigError,
     ) -> Result<(), SpotFundsConfigError> {
         let mut updates = HashMap::new();
         for (account_id, asset, mode, limit) in limits {
@@ -708,11 +740,7 @@ impl SpotFundsSettings {
                 .insert((account_id, asset.clone(), mode), limit)
                 .is_some()
             {
-                return Err(SpotFundsConfigError::DuplicatePositionLimit {
-                    account_id,
-                    asset,
-                    mode,
-                });
+                return Err(duplicate(account_id, asset, mode));
             }
         }
         for (key, limit) in updates {
@@ -980,28 +1008,12 @@ impl SpotFundsSettings {
         *self.limit_modes.most_specific(account_id, account_info)
     }
 
-    pub(super) fn short_limit_for(
-        &self,
-        account_id: AccountId,
-        asset: &Asset,
-    ) -> [Option<(RuleMode, Quantity)>; 3] {
-        RuleMode::ALL.map(|mode| {
-            self.short_limits
-                .get(&(account_id, asset.clone(), mode))
-                .map(|&limit| (mode, limit))
-        })
+    pub(super) fn short_limit_for(&self, account_id: AccountId, asset: &Asset) -> Limits {
+        limits_for(&self.short_limits, account_id, asset)
     }
 
-    pub(super) fn position_limit_for(
-        &self,
-        account_id: AccountId,
-        asset: &Asset,
-    ) -> [Option<(RuleMode, Quantity)>; 3] {
-        RuleMode::ALL.map(|mode| {
-            self.position_limits
-                .get(&(account_id, asset.clone(), mode))
-                .map(|&limit| (mode, limit))
-        })
+    pub(super) fn position_limit_for(&self, account_id: AccountId, asset: &Asset) -> Limits {
+        limits_for(&self.position_limits, account_id, asset)
     }
 
     /// Raw quote field used as the base for buy-side pricing before slippage
@@ -1053,6 +1065,18 @@ impl SpotFundsSettings {
             .effective_sell_price(base)
             .map_err(|_| SpotFundsPriceError::CalculationFailed)
     }
+}
+
+fn limits_for(
+    limits: &HashMap<(AccountId, Asset, RuleMode), Quantity>,
+    account_id: AccountId,
+    asset: &Asset,
+) -> Limits {
+    RuleMode::ALL.map(|mode| {
+        limits
+            .get(&(account_id, asset.clone(), mode))
+            .map(|&limit| (mode, limit))
+    })
 }
 
 fn validate_pnl_bounds(barrier: &SpotFundsPnlBoundsBarrier) -> Result<(), SpotFundsConfigError> {

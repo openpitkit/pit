@@ -614,10 +614,23 @@ func (c Configurator) SpotFundsPositionLimit(
 	return c.configurePositionLimit(name, accountID, asset, mode, limit, native.EngineConfigureSpotFundsPositionLimit)
 }
 
-// SpotFundsShortLimit sets the inclusive short depth of an account asset.
-// A depth permits sales beyond inventory subject to the position limit.
-// optional.None clears this mode. With no short depth set, sales follow the
-// ordinary funds gate. Purchases never receive short-sale credit.
+// SpotFundsShortLimit pins, replaces, or clears the inclusive short depth for
+// one account, asset and mode in the named SpotFunds policy. A sale of that
+// asset may then go beyond inventory while its projected position stays at or
+// above minus the depth; the depth also applies in track-only mode, and a
+// position limit on the same asset still bounds both directions. A Reject
+// breach rejects with PositionLimitExceeded at Order scope. A review breach
+// adds a PositionLimitExceeded review mark with the depth's mode. A short
+// depth never authorizes spending the quote asset. A change applies from the
+// next order and does not re-evaluate open reservations.
+//
+// optional.Some pins or replaces this mode's depth; optional.None clears only
+// this mode's depth. Other modes' depths are unchanged. With no depth left for
+// the asset, its sales follow the ordinary funds gate. The modes are
+// RuleModeReject, RuleModeReviewWithHold and RuleModeReviewWithoutHold.
+// Zero means Reject; unknown modes return an Error with ErrorKindValidation.
+//
+// Returns a *Error on a domain error.
 func (c Configurator) SpotFundsShortLimit(
 	name string,
 	accountID param.AccountID,

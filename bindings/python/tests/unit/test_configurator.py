@@ -2399,6 +2399,56 @@ def test_spot_funds_short_limit_reconfigures_sales() -> None:
 
 
 @pytest.mark.unit
+def test_spot_funds_short_limit_duplicate_is_atomic() -> None:
+    policies = openpit.pretrade.policies
+    account_id = openpit.param.AccountId.from_int(99224416)
+    aapl = openpit.param.Asset("AAPL")
+    engine = (
+        openpit.Engine.builder().no_sync().builtin(policies.build_spot_funds()).build()
+    )
+    engine.configure().spot_funds(
+        policies.SpotFundsBuilder.NAME,
+        short_limits=[
+            policies.SpotFundsPositionLimitEntry(
+                account_id, aapl, openpit.param.Quantity("1")
+            )
+        ],
+    )
+    with pytest.raises(
+        openpit.PolicyConfigureError,
+        match=(
+            "^policy SpotFundsPolicy rejected the update: duplicate short "
+            "limit for asset AAPL, mode Reject$"
+        ),
+    ) as caught:
+        engine.configure().spot_funds(
+            policies.SpotFundsBuilder.NAME,
+            short_limits=[
+                policies.SpotFundsPositionLimitEntry(
+                    account_id, aapl, openpit.param.Quantity("100")
+                ),
+                policies.SpotFundsPositionLimitEntry(account_id, aapl, None),
+            ],
+        )
+    assert caught.value.kind == openpit.ConfigureErrorKind.VALIDATION
+
+    def sale(quantity: str) -> openpit.Order:
+        return conftest.make_order(
+            side=openpit.param.Side.SELL,
+            account_id=account_id,
+            trade_amount=openpit.param.TradeAmount.quantity(quantity),
+        )
+
+    assert engine.execute_pre_trade_dry_run(
+        order=sale("1")
+    ).is_pass, "the duplicate batch must preserve the short limit"
+    rejected = engine.execute_pre_trade(order=sale("2"))
+    assert (
+        rejected.rejects[0].code == openpit.pretrade.RejectCode.POSITION_LIMIT_EXCEEDED
+    )
+
+
+@pytest.mark.unit
 def test_spot_funds_position_limit_reconfigures_next_order() -> None:
     policies = openpit.pretrade.policies
     account_id = openpit.param.AccountId.from_int(99224416)

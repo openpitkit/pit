@@ -27,10 +27,10 @@ namespace openpit {
 //
 // The SpotFunds retune methods - `SpotFunds`, `SpotFundsPnlBoundsKillSwitch`,
 // `SpotFundsGlobalLimitMode`, `SpotFundsAccountLimitMode`,
-// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and `SpotFundsAccountGroupLimitMode` - are
-// exclusive operations in every mode, including `SyncPolicy::Full`: run each
-// with no other engine call in flight, as `asyncengine::AsyncEngine::Exclusive`
-// does.
+// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and
+// `SpotFundsAccountGroupLimitMode` - are exclusive operations in every mode,
+// including `SyncPolicy::Full`: run each with no other engine call in flight,
+// as `asyncengine::AsyncEngine::Exclusive` does.
 class Configurator {
  public:
   explicit Configurator(const ::openpit::Engine& engine) noexcept
@@ -509,10 +509,21 @@ class Configurator {
     }
   }
 
-  /// Sets the maximum short depth for sales of this account asset.
-  /// Sales may exceed inventory within both configured bounds. Supply
-  /// std::nullopt to clear this mode. Clearing all short depths restores
-  /// the ordinary funds gate. Purchases never receive short-sale credit.
+  /// Pins, replaces, or clears the inclusive short depth for one account,
+  /// asset and mode in the named SpotFunds policy. A sale of that asset may
+  /// then go beyond inventory while its projected position stays at or above
+  /// minus the depth; the depth also applies in track-only mode, and a
+  /// position limit on the same asset still bounds both directions. A Reject
+  /// breach rejects with PositionLimitExceeded at Order scope. A review breach
+  /// adds a PositionLimitExceeded review mark with the depth's mode. A short
+  /// depth never authorizes spending the quote asset.
+  /// A change applies from the next order and does not re-evaluate open
+  /// reservations.
+  /// `std::nullopt` clears only this mode's depth; other modes are unchanged
+  /// by either upsert or clear. With no depth left for the asset, its sales
+  /// follow the ordinary funds gate. Modes are Reject, ReviewWithHold and
+  /// ReviewWithoutHold. Zero means Reject; unknown modes throw ConfigureError
+  /// with ConfigureErrorKind::Validation.
   void SpotFundsShortLimit(
       std::string_view name, ::openpit::param::AccountId accountId,
       const ::openpit::param::Asset& asset, ::openpit::reject::RuleMode mode,

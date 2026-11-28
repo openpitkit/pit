@@ -73,11 +73,11 @@
 // (including default/global currency), and the SpotFunds retune (the
 // `Configurator` methods `SpotFunds`, `SpotFundsPnlBoundsKillSwitch`,
 // `SpotFundsGlobalLimitMode`, `SpotFundsAccountLimitMode`,
-// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and `SpotFundsAccountGroupLimitMode`) are
-// caller-exclusive in every mode, including FullSync. No other engine call may
-// be in flight for the entire operation. They have no queue of their own: run
-// them through the driver that `Exclusive` hands its callback, while every lane
-// is stopped.
+// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and
+// `SpotFundsAccountGroupLimitMode`) are caller-exclusive in every mode,
+// including FullSync. No other engine call may be in flight for the entire
+// operation. They have no queue of their own: run them through the driver that
+// `Exclusive` hands its callback, while every lane is stopped.
 //
 // RESULT SHAPES. The futures carry the same values the synchronous engine
 // returns. Because `pretrade::Request`, `pretrade::Reservation`,

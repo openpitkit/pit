@@ -188,9 +188,20 @@ export interface SpotFundsConfigureOptions {
    * reservations.
    */
   positionLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
-  /** A short depth permits sales beyond inventory, subject to both bounds.
-   * Set a limit to null to clear that mode. Clearing all modes restores
-   * the ordinary funds check on sales. */
+  /**
+   * Pin, replace, or clear an inclusive short depth per (account, asset,
+   * mode). A sale of that asset may then go beyond inventory while its
+   * projected position stays at or above minus the depth; the depth also
+   * applies in TrackOnly mode, and a position limit on the same asset still
+   * bounds both directions. Each entry requires a limit; null clears only
+   * that mode's depth, and clearing every mode restores the ordinary funds
+   * check on sales. Repeated keys throw PolicyConfigureError without applying
+   * any changes. Omit this option or pass null to leave existing depths
+   * unchanged. A Reject breach is PositionLimitExceeded at Order scope; a
+   * review breach adds a PositionLimitExceeded review mark with the depth's
+   * mode. A short depth never authorizes spending the quote asset. Changes
+   * apply from the next order without re-evaluating open reservations.
+   */
   shortLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
 }
 
@@ -571,13 +582,15 @@ impl JsConfigurator {
     /// # Errors
     ///
     /// Throws `PolicyConfigureError` on unknown policy, type mismatch, or
-    /// validation failure. Throws `TypeError` for malformed options, including
-    /// a non-string mode in a `positionLimits` entry. Throws
+    /// validation failure, including a repeated key in `positionLimits` or
+    /// `shortLimits`. Throws `TypeError` for malformed options, including
+    /// a non-string mode in a `positionLimits` or `shortLimits` entry. Throws
     /// `ParamError`/`AssetError`/`AccountIdError` for invalid values. Throws
-    /// `RangeError` for an unknown limit mode, `positionLimits` rule mode,
-    /// or `pricingSource`. It also throws `RangeError` when a numeric
-    /// `globalSlippageBps` is not an integer in `0..=65535`, or a numeric
-    /// `positionLimits` entry's `limit` is not a finite safe integer.
+    /// `RangeError` for an unknown limit mode, `positionLimits` or
+    /// `shortLimits` rule mode, or `pricingSource`. It also throws
+    /// `RangeError` when a numeric `globalSlippageBps` is not an integer in
+    /// `0..=65535`, or a numeric `positionLimits` or `shortLimits` entry's
+    /// `limit` is not a finite safe integer.
     /// Throws `LifecycleError` when the owning engine is
     /// re-entered synchronously from one of its policy callbacks.
     /// Unknown option or entry keys throw `TypeError`.

@@ -224,6 +224,61 @@ fn duplicate_position_limits_are_atomic_and_display_asset_and_mode() {
 }
 
 #[test]
+fn duplicate_short_limits_are_atomic_and_display_asset_and_mode() {
+    let acc = account(ACCOUNT);
+    for mode in RuleMode::ALL {
+        for first in [None, Some(qty("100"))] {
+            let mut configured = settings(0);
+            configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("1")));
+            let error = configured
+                .set_short_limits([
+                    (acc, asset("MSFT"), RuleMode::Reject, Some(qty("5"))),
+                    (acc, asset("AAPL"), mode, first),
+                    (acc, asset("AAPL"), mode, Some(qty("100"))),
+                ])
+                .unwrap_err();
+            assert_eq!(
+                error,
+                SpotFundsConfigError::DuplicateShortLimit {
+                    account_id: acc,
+                    asset: asset("AAPL"),
+                    mode,
+                }
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("duplicate short limit for asset AAPL, mode {mode:?}")
+            );
+            let engine = position_limit_engine(configured);
+            assert!(
+                engine
+                    .execute_pre_trade_dry_run(order(acc, Side::Sell, "1", "1"))
+                    .is_pass(),
+                "the previous short limit must survive"
+            );
+            let rejects = engine
+                .execute_pre_trade(order(acc, Side::Sell, "2", "1"))
+                .err()
+                .unwrap();
+            assert_position_limit_reject(&rejects);
+            let msft = make_order(
+                acc,
+                instr("MSFT", "USD"),
+                Side::Sell,
+                TradeAmount::Quantity(qty("1")),
+                Some(px("1")),
+            );
+            let refusal = engine.execute_pre_trade(msft).err().unwrap();
+            assert_eq!(
+                refusal[0].code,
+                RejectCode::InsufficientFunds,
+                "no entry of a rejected batch may apply"
+            );
+        }
+    }
+}
+
+#[test]
 fn review_only_position_projection_failures_still_reject() {
     for mode in [RuleMode::ReviewWithHold, RuleMode::ReviewWithoutHold] {
         for (holding, quantity, cause) in [
@@ -787,6 +842,54 @@ fn short_limit_review_modes_match_the_dry_run_and_leave_buys_alone() {
         assert_eq!(dry.reviews()[0].code, RejectCode::PositionLimitExceeded);
         let live = engine.execute_pre_trade(sale).unwrap();
         assert_eq!(live.reviews(), dry.reviews());
+    }
+}
+
+#[test]
+fn short_limit_replaces_only_the_underlying_review_funds_gate() {
+    let acc = account(ACCOUNT);
+    for (funds_mode, mark_mode) in [
+        (SpotFundsLimitMode::ReviewWithHold, RuleMode::ReviewWithHold),
+        (
+            SpotFundsLimitMode::ReviewWithoutHold,
+            RuleMode::ReviewWithoutHold,
+        ),
+    ] {
+        let mut configured = settings(0);
+        configured.set_global_limit_mode(funds_mode);
+        configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+        let engine = position_limit_engine(configured);
+
+        let sale = order(acc, Side::Sell, "10", "100");
+        let dry = engine.execute_pre_trade_dry_run(sale.clone());
+        assert!(dry.is_pass(), "a sale within the depth must pass");
+        assert!(
+            dry.reviews().is_empty(),
+            "the depth replaces the underlying funds review"
+        );
+        let mut live = engine.execute_pre_trade(sale).unwrap();
+        assert!(live.reviews().is_empty());
+        live.rollback();
+
+        let beyond = order(acc, Side::Sell, "11", "100");
+        let dry = engine.execute_pre_trade_dry_run(beyond.clone());
+        assert!(!dry.is_pass(), "a Reject depth must reject past the depth");
+        let rejects = engine.execute_pre_trade(beyond).err().unwrap();
+        assert_position_limit_reject(&rejects);
+
+        for request in [
+            order(acc, Side::Buy, "1", "1"),
+            order(acc, Side::Sell, "1", "-1"),
+        ] {
+            let dry = engine.execute_pre_trade_dry_run(request.clone());
+            assert!(dry.is_pass(), "a funds shortfall stays a review");
+            assert_eq!(dry.reviews().len(), 1);
+            assert_eq!(dry.reviews()[0].code, RejectCode::InsufficientFunds);
+            assert_eq!(dry.reviews()[0].mode, mark_mode);
+            let mut live = engine.execute_pre_trade(request).unwrap();
+            assert_eq!(live.reviews(), dry.reviews());
+            live.rollback();
+        }
     }
 }
 

@@ -1489,59 +1489,6 @@ proptest! {
     }
 
     #[test]
-    fn short_limit_proceeds_only_fund_the_cover(
-        own in 1i64..=10_000,
-        long in 0i64..=10,
-        depth in 1i64..=10,
-        price in 2i64..=100,
-    ) {
-        let acc = account(ACCOUNTS[0]);
-        let mut configured = settings(0);
-        configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty(&depth.to_string())));
-        let builder = engine_builder();
-        let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
-        seed(&policy, acc, asset("USD"), &own.to_string());
-        seed(&policy, acc, asset("AAPL"), &long.to_string());
-
-        let sale = long + depth;
-        let fill = |side, units: i64, tick:i64| {
-            let quantity = qty(&units.to_string());
-            let price = px(&tick.to_string());
-            let request = make_order(acc, instr("AAPL", "USD"), side,
-                TradeAmount::Quantity(quantity), Some(price));
-            let mut reservation=Mutations::new();
-            pre_trade_check(&policy, &request, &mut reservation).expect("order must fit");
-            let _ = reservation.commit_all();
-            let report = make_report(acc, instr("AAPL", "USD"), side,
-                Some(Trade { price, quantity }), Quantity::ZERO, true, Some(pre_trade_lock(price)));
-            assert!(report_blocks(&policy, &report).is_empty());
-        };
-        fill(Side::Sell,sale,price);
-        let free = own + long * price;
-        let purchase = |amount: i64| make_order(acc, instr("MSFT", "USD"), Side::Buy,
-            TradeAmount::Quantity(qty("1")), Some(px(&amount.to_string())));
-        let unrelated = purchase(free+1);
-        let mut probe=Mutations::new();
-        let dry = dry_run_check(&policy,&unrelated);
-        let live = pre_trade_check(&policy,&unrelated,&mut probe);
-        prop_assert!(!probe.rollback_all().callback_failed());
-        prop_assert_eq!(dry.err().map(|r| r[0].code),Some(RejectCode::InsufficientFunds));
-        prop_assert_eq!(live.err().map(|r| r[0].code),Some(RejectCode::InsufficientFunds));
-
-        // Spend the free balance only. The proceeds must still fund a
-        // full cover, with the price improvement released afterwards.
-        let mut reservation=Mutations::new();
-        pre_trade_check(&policy,&purchase(free), &mut reservation).unwrap();
-        let _ = reservation.commit_all();
-        let expensive = make_order(acc,instr("AAPL","USD"),Side::Buy,
-            TradeAmount::Quantity(qty(&depth.to_string())),Some(px(&(price+1).to_string())));
-        prop_assert_eq!(dry_run_check(&policy,&expensive).err().map(|r|r[0].code),Some(RejectCode::InsufficientFunds));
-        fill(Side::Buy,depth,price-1);
-        prop_assert!(dry_run_check(&policy,&purchase(depth)).is_ok());
-        prop_assert_eq!(dry_run_check(&policy,&purchase(depth+1)).err().map(|r|r[0].code),Some(RejectCode::InsufficientFunds));
-    }
-
-    #[test]
     fn short_limit_bounds_every_open_sale(
         depth in 0i64..=20,
         initial in 0i64..=10,

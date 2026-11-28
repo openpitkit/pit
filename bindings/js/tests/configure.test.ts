@@ -1772,9 +1772,42 @@ describe("runtime configurator", () => {
     expect(within.ok).toBe(true);
     within.reservation?.rollback();
     configure("0");
-    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe("PositionLimitExceeded");
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe(
+      "PositionLimitExceeded",
+    );
     configure(null);
-    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe("InsufficientFunds");
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe(
+      "InsufficientFunds",
+    );
+  });
+
+  it("rejects a duplicate short limit atomically", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    engine.configure().spotFunds(SpotFundsBuilder.NAME, {
+      shortLimits: [{ accountId: ACCOUNT, asset: "AAPL", limit: "1" }],
+    });
+    const patch = {
+      shortLimits: [
+        { accountId: ACCOUNT, asset: "AAPL", limit: "100" },
+        { accountId: ACCOUNT, asset: "AAPL", limit: null },
+      ],
+    };
+    expect(() =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, patch),
+    ).toThrow(PolicyConfigureError);
+    expect(() =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, patch),
+    ).toThrow(/duplicate short limit for asset AAPL, mode Reject$/);
+    const sale = (quantity: string): OrderInit => ({
+      operation: { ...makeOrder(quantity).operation, side: "SELL" },
+    });
+    expect(
+      engine.executePreTradeDryRun(sale("1")).isPass,
+      "the duplicate batch preserves the short limit",
+    ).toBe(true);
+    expect(engine.executePreTrade(sale("2")).rejects[0]?.code).toBe(
+      "PositionLimitExceeded",
+    );
   });
 
   it("reconfigures a spot-funds position limit for the next order", () => {
