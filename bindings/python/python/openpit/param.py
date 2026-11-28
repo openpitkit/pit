@@ -266,13 +266,13 @@ class TradeAmount(_TradeAmount):
         return _TradeAmount.__new__(cls, *args, **kwargs)
 
     @staticmethod
-    def quantity(value: "Quantity | str | int | float") -> "TradeAmount":
+    def quantity(value: "Quantity | str | int") -> "TradeAmount":
         """Create a quantity-based trade amount."""
         base = _TradeAmount.quantity(value)
         return TradeAmount.__new__(TradeAmount, base)
 
     @staticmethod
-    def volume(value: "Volume | str | int | float") -> "TradeAmount":
+    def volume(value: "Volume | str | int") -> "TradeAmount":
         """Create a volume-based trade amount."""
         base = _TradeAmount.volume(value)
         return TradeAmount.__new__(TradeAmount, base)
@@ -331,7 +331,6 @@ class ParamErrorCode(_enum.StrEnum):
     DIVISION_BY_ZERO = "DivisionByZero"
     OVERFLOW = "Overflow"
     UNDERFLOW = "Underflow"
-    INVALID_FLOAT = "InvalidFloat"
     INVALID_FORMAT = "InvalidFormat"
     INVALID_PRICE = "InvalidPrice"
     INVALID_LEVERAGE = "InvalidLeverage"
@@ -442,13 +441,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``CashFlow`` operands of the same type.
 Cross-type arithmetic (for example ``CashFlow + Fee``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -464,13 +458,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Fee`` operands of the same type.
 Cross-type arithmetic (for example ``Fee + Pnl``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -500,13 +489,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Pnl`` operands of the same type.
 Cross-type arithmetic (for example ``Pnl + Fee``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -524,13 +508,8 @@ only ``PositionSize`` operands of the same type.
 Cross-type arithmetic (for example ``PositionSize + Quantity``) returns
 ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -547,13 +526,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Price`` operands of the same type.
 Cross-type arithmetic (for example ``Price + Quantity``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -569,13 +543,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Quantity`` operands of the same type.
 Cross-type arithmetic (for example ``Quantity + Price``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -594,13 +563,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Notional`` operands of the same type.
 Cross-type arithmetic (for example ``Notional + Volume``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.
@@ -616,13 +580,8 @@ Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
 only ``Volume`` operands of the same type.
 Cross-type arithmetic (for example ``Volume + Quantity``) returns ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, ``int``, or ``float``.
-
-WARNING:
-``float`` is inherently imprecise. The same numeric literal passed as
-``float`` can differ from its ``str``/``Decimal`` representation by one ULP
-and may produce platform-dependent results. For external monetary inputs,
-prefer ``str`` or ``Decimal`` values.
+Constructor accepts ``Decimal``, ``str``, or ``int``.
+Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
 ``.to_json_value()`` for canonical JSON serialization.

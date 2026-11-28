@@ -580,13 +580,14 @@ impl JsConfigurator {
     /// validation failure. Throws `TypeError` for malformed options, including
     /// a non-string mode in a `positionLimits` entry. Throws
     /// `ParamError`/`AssetError`/`AccountIdError` for invalid values. Throws
-    /// `RangeError` for an unknown limit mode, `positionLimits` rule mode,
-    /// or `pricingSource`. It also throws `RangeError` when a numeric
-    /// `globalSlippageBps` is not an integer in `0..=65535`, or a numeric
-    /// `positionLimits` entry's `limit` is not a finite safe integer.
-    /// Throws `LifecycleError` when the owning engine is
-    /// re-entered synchronously from one of its policy callbacks.
-    /// Unknown option or entry keys throw `TypeError`.
+    /// `RangeError` for an unknown limit mode, `positionLimits` rule mode, or
+    /// `pricingSource`. It also throws `RangeError` when a numeric
+    /// `globalSlippageBps` is not an integer in `0..=65535`. A numeric
+    /// `positionLimits` entry's `limit` throws `TypeError` for a fractional or
+    /// non-finite number, or `RangeError` for an integer beyond the safe range.
+    /// Throws `LifecycleError` when the owning engine is re-entered
+    /// synchronously from one of its policy callbacks. Unknown option or entry
+    /// keys throw `TypeError`.
     #[wasm_bindgen(js_name = spotFunds)]
     pub fn spot_funds(
         &self,

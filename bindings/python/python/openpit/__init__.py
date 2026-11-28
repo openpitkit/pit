@@ -44,8 +44,8 @@ Quickstart::
             instrument=openpit.Instrument("AAPL", "USD"),
             account_id=openpit.param.AccountId.from_int(99224416),
             side=openpit.param.Side.BUY,
-            trade_amount=openpit.param.TradeAmount.quantity(100.0),
-            price=openpit.param.Price(185.0),
+            trade_amount=openpit.param.TradeAmount.quantity("100"),
+            price=openpit.param.Price("185"),
         ),
     )
 

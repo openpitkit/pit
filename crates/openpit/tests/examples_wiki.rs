@@ -667,7 +667,7 @@ fn example_wiki_getting_started_build_engine() -> Result<(), Box<dyn std::error:
         instrument: Instrument::new(aapl.clone(), usd.clone()),
         account_id: AccountId::from_u64(99224416),
         side: Side::Buy,
-        trade_amount: TradeAmount::Quantity(Quantity::from_f64(100.0)?),
+        trade_amount: TradeAmount::Quantity(Quantity::from_str("100")?),
         price: Some(Price::from_str("185")?),
     };
 
@@ -1008,7 +1008,7 @@ fn example_wiki_account_adjustments() -> Result<(), Box<dyn std::error::Error>> 
                 average_entry_price: None,
             }),
             amount: AccountAdjustmentAmount {
-                balance: Some(AdjustmentAmount::Absolute(PositionSize::from_f64(10000.0)?)),
+                balance: Some(AdjustmentAmount::Absolute(PositionSize::from_str("10000")?)),
                 held: None,
                 incoming: None,
             },
@@ -1017,12 +1017,12 @@ fn example_wiki_account_adjustments() -> Result<(), Box<dyn std::error::Error>> 
             operation: AccountAdjustmentOperation::Position(AccountAdjustmentPositionOperation {
                 instrument: Instrument::new(Asset::new("SPX")?, Asset::new("USD")?),
                 collateral_asset: Asset::new("USD")?,
-                average_entry_price: Price::from_f64(95000.0)?,
+                average_entry_price: Price::from_str("95000")?,
                 mode: PositionMode::Hedged,
                 leverage: None,
             }),
             amount: AccountAdjustmentAmount {
-                balance: Some(AdjustmentAmount::Absolute(PositionSize::from_f64(-3.0)?)),
+                balance: Some(AdjustmentAmount::Absolute(PositionSize::from_str("-3")?)),
                 held: None,
                 incoming: None,
             },

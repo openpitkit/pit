@@ -48,8 +48,6 @@ export const ErrorCode = {
   Overflow: "Overflow",
   /** Arithmetic underflow. */
   Underflow: "Underflow",
-  /** NaN or infinite floating-point input. */
-  InvalidFloat: "InvalidFloat",
   /** Text that is not a valid decimal. */
   InvalidFormat: "InvalidFormat",
   /** Invalid price value. */

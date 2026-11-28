@@ -90,23 +90,6 @@ func NewVolumeFromUint64(v uint64) (Volume, error) {
 	return NewVolumeFromHandle(nativeValue), nil
 }
 
-// NewVolumeFromFloat constructs a Volume from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewVolumeFromString or NewVolumeFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewVolumeFromFloat(v float64) (Volume, error) {
-	nativeValue, err := native.CreateParamVolumeFromF64(v)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(nativeValue), nil
-}
-
 // NewVolumeFromHandle creates a Volume from a native handle.
 func NewVolumeFromHandle(v native.ParamVolume) Volume {
 	return Volume{native: v}
@@ -135,16 +118,6 @@ func NewVolumeFromStringRounded(
 	return NewVolumeFromHandle(nativeValue), nil
 }
 
-// NewVolumeFromFloatRounded creates a Volume from a float64, rounded to the
-// given scale.
-func NewVolumeFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) (Volume, error) {
-	nativeValue, err := native.CreateParamVolumeFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(nativeValue), nil
-}
-
 // NewVolumeFromDecimalRounded rounds the original coefficient once.
 func NewVolumeFromDecimalRounded(
 	v decimal.Decimal,
@@ -162,23 +135,6 @@ func (v Volume) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Volume) Handle() native.ParamVolume {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewVolumeFromFloat constructs a Volume from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewVolumeFromString or NewVolumeFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Volume) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamVolumeToF64(v.native))
 }
 
 // String returns the decimal string representation of the volume.
@@ -245,15 +201,6 @@ func (v Volume) CheckedMulUint(scalar uint64) (Volume, error) {
 	return NewVolumeFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Volume) CheckedMulFloat(scalar float64) (Volume, error) {
-	result, err := native.ParamVolumeCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Volume) CheckedDivInt(divisor int64) (Volume, error) {
@@ -273,16 +220,6 @@ func (v Volume) CheckedDivUint(divisor uint64) (Volume, error) {
 	return NewVolumeFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Volume) CheckedDivFloat(divisor float64) (Volume, error) {
-	result, err := native.ParamVolumeCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Volume) CheckedRemInt(divisor int64) (Volume, error) {
 	result, err := native.ParamVolumeCheckedRemI64(v.native, divisor)
@@ -295,15 +232,6 @@ func (v Volume) CheckedRemInt(divisor int64) (Volume, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Volume) CheckedRemUint(divisor uint64) (Volume, error) {
 	result, err := native.ParamVolumeCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Volume{}, err
-	}
-	return NewVolumeFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Volume) CheckedRemFloat(divisor float64) (Volume, error) {
-	result, err := native.ParamVolumeCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Volume{}, err
 	}

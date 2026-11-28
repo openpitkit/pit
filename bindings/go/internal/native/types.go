@@ -408,7 +408,6 @@ const (
 	ParamErrorCodeDivisionByZero  = C.OpenPitParamErrorCode_DivisionByZero
 	ParamErrorCodeOverflow        = C.OpenPitParamErrorCode_Overflow
 	ParamErrorCodeUnderflow       = C.OpenPitParamErrorCode_Underflow
-	ParamErrorCodeInvalidFloat    = C.OpenPitParamErrorCode_InvalidFloat
 	ParamErrorCodeInvalidFormat   = C.OpenPitParamErrorCode_InvalidFormat
 	ParamErrorCodeInvalidPrice    = C.OpenPitParamErrorCode_InvalidPrice
 	ParamErrorCodeInvalidLeverage = C.OpenPitParamErrorCode_InvalidLeverage

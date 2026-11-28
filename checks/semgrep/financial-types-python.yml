@@ -1,0 +1,92 @@
+# Copyright The Pit Project Owners. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Please see https://openpit.dev and the OWNERS file for details.
+
+rules:
+  # Text matching reaches PyO3 methods and parsers inside macro_rules!.
+  # Known limits: literal tokens/calls, not aliases or macro expansion.
+  # Only the exact Leverage multiplier factory/getter bodies are exempt, along
+  # with the float readers, leverage input parser and step constant. Helper
+  # exemptions require unindented closing braces; aliases still need review.
+  # Comment/string filtering does not parse nested block comments/raw strings.
+  # PyFloat checks that refuse a value are intentionally allowed.
+  - id: money-no-float-python-binding
+    message: >-
+      Python money types must not expose __float__, float factories or float
+      scalar operands. Use str, decimal.Decimal or integer routes instead.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: |-
+          \bfn\s+(?:__float__|from_float(?:_rounded)?)\s*\(|\b(?:python_float|extract_python_float)\s*\(|\bf(?:32|64)\b|\bScalarOperand::F64\b|\bchecked_(?:mul|div|rem)_f64\s*\(
+      - pattern-not-regex: |-
+          (?m)//[^\r\n]*|/\*(?s:.*?)\*/|"(?:\\[\s\S]|[^"\\])*"
+      - pattern-not-regex: |-
+          (?sx)\bfn\s+from_float\(value:\s*&Bound<'_,\s*PyAny>\)\s*->\s*PyResult<Self>\s*\{
+            \s*Ok\(Self\s*\{\s*inner:\s*Leverage::from_f64\(python_float\(value,\s*"leverage"\)\?\)
+            \s*\.map_err\(create_param_error\)\?,\s*\}\)\s*\}
+      - pattern-not-regex: |-
+          (?sx)\bfn\s+value\(&self\)\s*->\s*f64\s*\{
+            \s*f64::from\(self\.inner\.raw\(\)\)\s*/\s*f64::from\(Leverage::SCALE\)\s*\}
+      - pattern-not-regex: |-
+          (?ms)^fn (?:python_float|extract_python_float|parse_leverage_input)\([^\n]*\{.*?^\}
+      - pattern-not-regex: |-
+          module\.add\("_LEVERAGE_STEP",\s*1\.0\s*/\s*f64::from\(Leverage::SCALE\)\)
+    paths:
+      include:
+        - /bindings/python/src/lib.rs
+
+  # Public wrapper modules and stubs share the same guard. Parsed Python syntax
+  # sees float names; quoted unions are handled by the union rule below.
+  # The literal leverage argument of Notional.calculate_margin_required
+  # remains a leverage float API.
+  - id: money-no-float-python-class
+    message: >-
+      Money Python classes must not accept or return float. Use str,
+      decimal.Decimal or int routes and integer scalar operands instead.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-inside: |
+          class $TYPE:
+              ...
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: '^(?:Price|Quantity|Volume|PositionSize|Pnl|Fee|CashFlow|Notional)$'
+      - pattern: float
+      - pattern-not-regex: |-
+          \bleverage\s*:\s*(?:param\.)?Leverage\s*\|\s*int\s*\|\s*float(?=\s*[,)=\r\n])
+    paths:
+      include:
+        - /bindings/python/python/openpit/**/*.py
+        - /bindings/python/python/openpit/**/*.pyi
+
+  # Known limits: a literal, single-line union annotation, quoted or unquoted.
+  # Multiline unions, typing.Union and aliases require source review. The
+  # annotation stops at a comma/default/closing paren, so a separate Leverage
+  # argument on the same line cannot contaminate a money argument.
+  - id: money-no-float-python-union
+    message: >-
+      A Python annotation combining a money type with float permits imprecise
+      inputs. Use str, decimal.Decimal or int alongside the money type instead.
+    severity: ERROR
+    languages: [generic]
+    pattern-regex: |-
+      (?m)(?::|->)\s*(?=[^,\r\n=)]*\b(?:Price|Quantity|Volume|PositionSize|Pnl|Fee|CashFlow|Notional)\b)(?=[^,\r\n=)]*\bfloat\b)[^,\r\n=)]*\|[^,\r\n=)]*
+    paths:
+      include:
+        - /bindings/python/python/openpit/**/*.py
+        - /bindings/python/python/openpit/**/*.pyi

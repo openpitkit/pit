@@ -181,7 +181,7 @@ impl std::error::Error for AccountAdjustmentBatchError {}
 ///         ),
 ///         account_id: openpit::param::AccountId::from_u64(12345),
 ///         side: Side::Buy,
-///         trade_amount: TradeAmount::Quantity(Quantity::from_f64(100.0)?),
+///         trade_amount: TradeAmount::Quantity(Quantity::from_str("100")?),
 ///         price: Some(Price::from_str("185")?),
 ///     },
 /// };

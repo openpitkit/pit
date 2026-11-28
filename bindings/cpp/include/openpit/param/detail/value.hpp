@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace openpit::param::detail {
 
@@ -63,6 +64,10 @@ class ExactValue {
     return Derived(native);
   }
 
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  static Derived FromInt64(Scalar) = delete;
+
   /// Creates a value from an unsigned integer.
   [[nodiscard]] static Derived FromUint64(std::uint64_t value) {
     NativeType native{};
@@ -73,16 +78,9 @@ class ExactValue {
     return Derived(native);
   }
 
-  /// Creates a value from an imprecise boundary `double`.
-  /// Prefer `FromString` or `FromDecimal` for financial input.
-  [[nodiscard]] static Derived FromDouble(double value) {
-    NativeType native{};
-    ::OpenPitParamError* error = nullptr;
-    if (!Traits::FromDouble(value, &native, &error)) {
-      Throw(error, "construction from double");
-    }
-    return Derived(native);
-  }
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  static Derived FromUint64(Scalar) = delete;
 
   /// Parses and rounds an exact decimal string to `scale` digits.
   [[nodiscard]] static Derived FromStringRounded(std::string_view value,
@@ -94,19 +92,6 @@ class ExactValue {
                                    scale, NativeRounding(rounding), &native,
                                    &error)) {
       Throw(error, "rounded construction from string");
-    }
-    return Derived(native);
-  }
-
-  /// Converts and rounds an imprecise boundary `double`.
-  [[nodiscard]] static Derived FromDoubleRounded(double value,
-                                                 std::uint32_t scale,
-                                                 RoundingStrategy rounding) {
-    NativeType native{};
-    ::OpenPitParamError* error = nullptr;
-    if (!Traits::FromDoubleRounded(value, scale, NativeRounding(rounding),
-                                   &native, &error)) {
-      Throw(error, "rounded construction from double");
     }
     return Derived(native);
   }
@@ -140,16 +125,6 @@ class ExactValue {
     }
     return ::openpit::detail::FromNative<::openpit::SharedString>(handle)
         .ToString();
-  }
-
-  /// Converts to an imprecise boundary `double`.
-  [[nodiscard]] double ToDouble() const {
-    double result = 0.0;
-    ::OpenPitParamError* error = nullptr;
-    if (!Traits::ToDouble(m_value, &result, &error)) {
-      Throw(error, "double conversion");
-    }
-    return result;
   }
 
   /// Returns whether the value is exactly zero.
@@ -200,22 +175,28 @@ class ExactValue {
     return ApplyScalar(Traits::CheckedMulInt, scalar, "integer multiplication");
   }
 
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedMulInt(Scalar) const = delete;
+
   /// Multiplies by an unsigned integer and throws `openpit::Error` on failure.
   [[nodiscard]] Derived CheckedMulUint(std::uint64_t scalar) const {
     return ApplyScalar(Traits::CheckedMulUint, scalar,
                        "unsigned integer multiplication");
   }
 
-  /// Multiplies by an imprecise boundary `double`.
-  [[nodiscard]] Derived CheckedMulFloat(double scalar) const {
-    return ApplyScalar(Traits::CheckedMulFloat, scalar,
-                       "floating-point multiplication");
-  }
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedMulUint(Scalar) const = delete;
 
   /// Divides by a signed integer and throws `openpit::Error` on failure.
   [[nodiscard]] Derived CheckedDivInt(std::int64_t divisor) const {
     return ApplyScalar(Traits::CheckedDivInt, divisor, "integer division");
   }
+
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedDivInt(Scalar) const = delete;
 
   /// Divides by an unsigned integer and throws `openpit::Error` on failure.
   [[nodiscard]] Derived CheckedDivUint(std::uint64_t divisor) const {
@@ -223,16 +204,18 @@ class ExactValue {
                        "unsigned integer division");
   }
 
-  /// Divides by an imprecise boundary `double`.
-  [[nodiscard]] Derived CheckedDivFloat(double divisor) const {
-    return ApplyScalar(Traits::CheckedDivFloat, divisor,
-                       "floating-point division");
-  }
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedDivUint(Scalar) const = delete;
 
   /// Computes the remainder for a signed integer divisor.
   [[nodiscard]] Derived CheckedRemInt(std::int64_t divisor) const {
     return ApplyScalar(Traits::CheckedRemInt, divisor, "integer remainder");
   }
+
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedRemInt(Scalar) const = delete;
 
   /// Computes the remainder for an unsigned integer divisor.
   [[nodiscard]] Derived CheckedRemUint(std::uint64_t divisor) const {
@@ -240,11 +223,9 @@ class ExactValue {
                        "unsigned integer remainder");
   }
 
-  /// Computes the remainder for an imprecise boundary `double` divisor.
-  [[nodiscard]] Derived CheckedRemFloat(double divisor) const {
-    return ApplyScalar(Traits::CheckedRemFloat, divisor,
-                       "floating-point remainder");
-  }
+  template <typename Scalar,
+            std::enable_if_t<std::is_floating_point_v<Scalar>, int> = 0>
+  Derived CheckedRemUint(Scalar) const = delete;
 
   [[nodiscard]] bool operator==(const Derived& other) const {
     return Compare(other) == 0;

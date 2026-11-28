@@ -26,7 +26,7 @@ import (
 func TestConsumeParamErrorMapsSentinelByCode(t *testing.T) {
 	t.Parallel()
 
-	_, err := CreateParamQuantityFromF64(-1)
+	_, err := CreateParamQuantityFromInt64(-1)
 	if !errors.Is(err, ErrNegative) {
 		t.Fatalf("expected ErrNegative, got %v", err)
 	}

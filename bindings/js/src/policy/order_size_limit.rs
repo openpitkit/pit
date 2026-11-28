@@ -89,8 +89,9 @@ impl JsOrderSizeLimit {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(constructor)]
     pub fn new(
         max_quantity: OptionalQuantityLike,
@@ -139,10 +140,11 @@ impl JsOrderSizeLimit {
     ///
     /// # Errors
     ///
-    /// An unknown init key throws `TypeError`.
-    /// Throws `TypeError` for a malformed limit or field, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid cap. The core
-    /// validates that at least one cap is present when the policy is built.
+    /// An unknown init key throws `TypeError`. Throws `TypeError` for a
+    /// malformed limit or field or a fractional or non-finite money number,
+    /// `RangeError` for an integer beyond the safe range, or `ParamError` for
+    /// an invalid cap. The core validates that at least one cap is present when
+    /// the policy is built.
     fn coerce(value: JsValue) -> Result<JsOrderSizeLimit, JsValue> {
         if let Some(wrapped) = extract_cloned_wrapper::<JsOrderSizeLimit>(&value)? {
             return Ok(wrapped);
@@ -186,9 +188,10 @@ impl JsOrderSizeBrokerBarrier {
     ///
     /// # Errors
     ///
-    /// An unknown init key throws `TypeError`.
-    /// Throws `TypeError` for a malformed limit or field, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid cap.
+    /// An unknown init key throws `TypeError`. Throws `TypeError` for a
+    /// malformed limit or field or a fractional or non-finite money number,
+    /// `RangeError` for an integer beyond the safe range, or `ParamError` for
+    /// an invalid cap.
     #[wasm_bindgen(constructor)]
     pub fn new(limit: OrderSizeLimitLike) -> Result<JsOrderSizeBrokerBarrier, JsValue> {
         Ok(Self {
@@ -230,10 +233,10 @@ impl JsOrderSizeAssetBarrier {
     ///
     /// # Errors
     ///
-    /// An unknown init key throws `TypeError`.
-    /// Throws `TypeError` for a malformed limit or field, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid cap. An empty asset
-    /// throws `AssetError`.
+    /// An unknown init key throws `TypeError`. Throws `TypeError` for a
+    /// malformed limit or field or a fractional or non-finite money number,
+    /// `RangeError` for an integer beyond the safe range, or `ParamError` for
+    /// an invalid cap. An empty asset throws `AssetError`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         limit: OrderSizeLimitLike,
@@ -282,10 +285,11 @@ impl JsOrderSizeAccountAssetBarrier {
     ///
     /// # Errors
     ///
-    /// An unknown init key throws `TypeError`.
-    /// Throws `TypeError` for a malformed limit or field, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid cap. An empty asset
-    /// throws `AssetError` and an invalid account throws `AccountIdError`.
+    /// An unknown init key throws `TypeError`. Throws `TypeError` for a
+    /// malformed limit or field or a fractional or non-finite money number,
+    /// `RangeError` for an integer beyond the safe range, or `ParamError` for
+    /// an invalid cap. An empty asset throws `AssetError` and an invalid
+    /// account throws `AccountIdError`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         limit: OrderSizeLimitLike,

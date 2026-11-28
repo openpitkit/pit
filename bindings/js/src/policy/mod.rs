@@ -1352,10 +1352,11 @@ fn apply_policy_decision(
 ///
 /// # Errors
 ///
-/// Returns a `TypeError` for a malformed iterable, a missing required field,
-/// or a wrong type, `RangeError` for invalid scope, mode, or numeric bounds,
-/// `ParamError` for an invalid domain value, or `AssetError` for an invalid
-/// outcome asset.
+/// Returns a `TypeError` for a malformed iterable, a missing required field, a
+/// wrong type, or a fractional or non-finite money number, `RangeError` for
+/// invalid scope, mode, other numeric bounds, or money integers beyond the safe
+/// range, `ParamError` for an invalid domain value, or `AssetError` for an
+/// invalid outcome asset.
 fn apply_policy_pre_trade_result(
     policy_name: &str,
     value: &JsValue,
@@ -1486,9 +1487,9 @@ fn mutation_callback_error_details(error: &JsValue, fallback: &str) -> String {
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed shape, `RangeError` for an unsupported
-/// number, `ParamError` for an invalid domain value, or `AssetError` for an
-/// invalid asset.
+/// Throws `TypeError` for a malformed shape or a fractional or non-finite money
+/// number, `RangeError` for an integer beyond the safe range, `ParamError` for
+/// an invalid domain value, or `AssetError` for an invalid asset.
 fn parse_account_outcome_entry(value: &JsValue) -> Result<AccountOutcomeEntry, JsValue> {
     if let Some(entry) = extract_cloned_wrapper::<JsAccountOutcomeEntry>(value)? {
         return entry.to_core();

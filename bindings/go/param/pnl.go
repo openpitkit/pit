@@ -90,23 +90,6 @@ func NewPnlFromUint64(v uint64) (Pnl, error) {
 	return NewPnlFromHandle(nativeValue), nil
 }
 
-// NewPnlFromFloat constructs a Pnl from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPnlFromString or NewPnlFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewPnlFromFloat(v float64) (Pnl, error) {
-	nativeValue, err := native.CreateParamPnlFromF64(v)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(nativeValue), nil
-}
-
 // NewPnlFromHandle creates a Pnl from a native handle.
 func NewPnlFromHandle(v native.ParamPnl) Pnl {
 	return Pnl{native: v}
@@ -128,16 +111,6 @@ func NewPnlFromStringRounded(
 	strategy RoundingStrategy,
 ) (Pnl, error) {
 	nativeValue, err := native.CreateParamPnlFromStringRounded(v, scale, strategy.native())
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(nativeValue), nil
-}
-
-// NewPnlFromFloatRounded creates a Pnl from a float64, rounded to the given
-// scale.
-func NewPnlFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) (Pnl, error) {
-	nativeValue, err := native.CreateParamPnlFromF64Rounded(v, scale, strategy.native())
 	if err != nil {
 		return Pnl{}, err
 	}
@@ -170,23 +143,6 @@ func (v Pnl) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Pnl) Handle() native.ParamPnl {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewPnlFromFloat constructs a Pnl from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPnlFromString or NewPnlFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Pnl) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamPnlToF64(v.native))
 }
 
 // String returns the decimal string representation of the pnl.
@@ -262,15 +218,6 @@ func (v Pnl) CheckedMulUint(scalar uint64) (Pnl, error) {
 	return NewPnlFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Pnl) CheckedMulFloat(scalar float64) (Pnl, error) {
-	result, err := native.ParamPnlCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Pnl) CheckedDivInt(divisor int64) (Pnl, error) {
@@ -290,16 +237,6 @@ func (v Pnl) CheckedDivUint(divisor uint64) (Pnl, error) {
 	return NewPnlFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Pnl) CheckedDivFloat(divisor float64) (Pnl, error) {
-	result, err := native.ParamPnlCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Pnl) CheckedRemInt(divisor int64) (Pnl, error) {
 	result, err := native.ParamPnlCheckedRemI64(v.native, divisor)
@@ -312,15 +249,6 @@ func (v Pnl) CheckedRemInt(divisor int64) (Pnl, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Pnl) CheckedRemUint(divisor uint64) (Pnl, error) {
 	result, err := native.ParamPnlCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Pnl{}, err
-	}
-	return NewPnlFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Pnl) CheckedRemFloat(divisor float64) (Pnl, error) {
-	result, err := native.ParamPnlCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Pnl{}, err
 	}

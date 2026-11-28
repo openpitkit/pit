@@ -22,7 +22,6 @@ use openpit::param::{
     PositionMode, PositionSide, PositionSize, Price, Quantity, RoundingStrategy, Side, TradeAmount,
     Volume,
 };
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::cmp::Ordering;
 
@@ -674,13 +673,10 @@ macro_rules! define_decimal_param_ffi_common {
         domain = $domain:ty,
         type_name = $type_name:literal,
         from_string_fn = $from_string_fn:ident,
-        from_f64_fn = $from_f64_fn:ident,
         from_int64_fn = $from_int64_fn:ident,
         from_uint64_fn = $from_uint64_fn:ident,
         from_string_rounded_fn = $from_string_rounded_fn:ident,
-        from_f64_rounded_fn = $from_f64_rounded_fn:ident,
         from_decimal_rounded_fn = $from_decimal_rounded_fn:ident,
-        to_f64_fn = $to_f64_fn:ident,
         is_zero_fn = $is_zero_fn:ident,
         compare_fn = $compare_fn:ident,
         to_string_fn = $to_string_fn:ident,
@@ -688,13 +684,10 @@ macro_rules! define_decimal_param_ffi_common {
         checked_sub_fn = $checked_sub_fn:ident,
         checked_mul_i64_fn = $checked_mul_i64_fn:ident,
         checked_mul_u64_fn = $checked_mul_u64_fn:ident,
-        checked_mul_f64_fn = $checked_mul_f64_fn:ident,
         checked_div_i64_fn = $checked_div_i64_fn:ident,
         checked_div_u64_fn = $checked_div_u64_fn:ident,
-        checked_div_f64_fn = $checked_div_f64_fn:ident,
         checked_rem_i64_fn = $checked_rem_i64_fn:ident,
-        checked_rem_u64_fn = $checked_rem_u64_fn:ident,
-        checked_rem_f64_fn = $checked_rem_f64_fn:ident
+        checked_rem_u64_fn = $checked_rem_u64_fn:ident
     ) => {
         #[no_mangle]
         pub unsafe extern "C" fn $from_string_fn(
@@ -711,25 +704,6 @@ macro_rules! define_decimal_param_ffi_common {
             };
 
             match <$domain>::from_str(text.as_str()) {
-                Ok(parsed) => write_out(
-                    out,
-                    $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
-                    out_error,
-                ),
-                Err(error) => {
-                    consume_param_error_with_code(out_error, error);
-                    false
-                }
-            }
-        }
-
-        #[no_mangle]
-        pub unsafe extern "C" fn $from_f64_fn(
-            value: f64,
-            out: *mut $wrapper,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            match <$domain>::from_f64(value) {
                 Ok(parsed) => write_out(
                     out,
                     $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
@@ -821,34 +795,6 @@ macro_rules! define_decimal_param_ffi_common {
         }
 
         #[no_mangle]
-        pub unsafe extern "C" fn $from_f64_rounded_fn(
-            value: f64,
-            scale: u32,
-            rounding: OpenPitParamRoundingStrategy,
-            out: *mut $wrapper,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            let rounding = match import_rounding_strategy(rounding) {
-                Ok(rounding) => rounding,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
-            match <$domain>::from_f64_rounded(value, scale, rounding) {
-                Ok(parsed) => write_out(
-                    out,
-                    $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
-                    out_error,
-                ),
-                Err(error) => {
-                    consume_param_error_with_code(out_error, error);
-                    false
-                }
-            }
-        }
-
-        #[no_mangle]
         pub unsafe extern "C" fn $from_decimal_rounded_fn(
             value: OpenPitParamDecimal,
             scale: u32,
@@ -881,32 +827,6 @@ macro_rules! define_decimal_param_ffi_common {
                     false
                 }
             }
-        }
-
-        #[no_mangle]
-        pub unsafe extern "C" fn $to_f64_fn(
-            value: $wrapper,
-            out: *mut f64,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            let parsed = match value.to_param() {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
-            let as_f64 = match parsed.to_decimal().to_f64() {
-                Some(value) => value,
-                None => {
-                    write_param_error_unspecified(
-                        out_error,
-                        "decimal cannot be represented as f64",
-                    );
-                    return false;
-                }
-            };
-            write_out(out, as_f64, out_error)
         }
 
         #[no_mangle]
@@ -1090,33 +1010,6 @@ macro_rules! define_decimal_param_ffi_common {
         }
 
         #[no_mangle]
-        pub unsafe extern "C" fn $checked_mul_f64_fn(
-            value: $wrapper,
-            scalar: f64,
-            out: *mut $wrapper,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            let value = match value.to_param() {
-                Ok(value) => value,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
-            match value.checked_mul_f64(scalar) {
-                Ok(parsed) => write_out(
-                    out,
-                    $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
-                    out_error,
-                ),
-                Err(error) => {
-                    consume_param_error_with_code(out_error, error);
-                    false
-                }
-            }
-        }
-
-        #[no_mangle]
         pub unsafe extern "C" fn $checked_div_i64_fn(
             value: $wrapper,
             divisor: i64,
@@ -1158,33 +1051,6 @@ macro_rules! define_decimal_param_ffi_common {
                 }
             };
             match value.checked_div_u64(divisor) {
-                Ok(parsed) => write_out(
-                    out,
-                    $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
-                    out_error,
-                ),
-                Err(error) => {
-                    consume_param_error_with_code(out_error, error);
-                    false
-                }
-            }
-        }
-
-        #[no_mangle]
-        pub unsafe extern "C" fn $checked_div_f64_fn(
-            value: $wrapper,
-            divisor: f64,
-            out: *mut $wrapper,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            let value = match value.to_param() {
-                Ok(value) => value,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
-            match value.checked_div_f64(divisor) {
                 Ok(parsed) => write_out(
                     out,
                     $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
@@ -1250,33 +1116,6 @@ macro_rules! define_decimal_param_ffi_common {
                 }
             }
         }
-
-        #[no_mangle]
-        pub unsafe extern "C" fn $checked_rem_f64_fn(
-            value: $wrapper,
-            divisor: f64,
-            out: *mut $wrapper,
-            out_error: OpenPitOutParamError,
-        ) -> bool {
-            let value = match value.to_param() {
-                Ok(value) => value,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
-            match value.checked_rem_f64(divisor) {
-                Ok(parsed) => write_out(
-                    out,
-                    $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
-                    out_error,
-                ),
-                Err(error) => {
-                    consume_param_error_with_code(out_error, error);
-                    false
-                }
-            }
-        }
     };
 }
 
@@ -1320,13 +1159,10 @@ define_decimal_param_ffi_common!(
     domain = Pnl,
     type_name = "Pnl",
     from_string_fn = openpit_create_param_pnl_from_string,
-    from_f64_fn = openpit_create_param_pnl_from_f64,
     from_int64_fn = openpit_create_param_pnl_from_int64,
     from_uint64_fn = openpit_create_param_pnl_from_uint64,
     from_string_rounded_fn = openpit_create_param_pnl_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_pnl_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_pnl_from_decimal_rounded,
-    to_f64_fn = openpit_param_pnl_to_f64,
     is_zero_fn = openpit_param_pnl_is_zero,
     compare_fn = openpit_param_pnl_compare,
     to_string_fn = openpit_param_pnl_to_string,
@@ -1334,13 +1170,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_pnl_checked_sub,
     checked_mul_i64_fn = openpit_param_pnl_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_pnl_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_pnl_checked_mul_f64,
     checked_div_i64_fn = openpit_param_pnl_checked_div_i64,
     checked_div_u64_fn = openpit_param_pnl_checked_div_u64,
-    checked_div_f64_fn = openpit_param_pnl_checked_div_f64,
     checked_rem_i64_fn = openpit_param_pnl_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_pnl_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_pnl_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_pnl_checked_rem_u64
 );
 define_decimal_param_ffi_signed!(
     wrapper = OpenPitParamPnl,
@@ -1354,13 +1187,10 @@ define_decimal_param_ffi_common!(
     domain = Price,
     type_name = "Price",
     from_string_fn = openpit_create_param_price_from_string,
-    from_f64_fn = openpit_create_param_price_from_f64,
     from_int64_fn = openpit_create_param_price_from_int64,
     from_uint64_fn = openpit_create_param_price_from_uint64,
     from_string_rounded_fn = openpit_create_param_price_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_price_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_price_from_decimal_rounded,
-    to_f64_fn = openpit_param_price_to_f64,
     is_zero_fn = openpit_param_price_is_zero,
     compare_fn = openpit_param_price_compare,
     to_string_fn = openpit_param_price_to_string,
@@ -1368,13 +1198,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_price_checked_sub,
     checked_mul_i64_fn = openpit_param_price_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_price_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_price_checked_mul_f64,
     checked_div_i64_fn = openpit_param_price_checked_div_i64,
     checked_div_u64_fn = openpit_param_price_checked_div_u64,
-    checked_div_f64_fn = openpit_param_price_checked_div_f64,
     checked_rem_i64_fn = openpit_param_price_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_price_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_price_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_price_checked_rem_u64
 );
 define_decimal_param_ffi_signed!(
     wrapper = OpenPitParamPrice,
@@ -1388,13 +1215,10 @@ define_decimal_param_ffi_common!(
     domain = Quantity,
     type_name = "Quantity",
     from_string_fn = openpit_create_param_quantity_from_string,
-    from_f64_fn = openpit_create_param_quantity_from_f64,
     from_int64_fn = openpit_create_param_quantity_from_int64,
     from_uint64_fn = openpit_create_param_quantity_from_uint64,
     from_string_rounded_fn = openpit_create_param_quantity_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_quantity_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_quantity_from_decimal_rounded,
-    to_f64_fn = openpit_param_quantity_to_f64,
     is_zero_fn = openpit_param_quantity_is_zero,
     compare_fn = openpit_param_quantity_compare,
     to_string_fn = openpit_param_quantity_to_string,
@@ -1402,13 +1226,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_quantity_checked_sub,
     checked_mul_i64_fn = openpit_param_quantity_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_quantity_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_quantity_checked_mul_f64,
     checked_div_i64_fn = openpit_param_quantity_checked_div_i64,
     checked_div_u64_fn = openpit_param_quantity_checked_div_u64,
-    checked_div_f64_fn = openpit_param_quantity_checked_div_f64,
     checked_rem_i64_fn = openpit_param_quantity_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_quantity_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_quantity_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_quantity_checked_rem_u64
 );
 
 define_decimal_param_ffi_common!(
@@ -1416,13 +1237,10 @@ define_decimal_param_ffi_common!(
     domain = Volume,
     type_name = "Volume",
     from_string_fn = openpit_create_param_volume_from_string,
-    from_f64_fn = openpit_create_param_volume_from_f64,
     from_int64_fn = openpit_create_param_volume_from_int64,
     from_uint64_fn = openpit_create_param_volume_from_uint64,
     from_string_rounded_fn = openpit_create_param_volume_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_volume_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_volume_from_decimal_rounded,
-    to_f64_fn = openpit_param_volume_to_f64,
     is_zero_fn = openpit_param_volume_is_zero,
     compare_fn = openpit_param_volume_compare,
     to_string_fn = openpit_param_volume_to_string,
@@ -1430,13 +1248,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_volume_checked_sub,
     checked_mul_i64_fn = openpit_param_volume_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_volume_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_volume_checked_mul_f64,
     checked_div_i64_fn = openpit_param_volume_checked_div_i64,
     checked_div_u64_fn = openpit_param_volume_checked_div_u64,
-    checked_div_f64_fn = openpit_param_volume_checked_div_f64,
     checked_rem_i64_fn = openpit_param_volume_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_volume_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_volume_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_volume_checked_rem_u64
 );
 
 define_decimal_param_ffi_common!(
@@ -1444,13 +1259,10 @@ define_decimal_param_ffi_common!(
     domain = CashFlow,
     type_name = "CashFlow",
     from_string_fn = openpit_create_param_cash_flow_from_string,
-    from_f64_fn = openpit_create_param_cash_flow_from_f64,
     from_int64_fn = openpit_create_param_cash_flow_from_int64,
     from_uint64_fn = openpit_create_param_cash_flow_from_uint64,
     from_string_rounded_fn = openpit_create_param_cash_flow_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_cash_flow_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_cash_flow_from_decimal_rounded,
-    to_f64_fn = openpit_param_cash_flow_to_f64,
     is_zero_fn = openpit_param_cash_flow_is_zero,
     compare_fn = openpit_param_cash_flow_compare,
     to_string_fn = openpit_param_cash_flow_to_string,
@@ -1458,13 +1270,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_cash_flow_checked_sub,
     checked_mul_i64_fn = openpit_param_cash_flow_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_cash_flow_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_cash_flow_checked_mul_f64,
     checked_div_i64_fn = openpit_param_cash_flow_checked_div_i64,
     checked_div_u64_fn = openpit_param_cash_flow_checked_div_u64,
-    checked_div_f64_fn = openpit_param_cash_flow_checked_div_f64,
     checked_rem_i64_fn = openpit_param_cash_flow_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_cash_flow_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_cash_flow_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_cash_flow_checked_rem_u64
 );
 define_decimal_param_ffi_signed!(
     wrapper = OpenPitParamCashFlow,
@@ -1478,13 +1287,10 @@ define_decimal_param_ffi_common!(
     domain = PositionSize,
     type_name = "PositionSize",
     from_string_fn = openpit_create_param_position_size_from_string,
-    from_f64_fn = openpit_create_param_position_size_from_f64,
     from_int64_fn = openpit_create_param_position_size_from_int64,
     from_uint64_fn = openpit_create_param_position_size_from_uint64,
     from_string_rounded_fn = openpit_create_param_position_size_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_position_size_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_position_size_from_decimal_rounded,
-    to_f64_fn = openpit_param_position_size_to_f64,
     is_zero_fn = openpit_param_position_size_is_zero,
     compare_fn = openpit_param_position_size_compare,
     to_string_fn = openpit_param_position_size_to_string,
@@ -1492,13 +1298,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_position_size_checked_sub,
     checked_mul_i64_fn = openpit_param_position_size_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_position_size_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_position_size_checked_mul_f64,
     checked_div_i64_fn = openpit_param_position_size_checked_div_i64,
     checked_div_u64_fn = openpit_param_position_size_checked_div_u64,
-    checked_div_f64_fn = openpit_param_position_size_checked_div_f64,
     checked_rem_i64_fn = openpit_param_position_size_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_position_size_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_position_size_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_position_size_checked_rem_u64
 );
 define_decimal_param_ffi_signed!(
     wrapper = OpenPitParamPositionSize,
@@ -1512,13 +1315,10 @@ define_decimal_param_ffi_common!(
     domain = Fee,
     type_name = "Fee",
     from_string_fn = openpit_create_param_fee_from_string,
-    from_f64_fn = openpit_create_param_fee_from_f64,
     from_int64_fn = openpit_create_param_fee_from_int64,
     from_uint64_fn = openpit_create_param_fee_from_uint64,
     from_string_rounded_fn = openpit_create_param_fee_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_fee_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_fee_from_decimal_rounded,
-    to_f64_fn = openpit_param_fee_to_f64,
     is_zero_fn = openpit_param_fee_is_zero,
     compare_fn = openpit_param_fee_compare,
     to_string_fn = openpit_param_fee_to_string,
@@ -1526,13 +1326,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_fee_checked_sub,
     checked_mul_i64_fn = openpit_param_fee_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_fee_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_fee_checked_mul_f64,
     checked_div_i64_fn = openpit_param_fee_checked_div_i64,
     checked_div_u64_fn = openpit_param_fee_checked_div_u64,
-    checked_div_f64_fn = openpit_param_fee_checked_div_f64,
     checked_rem_i64_fn = openpit_param_fee_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_fee_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_fee_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_fee_checked_rem_u64
 );
 define_decimal_param_ffi_signed!(
     wrapper = OpenPitParamFee,
@@ -1546,13 +1343,10 @@ define_decimal_param_ffi_common!(
     domain = Notional,
     type_name = "Notional",
     from_string_fn = openpit_create_param_notional_from_string,
-    from_f64_fn = openpit_create_param_notional_from_f64,
     from_int64_fn = openpit_create_param_notional_from_int64,
     from_uint64_fn = openpit_create_param_notional_from_uint64,
     from_string_rounded_fn = openpit_create_param_notional_from_string_rounded,
-    from_f64_rounded_fn = openpit_create_param_notional_from_f64_rounded,
     from_decimal_rounded_fn = openpit_create_param_notional_from_decimal_rounded,
-    to_f64_fn = openpit_param_notional_to_f64,
     is_zero_fn = openpit_param_notional_is_zero,
     compare_fn = openpit_param_notional_compare,
     to_string_fn = openpit_param_notional_to_string,
@@ -1560,13 +1354,10 @@ define_decimal_param_ffi_common!(
     checked_sub_fn = openpit_param_notional_checked_sub,
     checked_mul_i64_fn = openpit_param_notional_checked_mul_i64,
     checked_mul_u64_fn = openpit_param_notional_checked_mul_u64,
-    checked_mul_f64_fn = openpit_param_notional_checked_mul_f64,
     checked_div_i64_fn = openpit_param_notional_checked_div_i64,
     checked_div_u64_fn = openpit_param_notional_checked_div_u64,
-    checked_div_f64_fn = openpit_param_notional_checked_div_f64,
     checked_rem_i64_fn = openpit_param_notional_checked_rem_i64,
-    checked_rem_u64_fn = openpit_param_notional_checked_rem_u64,
-    checked_rem_f64_fn = openpit_param_notional_checked_rem_f64
+    checked_rem_u64_fn = openpit_param_notional_checked_rem_u64
 );
 
 define_optional!(
@@ -3272,13 +3063,10 @@ mod tests {
         (
             wrapper = $wrapper:ident,
             from_string = $from_str:ident,
-            from_f64 = $from_f64:ident,
             from_int64 = $from_i64:ident,
             from_uint64 = $from_u64:ident,
             from_string_rounded = $from_str_rounded:ident,
-            from_f64_rounded = $from_f64_rounded:ident,
             from_decimal_rounded = $from_decimal_rounded:ident,
-            to_f64 = $to_f64:ident,
             is_zero = $is_zero:ident,
             compare = $compare:ident,
             to_string = $to_string:ident,
@@ -3287,33 +3075,21 @@ mod tests {
             checked_neg = $checked_neg:ident,
             checked_mul_i64 = $checked_mul_i64:ident,
             checked_mul_u64 = $checked_mul_u64:ident,
-            checked_mul_f64 = $checked_mul_f64:ident,
             checked_div_i64 = $checked_div_i64:ident,
             checked_div_u64 = $checked_div_u64:ident,
-            checked_div_f64 = $checked_div_f64:ident,
             checked_rem_i64 = $checked_rem_i64:ident,
-            checked_rem_u64 = $checked_rem_u64:ident,
-            checked_rem_f64 = $checked_rem_f64:ident
+            checked_rem_u64 = $checked_rem_u64:ident
         ) => {
             let mut a = $wrapper::default();
             assert!(unsafe { $from_str(sv("3"), &mut a, std::ptr::null_mut()) });
             let mut b = $wrapper::default();
-            assert!(unsafe { $from_f64(2.5, &mut b, std::ptr::null_mut()) });
+            assert!(unsafe { $from_str(sv("2.5"), &mut b, std::ptr::null_mut()) });
             let mut c = $wrapper::default();
             assert!(unsafe { $from_i64(-4, &mut c, std::ptr::null_mut()) });
             assert!(unsafe { $from_u64(4, &mut c, std::ptr::null_mut()) });
             assert!(unsafe {
                 $from_str_rounded(
                     sv("1.255"),
-                    2,
-                    OPENPIT_PARAM_ROUNDING_STRATEGY_MIDPOINT_NEAREST_EVEN,
-                    &mut c,
-                    std::ptr::null_mut(),
-                )
-            });
-            assert!(unsafe {
-                $from_f64_rounded(
-                    1.255,
                     2,
                     OPENPIT_PARAM_ROUNDING_STRATEGY_MIDPOINT_NEAREST_EVEN,
                     &mut c,
@@ -3334,8 +3110,6 @@ mod tests {
                 )
             });
 
-            let mut out_f64 = 0.0_f64;
-            assert!(unsafe { $to_f64(a, &mut out_f64, std::ptr::null_mut()) });
             let mut out_is_zero = false;
             assert!(unsafe {
                 $is_zero($wrapper::default(), &mut out_is_zero, std::ptr::null_mut())
@@ -3353,13 +3127,10 @@ mod tests {
             assert!(unsafe { $checked_neg(a, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_mul_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_mul_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_mul_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_div_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_div_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_div_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_rem_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_rem_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_rem_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
         };
     }
 
@@ -3367,13 +3138,10 @@ mod tests {
         (
             wrapper = $wrapper:ident,
             from_string = $from_str:ident,
-            from_f64 = $from_f64:ident,
             from_int64 = $from_i64:ident,
             from_uint64 = $from_u64:ident,
             from_string_rounded = $from_str_rounded:ident,
-            from_f64_rounded = $from_f64_rounded:ident,
             from_decimal_rounded = $from_decimal_rounded:ident,
-            to_f64 = $to_f64:ident,
             is_zero = $is_zero:ident,
             compare = $compare:ident,
             to_string = $to_string:ident,
@@ -3381,33 +3149,21 @@ mod tests {
             checked_sub = $checked_sub:ident,
             checked_mul_i64 = $checked_mul_i64:ident,
             checked_mul_u64 = $checked_mul_u64:ident,
-            checked_mul_f64 = $checked_mul_f64:ident,
             checked_div_i64 = $checked_div_i64:ident,
             checked_div_u64 = $checked_div_u64:ident,
-            checked_div_f64 = $checked_div_f64:ident,
             checked_rem_i64 = $checked_rem_i64:ident,
-            checked_rem_u64 = $checked_rem_u64:ident,
-            checked_rem_f64 = $checked_rem_f64:ident
+            checked_rem_u64 = $checked_rem_u64:ident
         ) => {
             let mut a = $wrapper::default();
             assert!(unsafe { $from_str(sv("3"), &mut a, std::ptr::null_mut()) });
             let mut b = $wrapper::default();
-            assert!(unsafe { $from_f64(2.5, &mut b, std::ptr::null_mut()) });
+            assert!(unsafe { $from_str(sv("2.5"), &mut b, std::ptr::null_mut()) });
             let mut c = $wrapper::default();
             assert!(unsafe { $from_i64(4, &mut c, std::ptr::null_mut()) });
             assert!(unsafe { $from_u64(4, &mut c, std::ptr::null_mut()) });
             assert!(unsafe {
                 $from_str_rounded(
                     sv("1.255"),
-                    2,
-                    OPENPIT_PARAM_ROUNDING_STRATEGY_MIDPOINT_NEAREST_EVEN,
-                    &mut c,
-                    std::ptr::null_mut(),
-                )
-            });
-            assert!(unsafe {
-                $from_f64_rounded(
-                    1.255,
                     2,
                     OPENPIT_PARAM_ROUNDING_STRATEGY_MIDPOINT_NEAREST_EVEN,
                     &mut c,
@@ -3428,8 +3184,6 @@ mod tests {
                 )
             });
 
-            let mut out_f64 = 0.0_f64;
-            assert!(unsafe { $to_f64(a, &mut out_f64, std::ptr::null_mut()) });
             let mut out_is_zero = false;
             assert!(unsafe {
                 $is_zero($wrapper::default(), &mut out_is_zero, std::ptr::null_mut())
@@ -3446,13 +3200,10 @@ mod tests {
             assert!(unsafe { $checked_sub(a, b, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_mul_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_mul_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_mul_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_div_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_div_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_div_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_rem_i64(a, 2, &mut out, std::ptr::null_mut()) });
             assert!(unsafe { $checked_rem_u64(a, 2, &mut out, std::ptr::null_mut()) });
-            assert!(unsafe { $checked_rem_f64(a, 2.0, &mut out, std::ptr::null_mut()) });
         };
     }
 
@@ -3461,13 +3212,10 @@ mod tests {
         exercise_signed_surface!(
             wrapper = OpenPitParamPnl,
             from_string = openpit_create_param_pnl_from_string,
-            from_f64 = openpit_create_param_pnl_from_f64,
             from_int64 = openpit_create_param_pnl_from_int64,
             from_uint64 = openpit_create_param_pnl_from_uint64,
             from_string_rounded = openpit_create_param_pnl_from_string_rounded,
-            from_f64_rounded = openpit_create_param_pnl_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_pnl_from_decimal_rounded,
-            to_f64 = openpit_param_pnl_to_f64,
             is_zero = openpit_param_pnl_is_zero,
             compare = openpit_param_pnl_compare,
             to_string = openpit_param_pnl_to_string,
@@ -3476,24 +3224,18 @@ mod tests {
             checked_neg = openpit_param_pnl_checked_neg,
             checked_mul_i64 = openpit_param_pnl_checked_mul_i64,
             checked_mul_u64 = openpit_param_pnl_checked_mul_u64,
-            checked_mul_f64 = openpit_param_pnl_checked_mul_f64,
             checked_div_i64 = openpit_param_pnl_checked_div_i64,
             checked_div_u64 = openpit_param_pnl_checked_div_u64,
-            checked_div_f64 = openpit_param_pnl_checked_div_f64,
             checked_rem_i64 = openpit_param_pnl_checked_rem_i64,
-            checked_rem_u64 = openpit_param_pnl_checked_rem_u64,
-            checked_rem_f64 = openpit_param_pnl_checked_rem_f64
+            checked_rem_u64 = openpit_param_pnl_checked_rem_u64
         );
         exercise_signed_surface!(
             wrapper = OpenPitParamPrice,
             from_string = openpit_create_param_price_from_string,
-            from_f64 = openpit_create_param_price_from_f64,
             from_int64 = openpit_create_param_price_from_int64,
             from_uint64 = openpit_create_param_price_from_uint64,
             from_string_rounded = openpit_create_param_price_from_string_rounded,
-            from_f64_rounded = openpit_create_param_price_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_price_from_decimal_rounded,
-            to_f64 = openpit_param_price_to_f64,
             is_zero = openpit_param_price_is_zero,
             compare = openpit_param_price_compare,
             to_string = openpit_param_price_to_string,
@@ -3502,24 +3244,18 @@ mod tests {
             checked_neg = openpit_param_price_checked_neg,
             checked_mul_i64 = openpit_param_price_checked_mul_i64,
             checked_mul_u64 = openpit_param_price_checked_mul_u64,
-            checked_mul_f64 = openpit_param_price_checked_mul_f64,
             checked_div_i64 = openpit_param_price_checked_div_i64,
             checked_div_u64 = openpit_param_price_checked_div_u64,
-            checked_div_f64 = openpit_param_price_checked_div_f64,
             checked_rem_i64 = openpit_param_price_checked_rem_i64,
-            checked_rem_u64 = openpit_param_price_checked_rem_u64,
-            checked_rem_f64 = openpit_param_price_checked_rem_f64
+            checked_rem_u64 = openpit_param_price_checked_rem_u64
         );
         exercise_signed_surface!(
             wrapper = OpenPitParamCashFlow,
             from_string = openpit_create_param_cash_flow_from_string,
-            from_f64 = openpit_create_param_cash_flow_from_f64,
             from_int64 = openpit_create_param_cash_flow_from_int64,
             from_uint64 = openpit_create_param_cash_flow_from_uint64,
             from_string_rounded = openpit_create_param_cash_flow_from_string_rounded,
-            from_f64_rounded = openpit_create_param_cash_flow_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_cash_flow_from_decimal_rounded,
-            to_f64 = openpit_param_cash_flow_to_f64,
             is_zero = openpit_param_cash_flow_is_zero,
             compare = openpit_param_cash_flow_compare,
             to_string = openpit_param_cash_flow_to_string,
@@ -3528,24 +3264,18 @@ mod tests {
             checked_neg = openpit_param_cash_flow_checked_neg,
             checked_mul_i64 = openpit_param_cash_flow_checked_mul_i64,
             checked_mul_u64 = openpit_param_cash_flow_checked_mul_u64,
-            checked_mul_f64 = openpit_param_cash_flow_checked_mul_f64,
             checked_div_i64 = openpit_param_cash_flow_checked_div_i64,
             checked_div_u64 = openpit_param_cash_flow_checked_div_u64,
-            checked_div_f64 = openpit_param_cash_flow_checked_div_f64,
             checked_rem_i64 = openpit_param_cash_flow_checked_rem_i64,
-            checked_rem_u64 = openpit_param_cash_flow_checked_rem_u64,
-            checked_rem_f64 = openpit_param_cash_flow_checked_rem_f64
+            checked_rem_u64 = openpit_param_cash_flow_checked_rem_u64
         );
         exercise_signed_surface!(
             wrapper = OpenPitParamPositionSize,
             from_string = openpit_create_param_position_size_from_string,
-            from_f64 = openpit_create_param_position_size_from_f64,
             from_int64 = openpit_create_param_position_size_from_int64,
             from_uint64 = openpit_create_param_position_size_from_uint64,
             from_string_rounded = openpit_create_param_position_size_from_string_rounded,
-            from_f64_rounded = openpit_create_param_position_size_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_position_size_from_decimal_rounded,
-            to_f64 = openpit_param_position_size_to_f64,
             is_zero = openpit_param_position_size_is_zero,
             compare = openpit_param_position_size_compare,
             to_string = openpit_param_position_size_to_string,
@@ -3554,24 +3284,18 @@ mod tests {
             checked_neg = openpit_param_position_size_checked_neg,
             checked_mul_i64 = openpit_param_position_size_checked_mul_i64,
             checked_mul_u64 = openpit_param_position_size_checked_mul_u64,
-            checked_mul_f64 = openpit_param_position_size_checked_mul_f64,
             checked_div_i64 = openpit_param_position_size_checked_div_i64,
             checked_div_u64 = openpit_param_position_size_checked_div_u64,
-            checked_div_f64 = openpit_param_position_size_checked_div_f64,
             checked_rem_i64 = openpit_param_position_size_checked_rem_i64,
-            checked_rem_u64 = openpit_param_position_size_checked_rem_u64,
-            checked_rem_f64 = openpit_param_position_size_checked_rem_f64
+            checked_rem_u64 = openpit_param_position_size_checked_rem_u64
         );
         exercise_signed_surface!(
             wrapper = OpenPitParamFee,
             from_string = openpit_create_param_fee_from_string,
-            from_f64 = openpit_create_param_fee_from_f64,
             from_int64 = openpit_create_param_fee_from_int64,
             from_uint64 = openpit_create_param_fee_from_uint64,
             from_string_rounded = openpit_create_param_fee_from_string_rounded,
-            from_f64_rounded = openpit_create_param_fee_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_fee_from_decimal_rounded,
-            to_f64 = openpit_param_fee_to_f64,
             is_zero = openpit_param_fee_is_zero,
             compare = openpit_param_fee_compare,
             to_string = openpit_param_fee_to_string,
@@ -3580,13 +3304,10 @@ mod tests {
             checked_neg = openpit_param_fee_checked_neg,
             checked_mul_i64 = openpit_param_fee_checked_mul_i64,
             checked_mul_u64 = openpit_param_fee_checked_mul_u64,
-            checked_mul_f64 = openpit_param_fee_checked_mul_f64,
             checked_div_i64 = openpit_param_fee_checked_div_i64,
             checked_div_u64 = openpit_param_fee_checked_div_u64,
-            checked_div_f64 = openpit_param_fee_checked_div_f64,
             checked_rem_i64 = openpit_param_fee_checked_rem_i64,
-            checked_rem_u64 = openpit_param_fee_checked_rem_u64,
-            checked_rem_f64 = openpit_param_fee_checked_rem_f64
+            checked_rem_u64 = openpit_param_fee_checked_rem_u64
         );
     }
 
@@ -3595,13 +3316,10 @@ mod tests {
         exercise_unsigned_surface!(
             wrapper = OpenPitParamQuantity,
             from_string = openpit_create_param_quantity_from_string,
-            from_f64 = openpit_create_param_quantity_from_f64,
             from_int64 = openpit_create_param_quantity_from_int64,
             from_uint64 = openpit_create_param_quantity_from_uint64,
             from_string_rounded = openpit_create_param_quantity_from_string_rounded,
-            from_f64_rounded = openpit_create_param_quantity_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_quantity_from_decimal_rounded,
-            to_f64 = openpit_param_quantity_to_f64,
             is_zero = openpit_param_quantity_is_zero,
             compare = openpit_param_quantity_compare,
             to_string = openpit_param_quantity_to_string,
@@ -3609,24 +3327,18 @@ mod tests {
             checked_sub = openpit_param_quantity_checked_sub,
             checked_mul_i64 = openpit_param_quantity_checked_mul_i64,
             checked_mul_u64 = openpit_param_quantity_checked_mul_u64,
-            checked_mul_f64 = openpit_param_quantity_checked_mul_f64,
             checked_div_i64 = openpit_param_quantity_checked_div_i64,
             checked_div_u64 = openpit_param_quantity_checked_div_u64,
-            checked_div_f64 = openpit_param_quantity_checked_div_f64,
             checked_rem_i64 = openpit_param_quantity_checked_rem_i64,
-            checked_rem_u64 = openpit_param_quantity_checked_rem_u64,
-            checked_rem_f64 = openpit_param_quantity_checked_rem_f64
+            checked_rem_u64 = openpit_param_quantity_checked_rem_u64
         );
         exercise_unsigned_surface!(
             wrapper = OpenPitParamVolume,
             from_string = openpit_create_param_volume_from_string,
-            from_f64 = openpit_create_param_volume_from_f64,
             from_int64 = openpit_create_param_volume_from_int64,
             from_uint64 = openpit_create_param_volume_from_uint64,
             from_string_rounded = openpit_create_param_volume_from_string_rounded,
-            from_f64_rounded = openpit_create_param_volume_from_f64_rounded,
             from_decimal_rounded = openpit_create_param_volume_from_decimal_rounded,
-            to_f64 = openpit_param_volume_to_f64,
             is_zero = openpit_param_volume_is_zero,
             compare = openpit_param_volume_compare,
             to_string = openpit_param_volume_to_string,
@@ -3634,13 +3346,10 @@ mod tests {
             checked_sub = openpit_param_volume_checked_sub,
             checked_mul_i64 = openpit_param_volume_checked_mul_i64,
             checked_mul_u64 = openpit_param_volume_checked_mul_u64,
-            checked_mul_f64 = openpit_param_volume_checked_mul_f64,
             checked_div_i64 = openpit_param_volume_checked_div_i64,
             checked_div_u64 = openpit_param_volume_checked_div_u64,
-            checked_div_f64 = openpit_param_volume_checked_div_f64,
             checked_rem_i64 = openpit_param_volume_checked_rem_i64,
-            checked_rem_u64 = openpit_param_volume_checked_rem_u64,
-            checked_rem_f64 = openpit_param_volume_checked_rem_f64
+            checked_rem_u64 = openpit_param_volume_checked_rem_u64
         );
     }
 

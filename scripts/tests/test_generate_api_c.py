@@ -159,11 +159,11 @@ def test_parse_decimal_macro_ffi_uses_hardcoded_signatures() -> None:
         ("out_error", "OpenPitOutParamError"),
     ]
 
-    checked_mul_f64_item = by_name["openpit_param_pnl_checked_mul_f64"]
-    assert checked_mul_f64_item.ret == "bool"
-    assert checked_mul_f64_item.args == [
+    checked_mul_i64_item = by_name["openpit_param_pnl_checked_mul_i64"]
+    assert checked_mul_i64_item.ret == "bool"
+    assert checked_mul_i64_item.args == [
         ("value", "OpenPitParamPnl"),
-        ("multiplier", "f64"),
+        ("multiplier", "i64"),
         ("out", "*mut OpenPitParamPnl"),
         ("out_error", "OpenPitOutParamError"),
     ]

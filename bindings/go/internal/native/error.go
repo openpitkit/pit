@@ -32,7 +32,6 @@ var (
 	ErrDivisionByZero  = errors.New("param: division by zero")
 	ErrOverflow        = errors.New("param: arithmetic overflow")
 	ErrUnderflow       = errors.New("param: arithmetic underflow")
-	ErrInvalidFloat    = errors.New("param: invalid float value (NaN or infinity)")
 	ErrInvalidFormat   = errors.New("param: invalid format")
 	ErrInvalidPrice    = errors.New("param: invalid price value")
 	ErrInvalidLeverage = errors.New("param: invalid leverage value")
@@ -45,7 +44,6 @@ var paramErrorByCode = map[ParamErrorCode]error{
 	ParamErrorCodeDivisionByZero:  ErrDivisionByZero,
 	ParamErrorCodeOverflow:        ErrOverflow,
 	ParamErrorCodeUnderflow:       ErrUnderflow,
-	ParamErrorCodeInvalidFloat:    ErrInvalidFloat,
 	ParamErrorCodeInvalidFormat:   ErrInvalidFormat,
 	ParamErrorCodeInvalidPrice:    ErrInvalidPrice,
 	ParamErrorCodeInvalidLeverage: ErrInvalidLeverage,

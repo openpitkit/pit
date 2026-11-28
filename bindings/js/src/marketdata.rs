@@ -1144,9 +1144,10 @@ impl JsMarketDataService {
     ///
     /// Throws `UnknownInstrumentId` when `instrumentId` is not registered,
     /// `TypeError` for a malformed quote, `ParamError` for an invalid
-    /// identifier or domain price, or `RangeError` for an unsupported numeric
-    /// price or non-finite `sourceAgeMs`.
-    /// Unknown quote init keys throw `TypeError`.
+    /// identifier or domain price, or `TypeError` for a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or non-finite `sourceAgeMs`. Unknown quote init keys throw
+    /// `TypeError`.
     #[wasm_bindgen(js_name = push)]
     pub fn push(
         &self,
@@ -1177,8 +1178,8 @@ impl JsMarketDataService {
     ///
     /// Throws `TypeError` for a malformed instrument or quote, `AssetError` for
     /// an invalid asset, `ParamError` for an invalid domain price, or
-    /// `RangeError` for an unsupported numeric price or non-finite
-    /// `sourceAgeMs`.
+    /// `TypeError` for a fractional or non-finite money number, `RangeError`
+    /// for an integer beyond the safe range or non-finite `sourceAgeMs`.
     /// Unknown instrument or quote init keys throw `TypeError`.
     #[wasm_bindgen(js_name = pushByInstrument)]
     pub fn push_by_instrument(
@@ -1212,11 +1213,12 @@ impl JsMarketDataService {
     /// # Errors
     ///
     /// Throws `UnknownInstrumentId` when `instrumentId` is not registered,
-    /// `TypeError` for a malformed quote or non-iterable target list,
-    /// `RangeError` when both target lists are empty, for an unsupported
-    /// numeric price, or for non-finite `sourceAgeMs`, `ParamError` for an
-    /// invalid instrument or group identifier or invalid domain price, or
-    /// `AccountIdError` for an invalid account.
+    /// `TypeError` for a malformed quote, non-iterable target list, or a
+    /// fractional or non-finite numeric price, `RangeError` when both target
+    /// lists are empty, for an integer price beyond the safe range, or for
+    /// non-finite `sourceAgeMs`, `ParamError` for an invalid instrument or
+    /// group identifier or invalid domain price, or `AccountIdError` for an
+    /// invalid account.
     /// Unknown quote init keys throw `TypeError`.
     #[wasm_bindgen(js_name = pushFor)]
     pub fn push_for(

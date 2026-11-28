@@ -32,6 +32,11 @@ import {
   FillType,
   Leverage,
   ParamKind,
+  CashFlow,
+  Fee,
+  Notional,
+  Pnl,
+  Volume,
   PositionSize,
   Price,
   Quantity,
@@ -90,7 +95,7 @@ describe("reject code evaluation failures", () => {
   });
 });
 
-describe("fromInt and fromFloat factories", () => {
+describe("exact factories and leverage", () => {
   it("constructs from an exact integer via fromInt", () => {
     expect(Price.fromInt(42n).toString()).toBe("42");
     expect(Quantity.fromInt(1000n).toString()).toBe("1000");
@@ -98,12 +103,6 @@ describe("fromInt and fromFloat factories", () => {
       "9223372036854775808",
     );
     expect(() => Price.fromInt(1n << 127n)).toThrow();
-  });
-
-  it("constructs from a JS number via fromFloat", () => {
-    // Exact, representable floats round-trip cleanly.
-    expect(Price.fromFloat(1.5).toString()).toBe("1.5");
-    expect(Price.fromFloat(100).toString()).toBe("100");
   });
 
   it("reconstructs fractional leverage directly from fixed-point storage", () => {
@@ -127,26 +126,56 @@ describe("DecimalInput constructor", () => {
   });
 
   it("keeps a large safe-integer number exact", () => {
-    // Number.MAX_SAFE_INTEGER (2^53 - 1) is an exact double; the boundary
-    // routes integral safe integers through the lossless string path, so no
-    // trailing digit is dropped the way the float path would.
-    expect(new Price(9007199254740991).toString()).toBe("9007199254740991");
+    expect(new Price(Number.MAX_SAFE_INTEGER).toString()).toBe(
+      "9007199254740991",
+    );
     expect(new Quantity(Number.MAX_SAFE_INTEGER).toString()).toBe(
       "9007199254740991",
     );
   });
 
-  it("requires an explicit float factory for fractional numbers", () => {
-    expect(() => new Price(1.5)).toThrow(RangeError);
-    expect(() => new Price(0.5)).toThrow(RangeError);
-    expect(Price.fromFloat(1.5).toString()).toBe("1.5");
-  });
+  it.each([1.5, 0.5, Number.NaN, Infinity, -Infinity])(
+    "rejects fractional or non-finite money number %s",
+    (value) => {
+      for (const constructor of [
+        Price,
+        Quantity,
+        Volume,
+        PositionSize,
+        Pnl,
+        Fee,
+        CashFlow,
+        Notional,
+      ]) {
+        expect(() => new constructor(value)).toThrow(TypeError);
+      }
+    },
+  );
 
-  it("rejects unsafe and non-finite generic number inputs", () => {
-    expect(() => new Price(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
-    expect(() => new Price(Number.NaN)).toThrow(RangeError);
-    expect(() => new Price(Number.POSITIVE_INFINITY)).toThrow(RangeError);
-  });
+  it.each([Number.MAX_SAFE_INTEGER + 1, -Number.MAX_SAFE_INTEGER - 1])(
+    "rejects unsafe integer money number %s",
+    (value) => {
+      expect(() => new Price(value)).toThrow(RangeError);
+    },
+  );
+
+  it.each(["fromFloat", "fromFloatRounded"])(
+    "does not expose %s for money",
+    (factory) => {
+      for (const constructor of [
+        Price,
+        Quantity,
+        Volume,
+        PositionSize,
+        Pnl,
+        Fee,
+        CashFlow,
+        Notional,
+      ]) {
+        expect(constructor).not.toHaveProperty(factory);
+      }
+    },
+  );
 
   it("treats zero and small integers as exact", () => {
     // The integral boundary includes 0 and negative integers.
@@ -191,10 +220,6 @@ describe("rounding via fromStringRounded", () => {
     expect(
       Price.fromStringRounded("-1.001", 2, "conservativeLoss").toString(),
     ).toBe("-1.01");
-  });
-
-  it("rounds floats with fromFloatRounded", () => {
-    expect(Price.fromFloatRounded(1.005, 2, "default").toString()).toBe("1.00");
   });
 });
 
@@ -290,7 +315,7 @@ describe("primitive arguments across the wasm boundary", () => {
       }
     }
     for (const wrong of [null, true, "1.1", {}, 1n, new Number(1)]) {
-      for (const factory of [Price, Quantity, Leverage]) {
+      for (const factory of [Leverage]) {
         expect(() => factory.fromFloat(wrong as number)).toThrow(TypeError);
       }
     }
@@ -354,5 +379,47 @@ describe("typed setters and enum arguments", () => {
     expect(() => new SettlementLag(2n, 1.5 as SettlementUnit)).toThrow(
       RangeError,
     );
+  });
+});
+
+describe("exact integer money scalars", () => {
+  it.each(["mul", "div", "mod"] as const)(
+    "rejects fractional or non-finite %s operands",
+    (operation) => {
+      const price = new Price("6");
+      for (const scalar of [1.5, NaN, Infinity, -Infinity]) {
+        expect(() => price[operation](scalar)).toThrow(TypeError);
+      }
+    },
+  );
+
+  it.each(["mul", "div", "mod"] as const)(
+    "rejects unsafe integer %s operands",
+    (operation) => {
+      const price = new Price("6");
+      for (const scalar of [
+        Number.MAX_SAFE_INTEGER + 1,
+        -Number.MAX_SAFE_INTEGER - 1,
+      ]) {
+        expect(() => price[operation](scalar)).toThrow(RangeError);
+      }
+    },
+  );
+
+  it("uses the same exact route for number and bigint scalars", () => {
+    const price = new Price("6.5");
+    for (const operation of ["mul", "div", "mod"] as const) {
+      expect(price[operation](2).toString()).toBe(
+        price[operation](2n).toString(),
+      );
+    }
+    expect(new Price("1").mul(Number.MAX_SAFE_INTEGER).toString()).toBe(
+      "9007199254740991",
+    );
+    expect(new Price("1").mul(-Number.MAX_SAFE_INTEGER).toString()).toBe(
+      "-9007199254740991",
+    );
+    expect(() => price.mul(1n << 63n)).toThrow(RangeError);
+    expect(() => price.mul(-(1n << 63n) - 1n)).toThrow(RangeError);
   });
 });

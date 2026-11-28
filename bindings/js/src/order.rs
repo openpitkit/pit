@@ -158,8 +158,9 @@ impl JsTradeAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = quantity)]
     pub fn quantity(value: QuantityLike) -> Result<JsTradeAmount, JsValue> {
         let quantity = resolve_quantity(value.into())?;
@@ -174,8 +175,9 @@ impl JsTradeAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = volume)]
     pub fn volume(value: VolumeLike) -> Result<JsTradeAmount, JsValue> {
         let volume = resolve_volume(value.into())?;
@@ -369,8 +371,9 @@ impl JsOrderOperation {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = price)]
     pub fn set_price(&mut self, value: OptionalPriceLike) -> Result<(), JsValue> {
         self.price = resolve_optional_price(value.into())?;
@@ -750,8 +753,9 @@ impl JsOrder {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier.
     #[wasm_bindgen(setter, js_name = operation)]
@@ -834,8 +838,9 @@ impl JsOrder {
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed order or field, `RangeError` for an
-/// unsupported number or enum string, `ParamError` for an invalid domain value,
+/// Throws `TypeError` for a malformed order or field or a fractional or
+/// non-finite money number, `RangeError` for an integer beyond the safe range
+/// or an unsupported enum string, `ParamError` for an invalid domain value,
 /// `AssetError` for an invalid asset, or `AccountIdError` for an invalid
 /// account identifier.
 fn coerce_operation(value: JsValue) -> Result<Option<JsOrderOperation>, JsValue> {
@@ -934,8 +939,9 @@ impl JsOrder {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier.
     pub(crate) fn coerce(value: JsValue) -> Result<JsOrder, JsValue> {

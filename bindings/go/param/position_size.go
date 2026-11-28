@@ -96,23 +96,6 @@ func NewPositionSizeFromUint64(v uint64) (PositionSize, error) {
 	return NewPositionSizeFromHandle(nativeValue), nil
 }
 
-// NewPositionSizeFromFloat constructs a PositionSize from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPositionSizeFromString or NewPositionSizeFromDecimal. This constructor is
-// provided for parity and test convenience only; cross-platform determinism is
-// NOT guaranteed when construction goes through float64.
-func NewPositionSizeFromFloat(v float64) (PositionSize, error) {
-	nativeValue, err := native.CreateParamPositionSizeFromF64(v)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(nativeValue), nil
-}
-
 // NewPositionSizeFromHandle creates a PositionSize from a native handle.
 func NewPositionSizeFromHandle(v native.ParamPositionSize) PositionSize {
 	return PositionSize{native: v}
@@ -137,20 +120,6 @@ func NewPositionSizeFromStringRounded(
 	strategy RoundingStrategy,
 ) (PositionSize, error) {
 	nativeValue, err := native.CreateParamPositionSizeFromStringRounded(v, scale, strategy.native())
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(nativeValue), nil
-}
-
-// NewPositionSizeFromFloatRounded creates a PositionSize from a float64,
-// rounded to the given scale.
-func NewPositionSizeFromFloatRounded(
-	v float64,
-	scale uint32,
-	strategy RoundingStrategy,
-) (PositionSize, error) {
-	nativeValue, err := native.CreateParamPositionSizeFromF64Rounded(v, scale, strategy.native())
 	if err != nil {
 		return PositionSize{}, err
 	}
@@ -202,21 +171,6 @@ func (v PositionSize) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v PositionSize) Handle() native.ParamPositionSize {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPositionSizeFromString or NewPositionSizeFromDecimal. This constructor is
-// provided for parity and test convenience only; cross-platform determinism is
-// NOT guaranteed when construction goes through float64.
-func (v PositionSize) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamPositionSizeToF64(v.native))
 }
 
 // String returns the decimal string representation of the position size.
@@ -292,15 +246,6 @@ func (v PositionSize) CheckedMulUint(scalar uint64) (PositionSize, error) {
 	return NewPositionSizeFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v PositionSize) CheckedMulFloat(scalar float64) (PositionSize, error) {
-	result, err := native.ParamPositionSizeCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v PositionSize) CheckedDivInt(divisor int64) (PositionSize, error) {
@@ -320,16 +265,6 @@ func (v PositionSize) CheckedDivUint(divisor uint64) (PositionSize, error) {
 	return NewPositionSizeFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v PositionSize) CheckedDivFloat(divisor float64) (PositionSize, error) {
-	result, err := native.ParamPositionSizeCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v PositionSize) CheckedRemInt(divisor int64) (PositionSize, error) {
 	result, err := native.ParamPositionSizeCheckedRemI64(v.native, divisor)
@@ -342,15 +277,6 @@ func (v PositionSize) CheckedRemInt(divisor int64) (PositionSize, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v PositionSize) CheckedRemUint(divisor uint64) (PositionSize, error) {
 	result, err := native.ParamPositionSizeCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return PositionSize{}, err
-	}
-	return NewPositionSizeFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v PositionSize) CheckedRemFloat(divisor float64) (PositionSize, error) {
-	result, err := native.ParamPositionSizeCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return PositionSize{}, err
 	}

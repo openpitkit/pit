@@ -18,7 +18,6 @@
 package param
 
 import (
-	"math"
 	"testing"
 )
 
@@ -68,14 +67,6 @@ func TestPositionSizeCheckedArithmeticHappyPaths(t *testing.T) {
 		t.Fatalf("CheckedMulUint() = %v, want %v", mulUint, value)
 	}
 
-	mulFloat, err := value.CheckedMulFloat(1.0)
-	if err != nil {
-		t.Fatalf("CheckedMulFloat() error = %v", err)
-	}
-	if !mulFloat.Equal(value) {
-		t.Fatalf("CheckedMulFloat() = %v, want %v", mulFloat, value)
-	}
-
 	divInt, err := value.CheckedDivInt(1)
 	if err != nil {
 		t.Fatalf("CheckedDivInt() error = %v", err)
@@ -90,14 +81,6 @@ func TestPositionSizeCheckedArithmeticHappyPaths(t *testing.T) {
 	}
 	if !divUint.Equal(value) {
 		t.Fatalf("CheckedDivUint() = %v, want %v", divUint, value)
-	}
-
-	divFloat, err := value.CheckedDivFloat(1.0)
-	if err != nil {
-		t.Fatalf("CheckedDivFloat() error = %v", err)
-	}
-	if !divFloat.Equal(value) {
-		t.Fatalf("CheckedDivFloat() = %v, want %v", divFloat, value)
 	}
 
 	remainderBase := mustPositionSizeValue(t, "5")
@@ -115,14 +98,6 @@ func TestPositionSizeCheckedArithmeticHappyPaths(t *testing.T) {
 	}
 	if got := remUint.String(); got != "1" {
 		t.Fatalf("CheckedRemUint() = %q, want %q", got, "1")
-	}
-
-	remFloat, err := remainderBase.CheckedRemFloat(2.0)
-	if err != nil {
-		t.Fatalf("CheckedRemFloat() error = %v", err)
-	}
-	if got := remFloat.String(); got != "1" {
-		t.Fatalf("CheckedRemFloat() = %q, want %q", got, "1")
 	}
 }
 
@@ -145,9 +120,6 @@ func TestPositionSizeCheckedArithmeticErrors(t *testing.T) {
 	if _, err := maxVal.CheckedMulUint(2); err == nil {
 		t.Fatal("CheckedMulUint() error = nil, want overflow error")
 	}
-	if _, err := one.CheckedMulFloat(math.NaN()); err == nil {
-		t.Fatal("CheckedMulFloat() error = nil, want invalid-float error")
-	}
 
 	if _, err := one.CheckedDivInt(0); err == nil {
 		t.Fatal("CheckedDivInt() error = nil, want divide-by-zero error")
@@ -155,17 +127,11 @@ func TestPositionSizeCheckedArithmeticErrors(t *testing.T) {
 	if _, err := one.CheckedDivUint(0); err == nil {
 		t.Fatal("CheckedDivUint() error = nil, want divide-by-zero error")
 	}
-	if _, err := one.CheckedDivFloat(0); err == nil {
-		t.Fatal("CheckedDivFloat() error = nil, want divide-by-zero error")
-	}
 
 	if _, err := one.CheckedRemInt(0); err == nil {
 		t.Fatal("CheckedRemInt() error = nil, want divide-by-zero error")
 	}
 	if _, err := one.CheckedRemUint(0); err == nil {
 		t.Fatal("CheckedRemUint() error = nil, want divide-by-zero error")
-	}
-	if _, err := one.CheckedRemFloat(0); err == nil {
-		t.Fatal("CheckedRemFloat() error = nil, want divide-by-zero error")
 	}
 }

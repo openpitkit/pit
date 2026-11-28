@@ -90,23 +90,6 @@ func NewFeeFromUint64(v uint64) (Fee, error) {
 	return NewFeeFromHandle(nativeValue), nil
 }
 
-// NewFeeFromFloat constructs a Fee from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewFeeFromString or NewFeeFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewFeeFromFloat(v float64) (Fee, error) {
-	nativeValue, err := native.CreateParamFeeFromF64(v)
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(nativeValue), nil
-}
-
 // NewFeeFromHandle creates a Fee from a native handle.
 func NewFeeFromHandle(v native.ParamFee) Fee {
 	return Fee{native: v}
@@ -134,16 +117,6 @@ func NewFeeFromStringRounded(
 	return NewFeeFromHandle(nativeValue), nil
 }
 
-// NewFeeFromFloatRounded creates a Fee from a float64, rounded to the given
-// scale.
-func NewFeeFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) (Fee, error) {
-	nativeValue, err := native.CreateParamFeeFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(nativeValue), nil
-}
-
 // NewFeeFromDecimalRounded rounds the original coefficient once.
 func NewFeeFromDecimalRounded(
 	v decimal.Decimal,
@@ -161,23 +134,6 @@ func (v Fee) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Fee) Handle() native.ParamFee {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewFeeFromFloat constructs a Fee from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewFeeFromString or NewFeeFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Fee) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamFeeToF64(v.native))
 }
 
 // String returns the decimal string representation of the fee.
@@ -253,15 +209,6 @@ func (v Fee) CheckedMulUint(scalar uint64) (Fee, error) {
 	return NewFeeFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Fee) CheckedMulFloat(scalar float64) (Fee, error) {
-	result, err := native.ParamFeeCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Fee) CheckedDivInt(divisor int64) (Fee, error) {
@@ -281,16 +228,6 @@ func (v Fee) CheckedDivUint(divisor uint64) (Fee, error) {
 	return NewFeeFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Fee) CheckedDivFloat(divisor float64) (Fee, error) {
-	result, err := native.ParamFeeCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Fee) CheckedRemInt(divisor int64) (Fee, error) {
 	result, err := native.ParamFeeCheckedRemI64(v.native, divisor)
@@ -303,15 +240,6 @@ func (v Fee) CheckedRemInt(divisor int64) (Fee, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Fee) CheckedRemUint(divisor uint64) (Fee, error) {
 	result, err := native.ParamFeeCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Fee{}, err
-	}
-	return NewFeeFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Fee) CheckedRemFloat(divisor float64) (Fee, error) {
-	result, err := native.ParamFeeCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Fee{}, err
 	}

@@ -1,8 +1,96 @@
+import operator
 from decimal import Decimal, localcontext
 from time import monotonic
 
 import openpit
 import pytest
+
+_MONEY_TYPES = (
+    "Price",
+    "Quantity",
+    "Volume",
+    "PositionSize",
+    "Pnl",
+    "Fee",
+    "CashFlow",
+    "Notional",
+)
+
+
+class _IndexedFloat(float):
+    def __index__(self) -> int:
+        return 1
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+@pytest.mark.parametrize("value", [1.5, 2.0, float("nan"), _IndexedFloat(2.0)])
+def test_money_constructor_rejects_float(type_name: str, value: float) -> None:
+    constructor = getattr(openpit.param, type_name)
+    with pytest.raises(TypeError, match=f"{type_name} must be a Decimal, str, or int"):
+        constructor(value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+@pytest.mark.parametrize("value", [2.0, _IndexedFloat(2.0)])
+def test_money_from_int_rejects_float(type_name: str, value: float) -> None:
+    constructor = getattr(openpit.param, type_name)
+    with pytest.raises(TypeError, match=f"{type_name}.from_int expects an integer"):
+        constructor.from_int(value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [1.5, _IndexedFloat(2.0)])
+def test_money_order_field_rejects_float(value: float) -> None:
+    arguments = dict(
+        instrument=openpit.Instrument("AAPL", "USD"),
+        side=openpit.param.Side.BUY,
+        trade_amount=openpit.param.TradeAmount.quantity("1"),
+        account_id=openpit.param.AccountId.from_int(1),
+    )
+    with pytest.raises(TypeError, match="Price must be a Decimal, str, or int"):
+        openpit.OrderOperation(**arguments, price=value)
+
+
+@pytest.mark.unit
+def test_money_margin_notional_rejects_float() -> None:
+    with pytest.raises(TypeError, match="Notional must be a Decimal, str, or int"):
+        openpit.param.Leverage(10).calculate_margin_required(1.5)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+@pytest.mark.parametrize("value", [1.5, _IndexedFloat(2.0)])
+@pytest.mark.parametrize("operation", ["mul", "rmul", "div", "mod"])
+def test_money_arithmetic_rejects_float(
+    type_name: str, value: float, operation: str
+) -> None:
+    money = getattr(openpit.param, type_name)("6")
+    with pytest.raises(TypeError, match="unsupported operand"):
+        if operation == "mul":
+            operator.mul(money, value)
+        elif operation == "rmul":
+            operator.mul(value, money)
+        elif operation == "div":
+            operator.truediv(money, value)
+        else:
+            operator.mod(money, value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+def test_money_float_conversion_is_absent(type_name: str) -> None:
+    money = getattr(openpit.param, type_name)("1.5")
+    with pytest.raises(TypeError):
+        float(money)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+@pytest.mark.parametrize("factory", ["from_float", "from_float_rounded"])
+def test_money_float_factory_is_absent(type_name: str, factory: str) -> None:
+    assert not hasattr(getattr(openpit.param, type_name), factory)
 
 
 @pytest.mark.unit
@@ -117,7 +205,7 @@ def test_param_types_have_rust_like_module_paths() -> None:
 def test_param_numeric_wrappers_accept_and_validate_values() -> None:
     assert str(openpit.param.Quantity("10.5")) == "10.5"
     assert str(openpit.param.Price(123)) == "123"
-    assert str(openpit.param.Pnl(-1.25)) == "-1.25"
+    assert str(openpit.param.Pnl("-1.25")) == "-1.25"
     assert str(openpit.param.Fee("0.01")) == "0.01"
     assert str(openpit.param.Volume(42)) == "42"
     assert str(openpit.param.CashFlow("-99.9")) == "-99.9"
@@ -473,7 +561,7 @@ def test_trade_amount_quantity_factory_accepts_all_supported_inputs() -> None:
     from_quantity = openpit.param.TradeAmount.quantity(openpit.param.Quantity("10.5"))
     from_str = openpit.param.TradeAmount.quantity("11.5")
     from_int = openpit.param.TradeAmount.quantity(12)
-    from_float = openpit.param.TradeAmount.quantity(13.25)
+    from_decimal = openpit.param.TradeAmount.quantity(Decimal("13.25"))
 
     assert from_quantity.is_quantity
     assert from_quantity.as_quantity is not None
@@ -487,13 +575,11 @@ def test_trade_amount_quantity_factory_accepts_all_supported_inputs() -> None:
     assert from_int.as_quantity is not None
     assert str(from_int.as_quantity) == "12"
 
-    assert from_float.is_quantity
-    assert from_float.as_quantity is not None
-    assert str(from_float.as_quantity) == "13.25"
+    assert from_decimal.is_quantity
+    assert from_decimal.as_quantity is not None
+    assert str(from_decimal.as_quantity) == "13.25"
 
-    with pytest.raises(
-        TypeError, match="Quantity must be a Decimal, str, int, or float"
-    ):
+    with pytest.raises(TypeError, match="Quantity must be a Decimal, str, or int"):
         openpit.param.TradeAmount.quantity(True)  # type: ignore[arg-type]
 
 
@@ -502,7 +588,7 @@ def test_trade_amount_volume_factory_accepts_all_supported_inputs() -> None:
     from_volume = openpit.param.TradeAmount.volume(openpit.param.Volume("100.5"))
     from_str = openpit.param.TradeAmount.volume("101.5")
     from_int = openpit.param.TradeAmount.volume(102)
-    from_float = openpit.param.TradeAmount.volume(103.25)
+    from_decimal = openpit.param.TradeAmount.volume(Decimal("103.25"))
 
     assert from_volume.is_volume
     assert from_volume.as_volume is not None
@@ -516,11 +602,11 @@ def test_trade_amount_volume_factory_accepts_all_supported_inputs() -> None:
     assert from_int.as_volume is not None
     assert str(from_int.as_volume) == "102"
 
-    assert from_float.is_volume
-    assert from_float.as_volume is not None
-    assert str(from_float.as_volume) == "103.25"
+    assert from_decimal.is_volume
+    assert from_decimal.as_volume is not None
+    assert str(from_decimal.as_volume) == "103.25"
 
-    with pytest.raises(TypeError, match="Volume must be a Decimal, str, int, or float"):
+    with pytest.raises(TypeError, match="Volume must be a Decimal, str, or int"):
         openpit.param.TradeAmount.volume(True)  # type: ignore[arg-type]
 
 
@@ -710,12 +796,6 @@ def test_param_to_json_value() -> None:
     price = openpit.param.Price("185.500")
     assert price.to_json_value() == "185.500"
     assert isinstance(price.to_json_value(), str)
-
-
-@pytest.mark.unit
-def test_param_float_constructor_avoids_precision_artifacts() -> None:
-    price = openpit.param.Price(0.1)
-    assert str(price) == "0.1"
 
 
 @pytest.mark.unit

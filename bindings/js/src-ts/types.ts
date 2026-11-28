@@ -24,10 +24,11 @@
  *
  * `bigint` is safe for exact integer values.
  *
- * WARNING: `number` is an IEEE-754 double - values such as `0.1`, `0.2`, or
- * magnitudes above `Number.MAX_SAFE_INTEGER` (9007199254740991) lose precision.
- * Prefer `string`. It is accepted only as a convenience for small, exact
- * integers.
+ * A `number` is accepted only when it is a safe integer. A fractional or
+ * non-finite number throws `TypeError`; an integer beyond
+ * `Number.MAX_SAFE_INTEGER` (9007199254740991) in magnitude throws
+ * `RangeError`.
+ * A decimal string is the exact form for fractional values.
  */
 export type DecimalInput = string | number | bigint;
 

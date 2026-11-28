@@ -1226,10 +1226,6 @@ typedef uint32_t OpenPitParamErrorCode;
  */
 #define OpenPitParamErrorCode_Underflow ((OpenPitParamErrorCode) 4)
 /**
- * Invalid float value.
- */
-#define OpenPitParamErrorCode_InvalidFloat ((OpenPitParamErrorCode) 5)
-/**
  * Invalid textual format.
  */
 #define OpenPitParamErrorCode_InvalidFormat ((OpenPitParamErrorCode) 6)
@@ -3799,12 +3795,6 @@ bool openpit_create_param_pnl_from_string(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_pnl_from_f64(
-    double value,
-    OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_pnl_from_int64(
     int64_t value,
     OpenPitParamPnl * out,
@@ -3825,25 +3815,11 @@ bool openpit_create_param_pnl_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_pnl_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_pnl_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_pnl_to_f64(
-    OpenPitParamPnl value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -3893,13 +3869,6 @@ bool openpit_param_pnl_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_pnl_checked_mul_f64(
-    OpenPitParamPnl value,
-    double multiplier,
-    OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_pnl_checked_div_i64(
     OpenPitParamPnl value,
     int64_t divisor,
@@ -3910,13 +3879,6 @@ bool openpit_param_pnl_checked_div_i64(
 bool openpit_param_pnl_checked_div_u64(
     OpenPitParamPnl value,
     uint64_t divisor,
-    OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_pnl_checked_div_f64(
-    OpenPitParamPnl value,
-    double divisor,
     OpenPitParamPnl * out,
     OpenPitOutParamError out_error
 );
@@ -3935,13 +3897,6 @@ bool openpit_param_pnl_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_pnl_checked_rem_f64(
-    OpenPitParamPnl value,
-    double divisor,
-    OpenPitParamPnl * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_pnl_checked_neg(
     OpenPitParamPnl value,
     OpenPitParamPnl * out,
@@ -3950,12 +3905,6 @@ bool openpit_param_pnl_checked_neg(
 
 bool openpit_create_param_price_from_string(
     OpenPitStringView value,
-    OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_price_from_f64(
-    double value,
     OpenPitParamPrice * out,
     OpenPitOutParamError out_error
 );
@@ -3980,25 +3929,11 @@ bool openpit_create_param_price_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_price_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_price_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_price_to_f64(
-    OpenPitParamPrice value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4048,13 +3983,6 @@ bool openpit_param_price_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_price_checked_mul_f64(
-    OpenPitParamPrice value,
-    double multiplier,
-    OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_price_checked_div_i64(
     OpenPitParamPrice value,
     int64_t divisor,
@@ -4065,13 +3993,6 @@ bool openpit_param_price_checked_div_i64(
 bool openpit_param_price_checked_div_u64(
     OpenPitParamPrice value,
     uint64_t divisor,
-    OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_price_checked_div_f64(
-    OpenPitParamPrice value,
-    double divisor,
     OpenPitParamPrice * out,
     OpenPitOutParamError out_error
 );
@@ -4090,13 +4011,6 @@ bool openpit_param_price_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_price_checked_rem_f64(
-    OpenPitParamPrice value,
-    double divisor,
-    OpenPitParamPrice * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_price_checked_neg(
     OpenPitParamPrice value,
     OpenPitParamPrice * out,
@@ -4105,12 +4019,6 @@ bool openpit_param_price_checked_neg(
 
 bool openpit_create_param_quantity_from_string(
     OpenPitStringView value,
-    OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_quantity_from_f64(
-    double value,
     OpenPitParamQuantity * out,
     OpenPitOutParamError out_error
 );
@@ -4135,25 +4043,11 @@ bool openpit_create_param_quantity_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_quantity_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_quantity_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_quantity_to_f64(
-    OpenPitParamQuantity value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4203,13 +4097,6 @@ bool openpit_param_quantity_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_quantity_checked_mul_f64(
-    OpenPitParamQuantity value,
-    double multiplier,
-    OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_quantity_checked_div_i64(
     OpenPitParamQuantity value,
     int64_t divisor,
@@ -4220,13 +4107,6 @@ bool openpit_param_quantity_checked_div_i64(
 bool openpit_param_quantity_checked_div_u64(
     OpenPitParamQuantity value,
     uint64_t divisor,
-    OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_quantity_checked_div_f64(
-    OpenPitParamQuantity value,
-    double divisor,
     OpenPitParamQuantity * out,
     OpenPitOutParamError out_error
 );
@@ -4245,21 +4125,8 @@ bool openpit_param_quantity_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_quantity_checked_rem_f64(
-    OpenPitParamQuantity value,
-    double divisor,
-    OpenPitParamQuantity * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_volume_from_string(
     OpenPitStringView value,
-    OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_volume_from_f64(
-    double value,
     OpenPitParamVolume * out,
     OpenPitOutParamError out_error
 );
@@ -4284,25 +4151,11 @@ bool openpit_create_param_volume_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_volume_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_volume_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_volume_to_f64(
-    OpenPitParamVolume value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4352,13 +4205,6 @@ bool openpit_param_volume_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_volume_checked_mul_f64(
-    OpenPitParamVolume value,
-    double multiplier,
-    OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_volume_checked_div_i64(
     OpenPitParamVolume value,
     int64_t divisor,
@@ -4369,13 +4215,6 @@ bool openpit_param_volume_checked_div_i64(
 bool openpit_param_volume_checked_div_u64(
     OpenPitParamVolume value,
     uint64_t divisor,
-    OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_volume_checked_div_f64(
-    OpenPitParamVolume value,
-    double divisor,
     OpenPitParamVolume * out,
     OpenPitOutParamError out_error
 );
@@ -4394,21 +4233,8 @@ bool openpit_param_volume_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_volume_checked_rem_f64(
-    OpenPitParamVolume value,
-    double divisor,
-    OpenPitParamVolume * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_cash_flow_from_string(
     OpenPitStringView value,
-    OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_cash_flow_from_f64(
-    double value,
     OpenPitParamCashFlow * out,
     OpenPitOutParamError out_error
 );
@@ -4433,25 +4259,11 @@ bool openpit_create_param_cash_flow_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_cash_flow_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_cash_flow_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_cash_flow_to_f64(
-    OpenPitParamCashFlow value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4501,13 +4313,6 @@ bool openpit_param_cash_flow_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_cash_flow_checked_mul_f64(
-    OpenPitParamCashFlow value,
-    double multiplier,
-    OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_cash_flow_checked_div_i64(
     OpenPitParamCashFlow value,
     int64_t divisor,
@@ -4518,13 +4323,6 @@ bool openpit_param_cash_flow_checked_div_i64(
 bool openpit_param_cash_flow_checked_div_u64(
     OpenPitParamCashFlow value,
     uint64_t divisor,
-    OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_cash_flow_checked_div_f64(
-    OpenPitParamCashFlow value,
-    double divisor,
     OpenPitParamCashFlow * out,
     OpenPitOutParamError out_error
 );
@@ -4543,13 +4341,6 @@ bool openpit_param_cash_flow_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_cash_flow_checked_rem_f64(
-    OpenPitParamCashFlow value,
-    double divisor,
-    OpenPitParamCashFlow * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_cash_flow_checked_neg(
     OpenPitParamCashFlow value,
     OpenPitParamCashFlow * out,
@@ -4558,12 +4349,6 @@ bool openpit_param_cash_flow_checked_neg(
 
 bool openpit_create_param_position_size_from_string(
     OpenPitStringView value,
-    OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_position_size_from_f64(
-    double value,
     OpenPitParamPositionSize * out,
     OpenPitOutParamError out_error
 );
@@ -4588,25 +4373,11 @@ bool openpit_create_param_position_size_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_position_size_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_position_size_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_position_size_to_f64(
-    OpenPitParamPositionSize value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4656,13 +4427,6 @@ bool openpit_param_position_size_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_position_size_checked_mul_f64(
-    OpenPitParamPositionSize value,
-    double multiplier,
-    OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_position_size_checked_div_i64(
     OpenPitParamPositionSize value,
     int64_t divisor,
@@ -4673,13 +4437,6 @@ bool openpit_param_position_size_checked_div_i64(
 bool openpit_param_position_size_checked_div_u64(
     OpenPitParamPositionSize value,
     uint64_t divisor,
-    OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_position_size_checked_div_f64(
-    OpenPitParamPositionSize value,
-    double divisor,
     OpenPitParamPositionSize * out,
     OpenPitOutParamError out_error
 );
@@ -4698,13 +4455,6 @@ bool openpit_param_position_size_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_position_size_checked_rem_f64(
-    OpenPitParamPositionSize value,
-    double divisor,
-    OpenPitParamPositionSize * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_position_size_checked_neg(
     OpenPitParamPositionSize value,
     OpenPitParamPositionSize * out,
@@ -4713,12 +4463,6 @@ bool openpit_param_position_size_checked_neg(
 
 bool openpit_create_param_fee_from_string(
     OpenPitStringView value,
-    OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_fee_from_f64(
-    double value,
     OpenPitParamFee * out,
     OpenPitOutParamError out_error
 );
@@ -4743,25 +4487,11 @@ bool openpit_create_param_fee_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_fee_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_fee_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_fee_to_f64(
-    OpenPitParamFee value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4811,13 +4541,6 @@ bool openpit_param_fee_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_fee_checked_mul_f64(
-    OpenPitParamFee value,
-    double multiplier,
-    OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_fee_checked_div_i64(
     OpenPitParamFee value,
     int64_t divisor,
@@ -4828,13 +4551,6 @@ bool openpit_param_fee_checked_div_i64(
 bool openpit_param_fee_checked_div_u64(
     OpenPitParamFee value,
     uint64_t divisor,
-    OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_fee_checked_div_f64(
-    OpenPitParamFee value,
-    double divisor,
     OpenPitParamFee * out,
     OpenPitOutParamError out_error
 );
@@ -4853,13 +4569,6 @@ bool openpit_param_fee_checked_rem_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_fee_checked_rem_f64(
-    OpenPitParamFee value,
-    double divisor,
-    OpenPitParamFee * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_fee_checked_neg(
     OpenPitParamFee value,
     OpenPitParamFee * out,
@@ -4868,12 +4577,6 @@ bool openpit_param_fee_checked_neg(
 
 bool openpit_create_param_notional_from_string(
     OpenPitStringView value,
-    OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_create_param_notional_from_f64(
-    double value,
     OpenPitParamNotional * out,
     OpenPitOutParamError out_error
 );
@@ -4898,25 +4601,11 @@ bool openpit_create_param_notional_from_string_rounded(
     OpenPitOutParamError out_error
 );
 
-bool openpit_create_param_notional_from_f64_rounded(
-    double value,
-    uint32_t scale,
-    OpenPitParamRoundingStrategy rounding,
-    OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_create_param_notional_from_decimal_rounded(
     OpenPitParamDecimal value,
     uint32_t scale,
     OpenPitParamRoundingStrategy rounding,
     OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_notional_to_f64(
-    OpenPitParamNotional value,
-    double * out,
     OpenPitOutParamError out_error
 );
 
@@ -4966,13 +4655,6 @@ bool openpit_param_notional_checked_mul_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_notional_checked_mul_f64(
-    OpenPitParamNotional value,
-    double multiplier,
-    OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_notional_checked_div_i64(
     OpenPitParamNotional value,
     int64_t divisor,
@@ -4987,13 +4669,6 @@ bool openpit_param_notional_checked_div_u64(
     OpenPitOutParamError out_error
 );
 
-bool openpit_param_notional_checked_div_f64(
-    OpenPitParamNotional value,
-    double divisor,
-    OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
 bool openpit_param_notional_checked_rem_i64(
     OpenPitParamNotional value,
     int64_t divisor,
@@ -5004,13 +4679,6 @@ bool openpit_param_notional_checked_rem_i64(
 bool openpit_param_notional_checked_rem_u64(
     OpenPitParamNotional value,
     uint64_t divisor,
-    OpenPitParamNotional * out,
-    OpenPitOutParamError out_error
-);
-
-bool openpit_param_notional_checked_rem_f64(
-    OpenPitParamNotional value,
-    double divisor,
     OpenPitParamNotional * out,
     OpenPitOutParamError out_error
 );

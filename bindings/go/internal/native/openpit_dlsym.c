@@ -51,13 +51,10 @@ static OpenPitParamDecimal (*_fn_openpit_param_fee_get_decimal)(OpenPitParamFee)
 static bool (*_fn_openpit_create_param_notional)(OpenPitParamDecimal, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static OpenPitParamDecimal (*_fn_openpit_param_notional_get_decimal)(OpenPitParamNotional) = NULL;
 static bool (*_fn_openpit_create_param_pnl_from_string)(OpenPitStringView, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_pnl_from_f64)(double, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_pnl_from_int64)(int64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_pnl_from_uint64)(uint64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_pnl_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_pnl_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_pnl_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_pnl_to_f64)(OpenPitParamPnl, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_is_zero)(OpenPitParamPnl, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_compare)(OpenPitParamPnl, OpenPitParamPnl, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_pnl_to_string)(OpenPitParamPnl, OpenPitOutParamError) = NULL;
@@ -65,22 +62,16 @@ static bool (*_fn_openpit_param_pnl_checked_add)(OpenPitParamPnl, OpenPitParamPn
 static bool (*_fn_openpit_param_pnl_checked_sub)(OpenPitParamPnl, OpenPitParamPnl, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_mul_i64)(OpenPitParamPnl, int64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_mul_u64)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_pnl_checked_mul_f64)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_div_i64)(OpenPitParamPnl, int64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_div_u64)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_pnl_checked_div_f64)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_rem_i64)(OpenPitParamPnl, int64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_rem_u64)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_pnl_checked_rem_f64)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_pnl_checked_neg)(OpenPitParamPnl, OpenPitParamPnl *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_price_from_string)(OpenPitStringView, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_price_from_f64)(double, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_price_from_int64)(int64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_price_from_uint64)(uint64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_price_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_price_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_price_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_price_to_f64)(OpenPitParamPrice, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_is_zero)(OpenPitParamPrice, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_compare)(OpenPitParamPrice, OpenPitParamPrice, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_price_to_string)(OpenPitParamPrice, OpenPitOutParamError) = NULL;
@@ -88,22 +79,16 @@ static bool (*_fn_openpit_param_price_checked_add)(OpenPitParamPrice, OpenPitPar
 static bool (*_fn_openpit_param_price_checked_sub)(OpenPitParamPrice, OpenPitParamPrice, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_mul_i64)(OpenPitParamPrice, int64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_mul_u64)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_price_checked_mul_f64)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_div_i64)(OpenPitParamPrice, int64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_div_u64)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_price_checked_div_f64)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_rem_i64)(OpenPitParamPrice, int64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_rem_u64)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_price_checked_rem_f64)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_checked_neg)(OpenPitParamPrice, OpenPitParamPrice *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_quantity_from_string)(OpenPitStringView, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_quantity_from_f64)(double, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_quantity_from_int64)(int64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_quantity_from_uint64)(uint64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_quantity_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_quantity_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_quantity_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_quantity_to_f64)(OpenPitParamQuantity, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_is_zero)(OpenPitParamQuantity, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_compare)(OpenPitParamQuantity, OpenPitParamQuantity, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_quantity_to_string)(OpenPitParamQuantity, OpenPitOutParamError) = NULL;
@@ -111,21 +96,15 @@ static bool (*_fn_openpit_param_quantity_checked_add)(OpenPitParamQuantity, Open
 static bool (*_fn_openpit_param_quantity_checked_sub)(OpenPitParamQuantity, OpenPitParamQuantity, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_mul_i64)(OpenPitParamQuantity, int64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_mul_u64)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_quantity_checked_mul_f64)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_div_i64)(OpenPitParamQuantity, int64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_div_u64)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_quantity_checked_div_f64)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_rem_i64)(OpenPitParamQuantity, int64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_quantity_checked_rem_u64)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_quantity_checked_rem_f64)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_volume_from_string)(OpenPitStringView, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_volume_from_f64)(double, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_volume_from_int64)(int64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_volume_from_uint64)(uint64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_volume_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_volume_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_volume_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_volume_to_f64)(OpenPitParamVolume, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_is_zero)(OpenPitParamVolume, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_compare)(OpenPitParamVolume, OpenPitParamVolume, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_volume_to_string)(OpenPitParamVolume, OpenPitOutParamError) = NULL;
@@ -133,21 +112,15 @@ static bool (*_fn_openpit_param_volume_checked_add)(OpenPitParamVolume, OpenPitP
 static bool (*_fn_openpit_param_volume_checked_sub)(OpenPitParamVolume, OpenPitParamVolume, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_mul_i64)(OpenPitParamVolume, int64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_mul_u64)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_volume_checked_mul_f64)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_div_i64)(OpenPitParamVolume, int64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_div_u64)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_volume_checked_div_f64)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_rem_i64)(OpenPitParamVolume, int64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_volume_checked_rem_u64)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_volume_checked_rem_f64)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_cash_flow_from_string)(OpenPitStringView, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_cash_flow_from_f64)(double, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_cash_flow_from_int64)(int64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_cash_flow_from_uint64)(uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_cash_flow_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_cash_flow_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_cash_flow_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_cash_flow_to_f64)(OpenPitParamCashFlow, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_is_zero)(OpenPitParamCashFlow, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_compare)(OpenPitParamCashFlow, OpenPitParamCashFlow, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_cash_flow_to_string)(OpenPitParamCashFlow, OpenPitOutParamError) = NULL;
@@ -155,22 +128,16 @@ static bool (*_fn_openpit_param_cash_flow_checked_add)(OpenPitParamCashFlow, Ope
 static bool (*_fn_openpit_param_cash_flow_checked_sub)(OpenPitParamCashFlow, OpenPitParamCashFlow, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_mul_i64)(OpenPitParamCashFlow, int64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_mul_u64)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_cash_flow_checked_mul_f64)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_div_i64)(OpenPitParamCashFlow, int64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_div_u64)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_cash_flow_checked_div_f64)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_rem_i64)(OpenPitParamCashFlow, int64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_rem_u64)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_cash_flow_checked_rem_f64)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_cash_flow_checked_neg)(OpenPitParamCashFlow, OpenPitParamCashFlow *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_position_size_from_string)(OpenPitStringView, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_position_size_from_f64)(double, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_position_size_from_int64)(int64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_position_size_from_uint64)(uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_position_size_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_position_size_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_position_size_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_position_size_to_f64)(OpenPitParamPositionSize, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_is_zero)(OpenPitParamPositionSize, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_compare)(OpenPitParamPositionSize, OpenPitParamPositionSize, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_position_size_to_string)(OpenPitParamPositionSize, OpenPitOutParamError) = NULL;
@@ -178,22 +145,16 @@ static bool (*_fn_openpit_param_position_size_checked_add)(OpenPitParamPositionS
 static bool (*_fn_openpit_param_position_size_checked_sub)(OpenPitParamPositionSize, OpenPitParamPositionSize, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_mul_i64)(OpenPitParamPositionSize, int64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_mul_u64)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_position_size_checked_mul_f64)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_div_i64)(OpenPitParamPositionSize, int64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_div_u64)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_position_size_checked_div_f64)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_rem_i64)(OpenPitParamPositionSize, int64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_rem_u64)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_position_size_checked_rem_f64)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_position_size_checked_neg)(OpenPitParamPositionSize, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_fee_from_string)(OpenPitStringView, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_fee_from_f64)(double, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_fee_from_int64)(int64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_fee_from_uint64)(uint64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_fee_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_fee_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_fee_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_fee_to_f64)(OpenPitParamFee, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_is_zero)(OpenPitParamFee, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_compare)(OpenPitParamFee, OpenPitParamFee, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_fee_to_string)(OpenPitParamFee, OpenPitOutParamError) = NULL;
@@ -201,22 +162,16 @@ static bool (*_fn_openpit_param_fee_checked_add)(OpenPitParamFee, OpenPitParamFe
 static bool (*_fn_openpit_param_fee_checked_sub)(OpenPitParamFee, OpenPitParamFee, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_mul_i64)(OpenPitParamFee, int64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_mul_u64)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_fee_checked_mul_f64)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_div_i64)(OpenPitParamFee, int64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_div_u64)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_fee_checked_div_f64)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_rem_i64)(OpenPitParamFee, int64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_rem_u64)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_fee_checked_rem_f64)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_fee_checked_neg)(OpenPitParamFee, OpenPitParamFee *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_notional_from_string)(OpenPitStringView, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_notional_from_f64)(double, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_notional_from_int64)(int64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_notional_from_uint64)(uint64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_notional_from_string_rounded)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_create_param_notional_from_f64_rounded)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_create_param_notional_from_decimal_rounded)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_notional_to_f64)(OpenPitParamNotional, double *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_is_zero)(OpenPitParamNotional, bool *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_compare)(OpenPitParamNotional, OpenPitParamNotional, int8_t *, OpenPitOutParamError) = NULL;
 static OpenPitSharedString * (*_fn_openpit_param_notional_to_string)(OpenPitParamNotional, OpenPitOutParamError) = NULL;
@@ -224,13 +179,10 @@ static bool (*_fn_openpit_param_notional_checked_add)(OpenPitParamNotional, Open
 static bool (*_fn_openpit_param_notional_checked_sub)(OpenPitParamNotional, OpenPitParamNotional, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_mul_i64)(OpenPitParamNotional, int64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_mul_u64)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_notional_checked_mul_f64)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_div_i64)(OpenPitParamNotional, int64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_div_u64)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_notional_checked_div_f64)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_rem_i64)(OpenPitParamNotional, int64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_notional_checked_rem_u64)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
-static bool (*_fn_openpit_param_notional_checked_rem_f64)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_leverage_calculate_margin_required)(OpenPitParamLeverage, OpenPitParamNotional, OpenPitParamNotional *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_calculate_volume)(OpenPitParamPrice, OpenPitParamQuantity, OpenPitParamVolume *, OpenPitOutParamError) = NULL;
 static bool (*_fn_openpit_param_price_calculate_position_size)(OpenPitParamPrice, OpenPitParamQuantity, OpenPitParamPositionSize *, OpenPitOutParamError) = NULL;
@@ -525,20 +477,14 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_notional_get_decimal == NULL) return "openpit_param_notional_get_decimal";
     _fn_openpit_create_param_pnl_from_string = (bool (*)(OpenPitStringView, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_string");
     if (_fn_openpit_create_param_pnl_from_string == NULL) return "openpit_create_param_pnl_from_string";
-    _fn_openpit_create_param_pnl_from_f64 = (bool (*)(double, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_f64");
-    if (_fn_openpit_create_param_pnl_from_f64 == NULL) return "openpit_create_param_pnl_from_f64";
     _fn_openpit_create_param_pnl_from_int64 = (bool (*)(int64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_int64");
     if (_fn_openpit_create_param_pnl_from_int64 == NULL) return "openpit_create_param_pnl_from_int64";
     _fn_openpit_create_param_pnl_from_uint64 = (bool (*)(uint64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_uint64");
     if (_fn_openpit_create_param_pnl_from_uint64 == NULL) return "openpit_create_param_pnl_from_uint64";
     _fn_openpit_create_param_pnl_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_string_rounded");
     if (_fn_openpit_create_param_pnl_from_string_rounded == NULL) return "openpit_create_param_pnl_from_string_rounded";
-    _fn_openpit_create_param_pnl_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_f64_rounded");
-    if (_fn_openpit_create_param_pnl_from_f64_rounded == NULL) return "openpit_create_param_pnl_from_f64_rounded";
     _fn_openpit_create_param_pnl_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_pnl_from_decimal_rounded");
     if (_fn_openpit_create_param_pnl_from_decimal_rounded == NULL) return "openpit_create_param_pnl_from_decimal_rounded";
-    _fn_openpit_param_pnl_to_f64 = (bool (*)(OpenPitParamPnl, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_to_f64");
-    if (_fn_openpit_param_pnl_to_f64 == NULL) return "openpit_param_pnl_to_f64";
     _fn_openpit_param_pnl_is_zero = (bool (*)(OpenPitParamPnl, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_is_zero");
     if (_fn_openpit_param_pnl_is_zero == NULL) return "openpit_param_pnl_is_zero";
     _fn_openpit_param_pnl_compare = (bool (*)(OpenPitParamPnl, OpenPitParamPnl, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_compare");
@@ -553,38 +499,26 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_pnl_checked_mul_i64 == NULL) return "openpit_param_pnl_checked_mul_i64";
     _fn_openpit_param_pnl_checked_mul_u64 = (bool (*)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_mul_u64");
     if (_fn_openpit_param_pnl_checked_mul_u64 == NULL) return "openpit_param_pnl_checked_mul_u64";
-    _fn_openpit_param_pnl_checked_mul_f64 = (bool (*)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_mul_f64");
-    if (_fn_openpit_param_pnl_checked_mul_f64 == NULL) return "openpit_param_pnl_checked_mul_f64";
     _fn_openpit_param_pnl_checked_div_i64 = (bool (*)(OpenPitParamPnl, int64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_div_i64");
     if (_fn_openpit_param_pnl_checked_div_i64 == NULL) return "openpit_param_pnl_checked_div_i64";
     _fn_openpit_param_pnl_checked_div_u64 = (bool (*)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_div_u64");
     if (_fn_openpit_param_pnl_checked_div_u64 == NULL) return "openpit_param_pnl_checked_div_u64";
-    _fn_openpit_param_pnl_checked_div_f64 = (bool (*)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_div_f64");
-    if (_fn_openpit_param_pnl_checked_div_f64 == NULL) return "openpit_param_pnl_checked_div_f64";
     _fn_openpit_param_pnl_checked_rem_i64 = (bool (*)(OpenPitParamPnl, int64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_rem_i64");
     if (_fn_openpit_param_pnl_checked_rem_i64 == NULL) return "openpit_param_pnl_checked_rem_i64";
     _fn_openpit_param_pnl_checked_rem_u64 = (bool (*)(OpenPitParamPnl, uint64_t, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_rem_u64");
     if (_fn_openpit_param_pnl_checked_rem_u64 == NULL) return "openpit_param_pnl_checked_rem_u64";
-    _fn_openpit_param_pnl_checked_rem_f64 = (bool (*)(OpenPitParamPnl, double, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_rem_f64");
-    if (_fn_openpit_param_pnl_checked_rem_f64 == NULL) return "openpit_param_pnl_checked_rem_f64";
     _fn_openpit_param_pnl_checked_neg = (bool (*)(OpenPitParamPnl, OpenPitParamPnl *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_pnl_checked_neg");
     if (_fn_openpit_param_pnl_checked_neg == NULL) return "openpit_param_pnl_checked_neg";
     _fn_openpit_create_param_price_from_string = (bool (*)(OpenPitStringView, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_string");
     if (_fn_openpit_create_param_price_from_string == NULL) return "openpit_create_param_price_from_string";
-    _fn_openpit_create_param_price_from_f64 = (bool (*)(double, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_f64");
-    if (_fn_openpit_create_param_price_from_f64 == NULL) return "openpit_create_param_price_from_f64";
     _fn_openpit_create_param_price_from_int64 = (bool (*)(int64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_int64");
     if (_fn_openpit_create_param_price_from_int64 == NULL) return "openpit_create_param_price_from_int64";
     _fn_openpit_create_param_price_from_uint64 = (bool (*)(uint64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_uint64");
     if (_fn_openpit_create_param_price_from_uint64 == NULL) return "openpit_create_param_price_from_uint64";
     _fn_openpit_create_param_price_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_string_rounded");
     if (_fn_openpit_create_param_price_from_string_rounded == NULL) return "openpit_create_param_price_from_string_rounded";
-    _fn_openpit_create_param_price_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_f64_rounded");
-    if (_fn_openpit_create_param_price_from_f64_rounded == NULL) return "openpit_create_param_price_from_f64_rounded";
     _fn_openpit_create_param_price_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_price_from_decimal_rounded");
     if (_fn_openpit_create_param_price_from_decimal_rounded == NULL) return "openpit_create_param_price_from_decimal_rounded";
-    _fn_openpit_param_price_to_f64 = (bool (*)(OpenPitParamPrice, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_to_f64");
-    if (_fn_openpit_param_price_to_f64 == NULL) return "openpit_param_price_to_f64";
     _fn_openpit_param_price_is_zero = (bool (*)(OpenPitParamPrice, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_is_zero");
     if (_fn_openpit_param_price_is_zero == NULL) return "openpit_param_price_is_zero";
     _fn_openpit_param_price_compare = (bool (*)(OpenPitParamPrice, OpenPitParamPrice, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_compare");
@@ -599,38 +533,26 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_price_checked_mul_i64 == NULL) return "openpit_param_price_checked_mul_i64";
     _fn_openpit_param_price_checked_mul_u64 = (bool (*)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_mul_u64");
     if (_fn_openpit_param_price_checked_mul_u64 == NULL) return "openpit_param_price_checked_mul_u64";
-    _fn_openpit_param_price_checked_mul_f64 = (bool (*)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_mul_f64");
-    if (_fn_openpit_param_price_checked_mul_f64 == NULL) return "openpit_param_price_checked_mul_f64";
     _fn_openpit_param_price_checked_div_i64 = (bool (*)(OpenPitParamPrice, int64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_div_i64");
     if (_fn_openpit_param_price_checked_div_i64 == NULL) return "openpit_param_price_checked_div_i64";
     _fn_openpit_param_price_checked_div_u64 = (bool (*)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_div_u64");
     if (_fn_openpit_param_price_checked_div_u64 == NULL) return "openpit_param_price_checked_div_u64";
-    _fn_openpit_param_price_checked_div_f64 = (bool (*)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_div_f64");
-    if (_fn_openpit_param_price_checked_div_f64 == NULL) return "openpit_param_price_checked_div_f64";
     _fn_openpit_param_price_checked_rem_i64 = (bool (*)(OpenPitParamPrice, int64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_rem_i64");
     if (_fn_openpit_param_price_checked_rem_i64 == NULL) return "openpit_param_price_checked_rem_i64";
     _fn_openpit_param_price_checked_rem_u64 = (bool (*)(OpenPitParamPrice, uint64_t, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_rem_u64");
     if (_fn_openpit_param_price_checked_rem_u64 == NULL) return "openpit_param_price_checked_rem_u64";
-    _fn_openpit_param_price_checked_rem_f64 = (bool (*)(OpenPitParamPrice, double, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_rem_f64");
-    if (_fn_openpit_param_price_checked_rem_f64 == NULL) return "openpit_param_price_checked_rem_f64";
     _fn_openpit_param_price_checked_neg = (bool (*)(OpenPitParamPrice, OpenPitParamPrice *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_checked_neg");
     if (_fn_openpit_param_price_checked_neg == NULL) return "openpit_param_price_checked_neg";
     _fn_openpit_create_param_quantity_from_string = (bool (*)(OpenPitStringView, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_string");
     if (_fn_openpit_create_param_quantity_from_string == NULL) return "openpit_create_param_quantity_from_string";
-    _fn_openpit_create_param_quantity_from_f64 = (bool (*)(double, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_f64");
-    if (_fn_openpit_create_param_quantity_from_f64 == NULL) return "openpit_create_param_quantity_from_f64";
     _fn_openpit_create_param_quantity_from_int64 = (bool (*)(int64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_int64");
     if (_fn_openpit_create_param_quantity_from_int64 == NULL) return "openpit_create_param_quantity_from_int64";
     _fn_openpit_create_param_quantity_from_uint64 = (bool (*)(uint64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_uint64");
     if (_fn_openpit_create_param_quantity_from_uint64 == NULL) return "openpit_create_param_quantity_from_uint64";
     _fn_openpit_create_param_quantity_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_string_rounded");
     if (_fn_openpit_create_param_quantity_from_string_rounded == NULL) return "openpit_create_param_quantity_from_string_rounded";
-    _fn_openpit_create_param_quantity_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_f64_rounded");
-    if (_fn_openpit_create_param_quantity_from_f64_rounded == NULL) return "openpit_create_param_quantity_from_f64_rounded";
     _fn_openpit_create_param_quantity_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_quantity_from_decimal_rounded");
     if (_fn_openpit_create_param_quantity_from_decimal_rounded == NULL) return "openpit_create_param_quantity_from_decimal_rounded";
-    _fn_openpit_param_quantity_to_f64 = (bool (*)(OpenPitParamQuantity, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_to_f64");
-    if (_fn_openpit_param_quantity_to_f64 == NULL) return "openpit_param_quantity_to_f64";
     _fn_openpit_param_quantity_is_zero = (bool (*)(OpenPitParamQuantity, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_is_zero");
     if (_fn_openpit_param_quantity_is_zero == NULL) return "openpit_param_quantity_is_zero";
     _fn_openpit_param_quantity_compare = (bool (*)(OpenPitParamQuantity, OpenPitParamQuantity, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_compare");
@@ -645,36 +567,24 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_quantity_checked_mul_i64 == NULL) return "openpit_param_quantity_checked_mul_i64";
     _fn_openpit_param_quantity_checked_mul_u64 = (bool (*)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_mul_u64");
     if (_fn_openpit_param_quantity_checked_mul_u64 == NULL) return "openpit_param_quantity_checked_mul_u64";
-    _fn_openpit_param_quantity_checked_mul_f64 = (bool (*)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_mul_f64");
-    if (_fn_openpit_param_quantity_checked_mul_f64 == NULL) return "openpit_param_quantity_checked_mul_f64";
     _fn_openpit_param_quantity_checked_div_i64 = (bool (*)(OpenPitParamQuantity, int64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_div_i64");
     if (_fn_openpit_param_quantity_checked_div_i64 == NULL) return "openpit_param_quantity_checked_div_i64";
     _fn_openpit_param_quantity_checked_div_u64 = (bool (*)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_div_u64");
     if (_fn_openpit_param_quantity_checked_div_u64 == NULL) return "openpit_param_quantity_checked_div_u64";
-    _fn_openpit_param_quantity_checked_div_f64 = (bool (*)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_div_f64");
-    if (_fn_openpit_param_quantity_checked_div_f64 == NULL) return "openpit_param_quantity_checked_div_f64";
     _fn_openpit_param_quantity_checked_rem_i64 = (bool (*)(OpenPitParamQuantity, int64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_rem_i64");
     if (_fn_openpit_param_quantity_checked_rem_i64 == NULL) return "openpit_param_quantity_checked_rem_i64";
     _fn_openpit_param_quantity_checked_rem_u64 = (bool (*)(OpenPitParamQuantity, uint64_t, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_rem_u64");
     if (_fn_openpit_param_quantity_checked_rem_u64 == NULL) return "openpit_param_quantity_checked_rem_u64";
-    _fn_openpit_param_quantity_checked_rem_f64 = (bool (*)(OpenPitParamQuantity, double, OpenPitParamQuantity *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_quantity_checked_rem_f64");
-    if (_fn_openpit_param_quantity_checked_rem_f64 == NULL) return "openpit_param_quantity_checked_rem_f64";
     _fn_openpit_create_param_volume_from_string = (bool (*)(OpenPitStringView, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_string");
     if (_fn_openpit_create_param_volume_from_string == NULL) return "openpit_create_param_volume_from_string";
-    _fn_openpit_create_param_volume_from_f64 = (bool (*)(double, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_f64");
-    if (_fn_openpit_create_param_volume_from_f64 == NULL) return "openpit_create_param_volume_from_f64";
     _fn_openpit_create_param_volume_from_int64 = (bool (*)(int64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_int64");
     if (_fn_openpit_create_param_volume_from_int64 == NULL) return "openpit_create_param_volume_from_int64";
     _fn_openpit_create_param_volume_from_uint64 = (bool (*)(uint64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_uint64");
     if (_fn_openpit_create_param_volume_from_uint64 == NULL) return "openpit_create_param_volume_from_uint64";
     _fn_openpit_create_param_volume_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_string_rounded");
     if (_fn_openpit_create_param_volume_from_string_rounded == NULL) return "openpit_create_param_volume_from_string_rounded";
-    _fn_openpit_create_param_volume_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_f64_rounded");
-    if (_fn_openpit_create_param_volume_from_f64_rounded == NULL) return "openpit_create_param_volume_from_f64_rounded";
     _fn_openpit_create_param_volume_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_volume_from_decimal_rounded");
     if (_fn_openpit_create_param_volume_from_decimal_rounded == NULL) return "openpit_create_param_volume_from_decimal_rounded";
-    _fn_openpit_param_volume_to_f64 = (bool (*)(OpenPitParamVolume, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_to_f64");
-    if (_fn_openpit_param_volume_to_f64 == NULL) return "openpit_param_volume_to_f64";
     _fn_openpit_param_volume_is_zero = (bool (*)(OpenPitParamVolume, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_is_zero");
     if (_fn_openpit_param_volume_is_zero == NULL) return "openpit_param_volume_is_zero";
     _fn_openpit_param_volume_compare = (bool (*)(OpenPitParamVolume, OpenPitParamVolume, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_compare");
@@ -689,36 +599,24 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_volume_checked_mul_i64 == NULL) return "openpit_param_volume_checked_mul_i64";
     _fn_openpit_param_volume_checked_mul_u64 = (bool (*)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_mul_u64");
     if (_fn_openpit_param_volume_checked_mul_u64 == NULL) return "openpit_param_volume_checked_mul_u64";
-    _fn_openpit_param_volume_checked_mul_f64 = (bool (*)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_mul_f64");
-    if (_fn_openpit_param_volume_checked_mul_f64 == NULL) return "openpit_param_volume_checked_mul_f64";
     _fn_openpit_param_volume_checked_div_i64 = (bool (*)(OpenPitParamVolume, int64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_div_i64");
     if (_fn_openpit_param_volume_checked_div_i64 == NULL) return "openpit_param_volume_checked_div_i64";
     _fn_openpit_param_volume_checked_div_u64 = (bool (*)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_div_u64");
     if (_fn_openpit_param_volume_checked_div_u64 == NULL) return "openpit_param_volume_checked_div_u64";
-    _fn_openpit_param_volume_checked_div_f64 = (bool (*)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_div_f64");
-    if (_fn_openpit_param_volume_checked_div_f64 == NULL) return "openpit_param_volume_checked_div_f64";
     _fn_openpit_param_volume_checked_rem_i64 = (bool (*)(OpenPitParamVolume, int64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_rem_i64");
     if (_fn_openpit_param_volume_checked_rem_i64 == NULL) return "openpit_param_volume_checked_rem_i64";
     _fn_openpit_param_volume_checked_rem_u64 = (bool (*)(OpenPitParamVolume, uint64_t, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_rem_u64");
     if (_fn_openpit_param_volume_checked_rem_u64 == NULL) return "openpit_param_volume_checked_rem_u64";
-    _fn_openpit_param_volume_checked_rem_f64 = (bool (*)(OpenPitParamVolume, double, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_volume_checked_rem_f64");
-    if (_fn_openpit_param_volume_checked_rem_f64 == NULL) return "openpit_param_volume_checked_rem_f64";
     _fn_openpit_create_param_cash_flow_from_string = (bool (*)(OpenPitStringView, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_string");
     if (_fn_openpit_create_param_cash_flow_from_string == NULL) return "openpit_create_param_cash_flow_from_string";
-    _fn_openpit_create_param_cash_flow_from_f64 = (bool (*)(double, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_f64");
-    if (_fn_openpit_create_param_cash_flow_from_f64 == NULL) return "openpit_create_param_cash_flow_from_f64";
     _fn_openpit_create_param_cash_flow_from_int64 = (bool (*)(int64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_int64");
     if (_fn_openpit_create_param_cash_flow_from_int64 == NULL) return "openpit_create_param_cash_flow_from_int64";
     _fn_openpit_create_param_cash_flow_from_uint64 = (bool (*)(uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_uint64");
     if (_fn_openpit_create_param_cash_flow_from_uint64 == NULL) return "openpit_create_param_cash_flow_from_uint64";
     _fn_openpit_create_param_cash_flow_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_string_rounded");
     if (_fn_openpit_create_param_cash_flow_from_string_rounded == NULL) return "openpit_create_param_cash_flow_from_string_rounded";
-    _fn_openpit_create_param_cash_flow_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_f64_rounded");
-    if (_fn_openpit_create_param_cash_flow_from_f64_rounded == NULL) return "openpit_create_param_cash_flow_from_f64_rounded";
     _fn_openpit_create_param_cash_flow_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_cash_flow_from_decimal_rounded");
     if (_fn_openpit_create_param_cash_flow_from_decimal_rounded == NULL) return "openpit_create_param_cash_flow_from_decimal_rounded";
-    _fn_openpit_param_cash_flow_to_f64 = (bool (*)(OpenPitParamCashFlow, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_to_f64");
-    if (_fn_openpit_param_cash_flow_to_f64 == NULL) return "openpit_param_cash_flow_to_f64";
     _fn_openpit_param_cash_flow_is_zero = (bool (*)(OpenPitParamCashFlow, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_is_zero");
     if (_fn_openpit_param_cash_flow_is_zero == NULL) return "openpit_param_cash_flow_is_zero";
     _fn_openpit_param_cash_flow_compare = (bool (*)(OpenPitParamCashFlow, OpenPitParamCashFlow, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_compare");
@@ -733,38 +631,26 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_cash_flow_checked_mul_i64 == NULL) return "openpit_param_cash_flow_checked_mul_i64";
     _fn_openpit_param_cash_flow_checked_mul_u64 = (bool (*)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_mul_u64");
     if (_fn_openpit_param_cash_flow_checked_mul_u64 == NULL) return "openpit_param_cash_flow_checked_mul_u64";
-    _fn_openpit_param_cash_flow_checked_mul_f64 = (bool (*)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_mul_f64");
-    if (_fn_openpit_param_cash_flow_checked_mul_f64 == NULL) return "openpit_param_cash_flow_checked_mul_f64";
     _fn_openpit_param_cash_flow_checked_div_i64 = (bool (*)(OpenPitParamCashFlow, int64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_div_i64");
     if (_fn_openpit_param_cash_flow_checked_div_i64 == NULL) return "openpit_param_cash_flow_checked_div_i64";
     _fn_openpit_param_cash_flow_checked_div_u64 = (bool (*)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_div_u64");
     if (_fn_openpit_param_cash_flow_checked_div_u64 == NULL) return "openpit_param_cash_flow_checked_div_u64";
-    _fn_openpit_param_cash_flow_checked_div_f64 = (bool (*)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_div_f64");
-    if (_fn_openpit_param_cash_flow_checked_div_f64 == NULL) return "openpit_param_cash_flow_checked_div_f64";
     _fn_openpit_param_cash_flow_checked_rem_i64 = (bool (*)(OpenPitParamCashFlow, int64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_rem_i64");
     if (_fn_openpit_param_cash_flow_checked_rem_i64 == NULL) return "openpit_param_cash_flow_checked_rem_i64";
     _fn_openpit_param_cash_flow_checked_rem_u64 = (bool (*)(OpenPitParamCashFlow, uint64_t, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_rem_u64");
     if (_fn_openpit_param_cash_flow_checked_rem_u64 == NULL) return "openpit_param_cash_flow_checked_rem_u64";
-    _fn_openpit_param_cash_flow_checked_rem_f64 = (bool (*)(OpenPitParamCashFlow, double, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_rem_f64");
-    if (_fn_openpit_param_cash_flow_checked_rem_f64 == NULL) return "openpit_param_cash_flow_checked_rem_f64";
     _fn_openpit_param_cash_flow_checked_neg = (bool (*)(OpenPitParamCashFlow, OpenPitParamCashFlow *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_cash_flow_checked_neg");
     if (_fn_openpit_param_cash_flow_checked_neg == NULL) return "openpit_param_cash_flow_checked_neg";
     _fn_openpit_create_param_position_size_from_string = (bool (*)(OpenPitStringView, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_string");
     if (_fn_openpit_create_param_position_size_from_string == NULL) return "openpit_create_param_position_size_from_string";
-    _fn_openpit_create_param_position_size_from_f64 = (bool (*)(double, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_f64");
-    if (_fn_openpit_create_param_position_size_from_f64 == NULL) return "openpit_create_param_position_size_from_f64";
     _fn_openpit_create_param_position_size_from_int64 = (bool (*)(int64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_int64");
     if (_fn_openpit_create_param_position_size_from_int64 == NULL) return "openpit_create_param_position_size_from_int64";
     _fn_openpit_create_param_position_size_from_uint64 = (bool (*)(uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_uint64");
     if (_fn_openpit_create_param_position_size_from_uint64 == NULL) return "openpit_create_param_position_size_from_uint64";
     _fn_openpit_create_param_position_size_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_string_rounded");
     if (_fn_openpit_create_param_position_size_from_string_rounded == NULL) return "openpit_create_param_position_size_from_string_rounded";
-    _fn_openpit_create_param_position_size_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_f64_rounded");
-    if (_fn_openpit_create_param_position_size_from_f64_rounded == NULL) return "openpit_create_param_position_size_from_f64_rounded";
     _fn_openpit_create_param_position_size_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_position_size_from_decimal_rounded");
     if (_fn_openpit_create_param_position_size_from_decimal_rounded == NULL) return "openpit_create_param_position_size_from_decimal_rounded";
-    _fn_openpit_param_position_size_to_f64 = (bool (*)(OpenPitParamPositionSize, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_to_f64");
-    if (_fn_openpit_param_position_size_to_f64 == NULL) return "openpit_param_position_size_to_f64";
     _fn_openpit_param_position_size_is_zero = (bool (*)(OpenPitParamPositionSize, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_is_zero");
     if (_fn_openpit_param_position_size_is_zero == NULL) return "openpit_param_position_size_is_zero";
     _fn_openpit_param_position_size_compare = (bool (*)(OpenPitParamPositionSize, OpenPitParamPositionSize, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_compare");
@@ -779,38 +665,26 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_position_size_checked_mul_i64 == NULL) return "openpit_param_position_size_checked_mul_i64";
     _fn_openpit_param_position_size_checked_mul_u64 = (bool (*)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_mul_u64");
     if (_fn_openpit_param_position_size_checked_mul_u64 == NULL) return "openpit_param_position_size_checked_mul_u64";
-    _fn_openpit_param_position_size_checked_mul_f64 = (bool (*)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_mul_f64");
-    if (_fn_openpit_param_position_size_checked_mul_f64 == NULL) return "openpit_param_position_size_checked_mul_f64";
     _fn_openpit_param_position_size_checked_div_i64 = (bool (*)(OpenPitParamPositionSize, int64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_div_i64");
     if (_fn_openpit_param_position_size_checked_div_i64 == NULL) return "openpit_param_position_size_checked_div_i64";
     _fn_openpit_param_position_size_checked_div_u64 = (bool (*)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_div_u64");
     if (_fn_openpit_param_position_size_checked_div_u64 == NULL) return "openpit_param_position_size_checked_div_u64";
-    _fn_openpit_param_position_size_checked_div_f64 = (bool (*)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_div_f64");
-    if (_fn_openpit_param_position_size_checked_div_f64 == NULL) return "openpit_param_position_size_checked_div_f64";
     _fn_openpit_param_position_size_checked_rem_i64 = (bool (*)(OpenPitParamPositionSize, int64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_rem_i64");
     if (_fn_openpit_param_position_size_checked_rem_i64 == NULL) return "openpit_param_position_size_checked_rem_i64";
     _fn_openpit_param_position_size_checked_rem_u64 = (bool (*)(OpenPitParamPositionSize, uint64_t, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_rem_u64");
     if (_fn_openpit_param_position_size_checked_rem_u64 == NULL) return "openpit_param_position_size_checked_rem_u64";
-    _fn_openpit_param_position_size_checked_rem_f64 = (bool (*)(OpenPitParamPositionSize, double, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_rem_f64");
-    if (_fn_openpit_param_position_size_checked_rem_f64 == NULL) return "openpit_param_position_size_checked_rem_f64";
     _fn_openpit_param_position_size_checked_neg = (bool (*)(OpenPitParamPositionSize, OpenPitParamPositionSize *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_position_size_checked_neg");
     if (_fn_openpit_param_position_size_checked_neg == NULL) return "openpit_param_position_size_checked_neg";
     _fn_openpit_create_param_fee_from_string = (bool (*)(OpenPitStringView, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_string");
     if (_fn_openpit_create_param_fee_from_string == NULL) return "openpit_create_param_fee_from_string";
-    _fn_openpit_create_param_fee_from_f64 = (bool (*)(double, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_f64");
-    if (_fn_openpit_create_param_fee_from_f64 == NULL) return "openpit_create_param_fee_from_f64";
     _fn_openpit_create_param_fee_from_int64 = (bool (*)(int64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_int64");
     if (_fn_openpit_create_param_fee_from_int64 == NULL) return "openpit_create_param_fee_from_int64";
     _fn_openpit_create_param_fee_from_uint64 = (bool (*)(uint64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_uint64");
     if (_fn_openpit_create_param_fee_from_uint64 == NULL) return "openpit_create_param_fee_from_uint64";
     _fn_openpit_create_param_fee_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_string_rounded");
     if (_fn_openpit_create_param_fee_from_string_rounded == NULL) return "openpit_create_param_fee_from_string_rounded";
-    _fn_openpit_create_param_fee_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_f64_rounded");
-    if (_fn_openpit_create_param_fee_from_f64_rounded == NULL) return "openpit_create_param_fee_from_f64_rounded";
     _fn_openpit_create_param_fee_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_fee_from_decimal_rounded");
     if (_fn_openpit_create_param_fee_from_decimal_rounded == NULL) return "openpit_create_param_fee_from_decimal_rounded";
-    _fn_openpit_param_fee_to_f64 = (bool (*)(OpenPitParamFee, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_to_f64");
-    if (_fn_openpit_param_fee_to_f64 == NULL) return "openpit_param_fee_to_f64";
     _fn_openpit_param_fee_is_zero = (bool (*)(OpenPitParamFee, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_is_zero");
     if (_fn_openpit_param_fee_is_zero == NULL) return "openpit_param_fee_is_zero";
     _fn_openpit_param_fee_compare = (bool (*)(OpenPitParamFee, OpenPitParamFee, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_compare");
@@ -825,38 +699,26 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_fee_checked_mul_i64 == NULL) return "openpit_param_fee_checked_mul_i64";
     _fn_openpit_param_fee_checked_mul_u64 = (bool (*)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_mul_u64");
     if (_fn_openpit_param_fee_checked_mul_u64 == NULL) return "openpit_param_fee_checked_mul_u64";
-    _fn_openpit_param_fee_checked_mul_f64 = (bool (*)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_mul_f64");
-    if (_fn_openpit_param_fee_checked_mul_f64 == NULL) return "openpit_param_fee_checked_mul_f64";
     _fn_openpit_param_fee_checked_div_i64 = (bool (*)(OpenPitParamFee, int64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_div_i64");
     if (_fn_openpit_param_fee_checked_div_i64 == NULL) return "openpit_param_fee_checked_div_i64";
     _fn_openpit_param_fee_checked_div_u64 = (bool (*)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_div_u64");
     if (_fn_openpit_param_fee_checked_div_u64 == NULL) return "openpit_param_fee_checked_div_u64";
-    _fn_openpit_param_fee_checked_div_f64 = (bool (*)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_div_f64");
-    if (_fn_openpit_param_fee_checked_div_f64 == NULL) return "openpit_param_fee_checked_div_f64";
     _fn_openpit_param_fee_checked_rem_i64 = (bool (*)(OpenPitParamFee, int64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_rem_i64");
     if (_fn_openpit_param_fee_checked_rem_i64 == NULL) return "openpit_param_fee_checked_rem_i64";
     _fn_openpit_param_fee_checked_rem_u64 = (bool (*)(OpenPitParamFee, uint64_t, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_rem_u64");
     if (_fn_openpit_param_fee_checked_rem_u64 == NULL) return "openpit_param_fee_checked_rem_u64";
-    _fn_openpit_param_fee_checked_rem_f64 = (bool (*)(OpenPitParamFee, double, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_rem_f64");
-    if (_fn_openpit_param_fee_checked_rem_f64 == NULL) return "openpit_param_fee_checked_rem_f64";
     _fn_openpit_param_fee_checked_neg = (bool (*)(OpenPitParamFee, OpenPitParamFee *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_fee_checked_neg");
     if (_fn_openpit_param_fee_checked_neg == NULL) return "openpit_param_fee_checked_neg";
     _fn_openpit_create_param_notional_from_string = (bool (*)(OpenPitStringView, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_string");
     if (_fn_openpit_create_param_notional_from_string == NULL) return "openpit_create_param_notional_from_string";
-    _fn_openpit_create_param_notional_from_f64 = (bool (*)(double, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_f64");
-    if (_fn_openpit_create_param_notional_from_f64 == NULL) return "openpit_create_param_notional_from_f64";
     _fn_openpit_create_param_notional_from_int64 = (bool (*)(int64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_int64");
     if (_fn_openpit_create_param_notional_from_int64 == NULL) return "openpit_create_param_notional_from_int64";
     _fn_openpit_create_param_notional_from_uint64 = (bool (*)(uint64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_uint64");
     if (_fn_openpit_create_param_notional_from_uint64 == NULL) return "openpit_create_param_notional_from_uint64";
     _fn_openpit_create_param_notional_from_string_rounded = (bool (*)(OpenPitStringView, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_string_rounded");
     if (_fn_openpit_create_param_notional_from_string_rounded == NULL) return "openpit_create_param_notional_from_string_rounded";
-    _fn_openpit_create_param_notional_from_f64_rounded = (bool (*)(double, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_f64_rounded");
-    if (_fn_openpit_create_param_notional_from_f64_rounded == NULL) return "openpit_create_param_notional_from_f64_rounded";
     _fn_openpit_create_param_notional_from_decimal_rounded = (bool (*)(OpenPitParamDecimal, uint32_t, OpenPitParamRoundingStrategy, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_create_param_notional_from_decimal_rounded");
     if (_fn_openpit_create_param_notional_from_decimal_rounded == NULL) return "openpit_create_param_notional_from_decimal_rounded";
-    _fn_openpit_param_notional_to_f64 = (bool (*)(OpenPitParamNotional, double *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_to_f64");
-    if (_fn_openpit_param_notional_to_f64 == NULL) return "openpit_param_notional_to_f64";
     _fn_openpit_param_notional_is_zero = (bool (*)(OpenPitParamNotional, bool *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_is_zero");
     if (_fn_openpit_param_notional_is_zero == NULL) return "openpit_param_notional_is_zero";
     _fn_openpit_param_notional_compare = (bool (*)(OpenPitParamNotional, OpenPitParamNotional, int8_t *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_compare");
@@ -871,20 +733,14 @@ const char *openpit_native_init(void *handle) {
     if (_fn_openpit_param_notional_checked_mul_i64 == NULL) return "openpit_param_notional_checked_mul_i64";
     _fn_openpit_param_notional_checked_mul_u64 = (bool (*)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_mul_u64");
     if (_fn_openpit_param_notional_checked_mul_u64 == NULL) return "openpit_param_notional_checked_mul_u64";
-    _fn_openpit_param_notional_checked_mul_f64 = (bool (*)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_mul_f64");
-    if (_fn_openpit_param_notional_checked_mul_f64 == NULL) return "openpit_param_notional_checked_mul_f64";
     _fn_openpit_param_notional_checked_div_i64 = (bool (*)(OpenPitParamNotional, int64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_div_i64");
     if (_fn_openpit_param_notional_checked_div_i64 == NULL) return "openpit_param_notional_checked_div_i64";
     _fn_openpit_param_notional_checked_div_u64 = (bool (*)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_div_u64");
     if (_fn_openpit_param_notional_checked_div_u64 == NULL) return "openpit_param_notional_checked_div_u64";
-    _fn_openpit_param_notional_checked_div_f64 = (bool (*)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_div_f64");
-    if (_fn_openpit_param_notional_checked_div_f64 == NULL) return "openpit_param_notional_checked_div_f64";
     _fn_openpit_param_notional_checked_rem_i64 = (bool (*)(OpenPitParamNotional, int64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_rem_i64");
     if (_fn_openpit_param_notional_checked_rem_i64 == NULL) return "openpit_param_notional_checked_rem_i64";
     _fn_openpit_param_notional_checked_rem_u64 = (bool (*)(OpenPitParamNotional, uint64_t, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_rem_u64");
     if (_fn_openpit_param_notional_checked_rem_u64 == NULL) return "openpit_param_notional_checked_rem_u64";
-    _fn_openpit_param_notional_checked_rem_f64 = (bool (*)(OpenPitParamNotional, double, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_notional_checked_rem_f64");
-    if (_fn_openpit_param_notional_checked_rem_f64 == NULL) return "openpit_param_notional_checked_rem_f64";
     _fn_openpit_param_leverage_calculate_margin_required = (bool (*)(OpenPitParamLeverage, OpenPitParamNotional, OpenPitParamNotional *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_leverage_calculate_margin_required");
     if (_fn_openpit_param_leverage_calculate_margin_required == NULL) return "openpit_param_leverage_calculate_margin_required";
     _fn_openpit_param_price_calculate_volume = (bool (*)(OpenPitParamPrice, OpenPitParamQuantity, OpenPitParamVolume *, OpenPitOutParamError))openpit_dlsym(handle, "openpit_param_price_calculate_volume");
@@ -1460,10 +1316,6 @@ bool openpit_create_param_pnl_from_string(OpenPitStringView value, OpenPitParamP
     return _fn_openpit_create_param_pnl_from_string(value, out, out_error);
 }
 
-bool openpit_create_param_pnl_from_f64(double value, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_pnl_from_f64(value, out, out_error);
-}
-
 bool openpit_create_param_pnl_from_int64(int64_t value, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_pnl_from_int64(value, out, out_error);
 }
@@ -1476,16 +1328,8 @@ bool openpit_create_param_pnl_from_string_rounded(OpenPitStringView value, uint3
     return _fn_openpit_create_param_pnl_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_pnl_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_pnl_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_pnl_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_pnl_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_pnl_to_f64(OpenPitParamPnl value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_pnl_to_f64(value, out, out_error);
 }
 
 bool openpit_param_pnl_is_zero(OpenPitParamPnl value, bool * out, OpenPitOutParamError out_error) {
@@ -1516,20 +1360,12 @@ bool openpit_param_pnl_checked_mul_u64(OpenPitParamPnl value, uint64_t multiplie
     return _fn_openpit_param_pnl_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_pnl_checked_mul_f64(OpenPitParamPnl value, double multiplier, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_pnl_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_pnl_checked_div_i64(OpenPitParamPnl value, int64_t divisor, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_pnl_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_pnl_checked_div_u64(OpenPitParamPnl value, uint64_t divisor, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_pnl_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_pnl_checked_div_f64(OpenPitParamPnl value, double divisor, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_pnl_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_pnl_checked_rem_i64(OpenPitParamPnl value, int64_t divisor, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
@@ -1540,20 +1376,12 @@ bool openpit_param_pnl_checked_rem_u64(OpenPitParamPnl value, uint64_t divisor, 
     return _fn_openpit_param_pnl_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_pnl_checked_rem_f64(OpenPitParamPnl value, double divisor, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_pnl_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_pnl_checked_neg(OpenPitParamPnl value, OpenPitParamPnl * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_pnl_checked_neg(value, out, out_error);
 }
 
 bool openpit_create_param_price_from_string(OpenPitStringView value, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_price_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_price_from_f64(double value, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_price_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_price_from_int64(int64_t value, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
@@ -1568,16 +1396,8 @@ bool openpit_create_param_price_from_string_rounded(OpenPitStringView value, uin
     return _fn_openpit_create_param_price_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_price_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_price_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_price_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_price_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_price_to_f64(OpenPitParamPrice value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_price_to_f64(value, out, out_error);
 }
 
 bool openpit_param_price_is_zero(OpenPitParamPrice value, bool * out, OpenPitOutParamError out_error) {
@@ -1608,20 +1428,12 @@ bool openpit_param_price_checked_mul_u64(OpenPitParamPrice value, uint64_t multi
     return _fn_openpit_param_price_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_price_checked_mul_f64(OpenPitParamPrice value, double multiplier, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_price_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_price_checked_div_i64(OpenPitParamPrice value, int64_t divisor, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_price_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_price_checked_div_u64(OpenPitParamPrice value, uint64_t divisor, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_price_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_price_checked_div_f64(OpenPitParamPrice value, double divisor, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_price_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_price_checked_rem_i64(OpenPitParamPrice value, int64_t divisor, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
@@ -1632,20 +1444,12 @@ bool openpit_param_price_checked_rem_u64(OpenPitParamPrice value, uint64_t divis
     return _fn_openpit_param_price_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_price_checked_rem_f64(OpenPitParamPrice value, double divisor, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_price_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_price_checked_neg(OpenPitParamPrice value, OpenPitParamPrice * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_price_checked_neg(value, out, out_error);
 }
 
 bool openpit_create_param_quantity_from_string(OpenPitStringView value, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_quantity_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_quantity_from_f64(double value, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_quantity_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_quantity_from_int64(int64_t value, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
@@ -1660,16 +1464,8 @@ bool openpit_create_param_quantity_from_string_rounded(OpenPitStringView value, 
     return _fn_openpit_create_param_quantity_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_quantity_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_quantity_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_quantity_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_quantity_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_quantity_to_f64(OpenPitParamQuantity value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_quantity_to_f64(value, out, out_error);
 }
 
 bool openpit_param_quantity_is_zero(OpenPitParamQuantity value, bool * out, OpenPitOutParamError out_error) {
@@ -1700,20 +1496,12 @@ bool openpit_param_quantity_checked_mul_u64(OpenPitParamQuantity value, uint64_t
     return _fn_openpit_param_quantity_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_quantity_checked_mul_f64(OpenPitParamQuantity value, double multiplier, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_quantity_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_quantity_checked_div_i64(OpenPitParamQuantity value, int64_t divisor, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_quantity_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_quantity_checked_div_u64(OpenPitParamQuantity value, uint64_t divisor, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_quantity_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_quantity_checked_div_f64(OpenPitParamQuantity value, double divisor, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_quantity_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_quantity_checked_rem_i64(OpenPitParamQuantity value, int64_t divisor, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
@@ -1724,16 +1512,8 @@ bool openpit_param_quantity_checked_rem_u64(OpenPitParamQuantity value, uint64_t
     return _fn_openpit_param_quantity_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_quantity_checked_rem_f64(OpenPitParamQuantity value, double divisor, OpenPitParamQuantity * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_quantity_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_create_param_volume_from_string(OpenPitStringView value, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_volume_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_volume_from_f64(double value, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_volume_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_volume_from_int64(int64_t value, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
@@ -1748,16 +1528,8 @@ bool openpit_create_param_volume_from_string_rounded(OpenPitStringView value, ui
     return _fn_openpit_create_param_volume_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_volume_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_volume_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_volume_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_volume_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_volume_to_f64(OpenPitParamVolume value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_volume_to_f64(value, out, out_error);
 }
 
 bool openpit_param_volume_is_zero(OpenPitParamVolume value, bool * out, OpenPitOutParamError out_error) {
@@ -1788,20 +1560,12 @@ bool openpit_param_volume_checked_mul_u64(OpenPitParamVolume value, uint64_t mul
     return _fn_openpit_param_volume_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_volume_checked_mul_f64(OpenPitParamVolume value, double multiplier, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_volume_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_volume_checked_div_i64(OpenPitParamVolume value, int64_t divisor, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_volume_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_volume_checked_div_u64(OpenPitParamVolume value, uint64_t divisor, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_volume_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_volume_checked_div_f64(OpenPitParamVolume value, double divisor, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_volume_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_volume_checked_rem_i64(OpenPitParamVolume value, int64_t divisor, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
@@ -1812,16 +1576,8 @@ bool openpit_param_volume_checked_rem_u64(OpenPitParamVolume value, uint64_t div
     return _fn_openpit_param_volume_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_volume_checked_rem_f64(OpenPitParamVolume value, double divisor, OpenPitParamVolume * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_volume_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_create_param_cash_flow_from_string(OpenPitStringView value, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_cash_flow_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_cash_flow_from_f64(double value, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_cash_flow_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_cash_flow_from_int64(int64_t value, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
@@ -1836,16 +1592,8 @@ bool openpit_create_param_cash_flow_from_string_rounded(OpenPitStringView value,
     return _fn_openpit_create_param_cash_flow_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_cash_flow_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_cash_flow_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_cash_flow_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_cash_flow_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_cash_flow_to_f64(OpenPitParamCashFlow value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_cash_flow_to_f64(value, out, out_error);
 }
 
 bool openpit_param_cash_flow_is_zero(OpenPitParamCashFlow value, bool * out, OpenPitOutParamError out_error) {
@@ -1876,20 +1624,12 @@ bool openpit_param_cash_flow_checked_mul_u64(OpenPitParamCashFlow value, uint64_
     return _fn_openpit_param_cash_flow_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_cash_flow_checked_mul_f64(OpenPitParamCashFlow value, double multiplier, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_cash_flow_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_cash_flow_checked_div_i64(OpenPitParamCashFlow value, int64_t divisor, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_cash_flow_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_cash_flow_checked_div_u64(OpenPitParamCashFlow value, uint64_t divisor, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_cash_flow_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_cash_flow_checked_div_f64(OpenPitParamCashFlow value, double divisor, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_cash_flow_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_cash_flow_checked_rem_i64(OpenPitParamCashFlow value, int64_t divisor, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
@@ -1900,20 +1640,12 @@ bool openpit_param_cash_flow_checked_rem_u64(OpenPitParamCashFlow value, uint64_
     return _fn_openpit_param_cash_flow_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_cash_flow_checked_rem_f64(OpenPitParamCashFlow value, double divisor, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_cash_flow_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_cash_flow_checked_neg(OpenPitParamCashFlow value, OpenPitParamCashFlow * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_cash_flow_checked_neg(value, out, out_error);
 }
 
 bool openpit_create_param_position_size_from_string(OpenPitStringView value, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_position_size_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_position_size_from_f64(double value, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_position_size_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_position_size_from_int64(int64_t value, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
@@ -1928,16 +1660,8 @@ bool openpit_create_param_position_size_from_string_rounded(OpenPitStringView va
     return _fn_openpit_create_param_position_size_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_position_size_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_position_size_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_position_size_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_position_size_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_position_size_to_f64(OpenPitParamPositionSize value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_position_size_to_f64(value, out, out_error);
 }
 
 bool openpit_param_position_size_is_zero(OpenPitParamPositionSize value, bool * out, OpenPitOutParamError out_error) {
@@ -1968,20 +1692,12 @@ bool openpit_param_position_size_checked_mul_u64(OpenPitParamPositionSize value,
     return _fn_openpit_param_position_size_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_position_size_checked_mul_f64(OpenPitParamPositionSize value, double multiplier, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_position_size_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_position_size_checked_div_i64(OpenPitParamPositionSize value, int64_t divisor, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_position_size_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_position_size_checked_div_u64(OpenPitParamPositionSize value, uint64_t divisor, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_position_size_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_position_size_checked_div_f64(OpenPitParamPositionSize value, double divisor, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_position_size_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_position_size_checked_rem_i64(OpenPitParamPositionSize value, int64_t divisor, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
@@ -1992,20 +1708,12 @@ bool openpit_param_position_size_checked_rem_u64(OpenPitParamPositionSize value,
     return _fn_openpit_param_position_size_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_position_size_checked_rem_f64(OpenPitParamPositionSize value, double divisor, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_position_size_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_position_size_checked_neg(OpenPitParamPositionSize value, OpenPitParamPositionSize * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_position_size_checked_neg(value, out, out_error);
 }
 
 bool openpit_create_param_fee_from_string(OpenPitStringView value, OpenPitParamFee * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_fee_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_fee_from_f64(double value, OpenPitParamFee * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_fee_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_fee_from_int64(int64_t value, OpenPitParamFee * out, OpenPitOutParamError out_error) {
@@ -2020,16 +1728,8 @@ bool openpit_create_param_fee_from_string_rounded(OpenPitStringView value, uint3
     return _fn_openpit_create_param_fee_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_fee_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamFee * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_fee_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_fee_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamFee * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_fee_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_fee_to_f64(OpenPitParamFee value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_fee_to_f64(value, out, out_error);
 }
 
 bool openpit_param_fee_is_zero(OpenPitParamFee value, bool * out, OpenPitOutParamError out_error) {
@@ -2060,20 +1760,12 @@ bool openpit_param_fee_checked_mul_u64(OpenPitParamFee value, uint64_t multiplie
     return _fn_openpit_param_fee_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_fee_checked_mul_f64(OpenPitParamFee value, double multiplier, OpenPitParamFee * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_fee_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_fee_checked_div_i64(OpenPitParamFee value, int64_t divisor, OpenPitParamFee * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_fee_checked_div_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_fee_checked_div_u64(OpenPitParamFee value, uint64_t divisor, OpenPitParamFee * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_fee_checked_div_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_fee_checked_div_f64(OpenPitParamFee value, double divisor, OpenPitParamFee * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_fee_checked_div_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_fee_checked_rem_i64(OpenPitParamFee value, int64_t divisor, OpenPitParamFee * out, OpenPitOutParamError out_error) {
@@ -2084,20 +1776,12 @@ bool openpit_param_fee_checked_rem_u64(OpenPitParamFee value, uint64_t divisor, 
     return _fn_openpit_param_fee_checked_rem_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_fee_checked_rem_f64(OpenPitParamFee value, double divisor, OpenPitParamFee * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_fee_checked_rem_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_fee_checked_neg(OpenPitParamFee value, OpenPitParamFee * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_fee_checked_neg(value, out, out_error);
 }
 
 bool openpit_create_param_notional_from_string(OpenPitStringView value, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_notional_from_string(value, out, out_error);
-}
-
-bool openpit_create_param_notional_from_f64(double value, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_notional_from_f64(value, out, out_error);
 }
 
 bool openpit_create_param_notional_from_int64(int64_t value, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
@@ -2112,16 +1796,8 @@ bool openpit_create_param_notional_from_string_rounded(OpenPitStringView value, 
     return _fn_openpit_create_param_notional_from_string_rounded(value, scale, rounding, out, out_error);
 }
 
-bool openpit_create_param_notional_from_f64_rounded(double value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_create_param_notional_from_f64_rounded(value, scale, rounding, out, out_error);
-}
-
 bool openpit_create_param_notional_from_decimal_rounded(OpenPitParamDecimal value, uint32_t scale, OpenPitParamRoundingStrategy rounding, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
     return _fn_openpit_create_param_notional_from_decimal_rounded(value, scale, rounding, out, out_error);
-}
-
-bool openpit_param_notional_to_f64(OpenPitParamNotional value, double * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_notional_to_f64(value, out, out_error);
 }
 
 bool openpit_param_notional_is_zero(OpenPitParamNotional value, bool * out, OpenPitOutParamError out_error) {
@@ -2152,10 +1828,6 @@ bool openpit_param_notional_checked_mul_u64(OpenPitParamNotional value, uint64_t
     return _fn_openpit_param_notional_checked_mul_u64(value, multiplier, out, out_error);
 }
 
-bool openpit_param_notional_checked_mul_f64(OpenPitParamNotional value, double multiplier, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_notional_checked_mul_f64(value, multiplier, out, out_error);
-}
-
 bool openpit_param_notional_checked_div_i64(OpenPitParamNotional value, int64_t divisor, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_notional_checked_div_i64(value, divisor, out, out_error);
 }
@@ -2164,20 +1836,12 @@ bool openpit_param_notional_checked_div_u64(OpenPitParamNotional value, uint64_t
     return _fn_openpit_param_notional_checked_div_u64(value, divisor, out, out_error);
 }
 
-bool openpit_param_notional_checked_div_f64(OpenPitParamNotional value, double divisor, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_notional_checked_div_f64(value, divisor, out, out_error);
-}
-
 bool openpit_param_notional_checked_rem_i64(OpenPitParamNotional value, int64_t divisor, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_notional_checked_rem_i64(value, divisor, out, out_error);
 }
 
 bool openpit_param_notional_checked_rem_u64(OpenPitParamNotional value, uint64_t divisor, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
     return _fn_openpit_param_notional_checked_rem_u64(value, divisor, out, out_error);
-}
-
-bool openpit_param_notional_checked_rem_f64(OpenPitParamNotional value, double divisor, OpenPitParamNotional * out, OpenPitOutParamError out_error) {
-    return _fn_openpit_param_notional_checked_rem_f64(value, divisor, out, out_error);
 }
 
 bool openpit_param_leverage_calculate_margin_required(OpenPitParamLeverage leverage, OpenPitParamNotional notional, OpenPitParamNotional * out, OpenPitOutParamError out_error) {

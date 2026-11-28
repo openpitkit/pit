@@ -70,8 +70,63 @@ a test is the message a user sees.
   declared in macros. It does not resolve type aliases or implicit exports.
 - `semgrep/financial-types-rust.yml` - domain value types instead of `f64`, no
   raw `Decimal` in a public signature, no numeric casts in policy calculations.
+  Active money rules reject `f32`/`f64` tokens in core parameter code, the C ABI
+  and JS decimal/Leverage bindings, including macro bodies and out-pointers.
+  Leverage's token-rule exemptions are core `from_f64`, `value`, `STEP` and its
+  test module, C ABI `OPENPIT_PARAM_LEVERAGE_STEP`, and JS `value` and `step`.
+  Only `JsLeverage::from_float` is exempt from JS reader checks. Money methods
+  inside Leverage remain guarded. Asset's serde primitive-name list and the JS
+  `parse_safe_integer` signature with `MAX_SAFE_INTEGER` are named exemptions.
+  Member exemptions use four-space indentation and unindented impl braces; `\K`
+  keeps preceding members outside the exempt range. Text matching does not
+  resolve aliases or expand macros; comment/string filtering handles
+  ordinary/raw strings and non-nested block comments, but not nested block
+  comments or character literals. JS also rejects explicit
+  `fromFloat`/`fromFloatRounded` export names, literal float-helper calls and
+  numeric reads through `as_f64`, `unchecked_into_f64`, `require_number`,
+  `Number` or `value_of`, including explicit-path `JsValue::as_f64` calls. A
+  number read is allowed only in an immediate return through
+  `parse_safe_integer`, optionally rendered as decimal input text. The regex
+  recognizes these two return forms with an optional literal error hint;
+  aliases, indirect reads and computed export names need review. Direct
+  `Leverage::from_f64` calls remain allowed. The C generator rule checks literal
+  `DECIMAL_PARAM_*SIGNATURE(S)` tables before header generation; aliased values
+  and computed signatures need review. A C caller can still silently convert a
+  float to an integer argument of `openpit_create_param_<money>_from_int64`: the
+  C++ wrapper deletes those overloads, but the C header cannot prevent C's
+  implicit conversion.
 - `semgrep/financial-types-go.yml` - domain value types instead of `float64` in
-  the Go binding packages.
+  the Go binding packages. Active money rules reject `float32`/`float64` in
+  exported signatures throughout `bindings/go/param/*.go` (excluding tests) and
+  wrappers in every `bindings/go/internal/native/*.go` file (excluding tests).
+  Only `NewLeverageFromFloat32` and `(Leverage) Value` signatures are exempt;
+  Leverage margin calculations remain guarded. Regex signatures do not resolve
+  aliases; comments/strings in signatures can produce hits, and anonymous struct
+  braces end a match. Native wrappers are identified by money names in their
+  name or signature, or by `CalculateMarginRequired`; aliases and renamed
+  helpers without those names need review.
+- `semgrep/financial-types-cpp.yml` - active rejection of `float`/`double` and
+  removed float trait members in all `openpit/param/**/*.hpp` headers. Integer
+  factories, including the deleted `is_floating_point_v<Scalar>` overloads,
+  remain allowed; only Leverage's `Step`, `FromFloat` and `Value` members are
+  exempt. Their ranges use two-space indentation and the class closing brace;
+  `\K` keeps preceding members outside the exemption. Regexes do not resolve
+  aliases or template instantiations and cannot infer newly named `auto`
+  members' types. Ordinary strings and non-nested comments are filtered; raw
+  strings are not parsed.
+- `semgrep/financial-types-python.yml` - active rejection of PyO3 money float
+  factories, `__float__`, float scalar operands and float-reader calls. Text
+  matching reaches macros but does not expand them or resolve aliases; it does
+  not parse nested block comments or raw strings. Only Leverage's exact
+  multiplier factory/getter bodies, float readers, input parser and step
+  constant are exempt. Money arguments inside its impl remain guarded. Helper
+  exemptions require unindented closing braces. `PyFloat` refusal checks remain
+  allowed. All public wrapper `.py` and `.pyi` modules are in scope. Python
+  syntax checks `float` names in the eight money class bodies; the literal
+  `leverage: Leverage | int | float` argument remains allowed. A separate regex
+  rejects literal single-line union annotations naming money and `float`,
+  including quoted annotations; multiline unions, `typing.Union` and aliases
+  need review. Separate Leverage annotations remain allowed.
 - `semgrep/fallbacks-rust.yml` - no unagreed fallback, no catch-all arm over a
   domain enum, no panic on a reachable path.
 - `semgrep/errors-go.yml` - no discarded error, no error checked and then
@@ -106,7 +161,10 @@ a test is the message a user sees.
   functions, check order, and whether the allowlist matches the set of keys
   read.
 - `semgrep/tests/` - regression fixtures for `ci-versions.yml`,
-  `financial-types-rust.yml`, `js-binding-arguments.yml`, `fallbacks-rust.yml`,
+  `financial-types-rust.yml` (Rust and Python generator sources),
+  `financial-types-go.yml` (Go), `financial-types-cpp.yml` (C++),
+  `financial-types-python.yml` (Rust and Python stubs, including quoted wrapper
+  annotations), `js-binding-arguments.yml`, `fallbacks-rust.yml`,
   `async-exceptions-cpp.yml`, `resolve-once-rust.yml`, `naming.yml` and
   `unknown-keys-js.yml`, plus comment-width fixtures for `text-style.yml`.
   `errors-go.yml` has no fixture. `just check-semgrep` runs `semgrep --test`

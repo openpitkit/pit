@@ -611,15 +611,16 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
     /// Throws `PolicyCallbackError` on callback failure. A malformed start-hook
-    /// return has a `TypeError` cause for a missing field or wrong type,
-    /// `RangeError` for an invalid scope, mode, or token value, or `ParamError`
-    /// for an unknown reject code.
+    /// return has a `TypeError` cause for a missing field, wrong type, or a
+    /// fractional or non-finite money number, `RangeError` for an invalid
+    /// scope, mode, or token value, or `ParamError` for an unknown reject code.
     #[wasm_bindgen(js_name = startPreTrade)]
     pub fn start_pre_trade(&self, order: OrderLike) -> Result<JsStartResult, JsValue> {
         let original: JsValue = order.into();
@@ -662,15 +663,18 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
     /// Throws `PolicyCallbackError` on other callback failures. A malformed
-    /// return has a `TypeError` cause for a missing field or wrong type,
-    /// `RangeError` for an invalid scope, mode, or numeric bound, `ParamError`
-    /// for an invalid domain value, or `AssetError` for an invalid asset.
+    /// return has a `TypeError` cause for a missing field, wrong type, or a
+    /// fractional or non-finite money number, `RangeError` for an invalid
+    /// scope, mode, other numeric bound, or a money integer beyond the safe
+    /// range, `ParamError` for an invalid domain value, or `AssetError` for an
+    /// invalid asset.
     #[wasm_bindgen(js_name = executePreTrade)]
     pub fn execute_pre_trade(&self, order: OrderLike) -> Result<JsExecuteResult, JsValue> {
         let original: JsValue = order.into();
@@ -711,15 +715,17 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
     /// Throws `PolicyCallbackError` on callback failure. A malformed return has
-    /// a `TypeError` cause for a missing field or wrong type, `RangeError` for
-    /// an invalid scope, mode, or numeric bound, `ParamError` for an invalid
-    /// domain value, or `AssetError` for an invalid asset.
+    /// a `TypeError` cause for a missing field, wrong type, or a fractional or
+    /// non-finite money number, `RangeError` for an invalid scope, mode, other
+    /// numeric bound, or a money integer beyond the safe range, `ParamError`
+    /// for an invalid domain value, or `AssetError` for an invalid asset.
     #[wasm_bindgen(js_name = applyDropCopy)]
     pub fn apply_drop_copy(&self, order: OrderLike) -> Result<JsDropCopyResult, JsValue> {
         let original: JsValue = order.into();
@@ -745,15 +751,16 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
     /// Throws `PolicyCallbackError` on callback failure. A malformed start-hook
-    /// return has a `TypeError` cause for a missing field or wrong type,
-    /// `RangeError` for an invalid scope, mode, or token value, or `ParamError`
-    /// for an unknown reject code.
+    /// return has a `TypeError` cause for a missing field, wrong type, or a
+    /// fractional or non-finite money number, `RangeError` for an invalid
+    /// scope, mode, or token value, or `ParamError` for an unknown reject code.
     #[wasm_bindgen(js_name = startPreTradeDryRun)]
     pub fn start_pre_trade_dry_run(&self, order: OrderLike) -> Result<JsDryRunReport, JsValue> {
         let original: JsValue = order.into();
@@ -774,15 +781,17 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed order or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed order or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
     /// Throws `PolicyCallbackError` on callback failure. A malformed return has
-    /// a `TypeError` cause for a missing field or wrong type, `RangeError` for
-    /// an invalid scope, mode, or numeric bound, `ParamError` for an invalid
-    /// domain value, or `AssetError` for an invalid asset.
+    /// a `TypeError` cause for a missing field, wrong type, or a fractional or
+    /// non-finite money number, `RangeError` for an invalid scope, mode, other
+    /// numeric bound, or a money integer beyond the safe range, `ParamError`
+    /// for an invalid domain value, or `AssetError` for an invalid asset.
     #[wasm_bindgen(js_name = executePreTradeDryRun)]
     pub fn execute_pre_trade_dry_run(&self, order: OrderLike) -> Result<JsDryRunReport, JsValue> {
         let original: JsValue = order.into();
@@ -804,8 +813,9 @@ impl JsEngine {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed report or field, `RangeError` for an
-    /// unsupported number or enum string, `ParamError` for an invalid domain
+    /// Throws `TypeError` for a malformed report or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range or an unsupported enum string, `ParamError` for an invalid domain
     /// value, `AssetError` for an invalid asset, or `AccountIdError` for an
     /// invalid account identifier. Throws `LifecycleError` when this same
     /// engine is re-entered synchronously from one of its policy callbacks.
@@ -841,14 +851,17 @@ impl JsEngine {
     ///
     /// Throws `AccountIdError` for an invalid account or `TypeError` for a
     /// non-iterable batch. Adjustments may throw `TypeError` for malformed
-    /// shapes, `RangeError` for unsupported numbers or enum strings,
+    /// shapes or fractional or non-finite money numbers, `RangeError` for
+    /// integers beyond the safe range or an unsupported enum strings,
     /// `ParamError` for invalid domain values, or `AssetError` for invalid
     /// assets. Throws `LifecycleError` when this same engine is re-entered
     /// synchronously from one of its policy callbacks. Throws
     /// `PolicyCallbackError` on callback failure. A malformed return has a
-    /// `TypeError` cause for a missing field or wrong type, `RangeError` for an
-    /// invalid scope, mode, or numeric bound, `ParamError` for an invalid
-    /// domain value, or `AssetError` for an invalid outcome asset.
+    /// `TypeError` cause for a missing field, wrong type, or a fractional or
+    /// non-finite money number, `RangeError` for an invalid scope, mode, other
+    /// numeric bound, or a money integer beyond the safe range, `ParamError`
+    /// for an invalid domain value, or `AssetError` for an invalid outcome
+    /// asset.
     #[wasm_bindgen(js_name = applyAccountAdjustment)]
     pub fn apply_account_adjustment(
         &self,
@@ -938,9 +951,10 @@ fn build_report_request(
 /// # Errors
 ///
 /// Throws `TypeError` for a non-iterable batch. Adjustments may throw
-/// `TypeError` for malformed shapes, `RangeError` for unsupported numbers or
-/// enum strings, `ParamError` for invalid domain values, or `AssetError` for
-/// invalid assets.
+/// `TypeError` for malformed shapes or fractional or non-finite money numbers,
+/// `RangeError` for integers beyond the safe range or an unsupported enum
+/// strings, `ParamError` for invalid domain values, or `AssetError` for invalid
+/// assets.
 fn collect_adjustments(
     adjustments: JsValue,
     callback_scope_id: u64,

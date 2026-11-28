@@ -26,10 +26,122 @@
 # working around it at the call site.
 #
 # crates/openpit/src/param holds the domain types themselves and the boundary
-# constructors that convert an external representation into one, so it is out of
-# scope for the signature rules.
+# constructors that convert an exact external representation into one. The
+# general signature rules exclude them; money-no-binary-float-rust guards them.
 
 rules:
+  # Text matching reaches macro_rules! bodies, including FFI out-pointers.
+  # Known limits: no alias resolution or macro expansion. Comment/string
+  # filtering handles ordinary strings, raw strings and non-nested block
+  # comments; nested block comments and character literals are not parsed.
+  # Leverage's own multiplier members and its test module are exempt, not its
+  # money methods. Member ranges use four-space indentation and unindented impl
+  # braces; \K keeps the context prefix out of each exemption. The Asset serde
+  # primitive list names types without using them. JS parse_safe_integer and
+  # MAX_SAFE_INTEGER only classify a number before rejecting fractions.
+  # C cannot prevent implicit float-to-int conversion at an integer factory;
+  # the C++ wrapper deletes those overloads, but a C header cannot do so.
+  - id: money-no-binary-float-rust
+    message: >-
+      Money value types must not expose or compute with f32/f64. Use exact
+      string, decimal or integer construction and integer scalar arithmetic.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: '\bf(?:32|64)\b'
+      - pattern-not-regex: |-
+          (?m)//[^\r\n]*|/\*(?s:.*?)\*/|r(\#*)"(?s:.*?)"\1|"(?:\\[\s\S]|[^"\\])*"
+      - pattern-not-regex: |-
+          \bbool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string\b
+      - pattern-not-regex: |-
+          \bpub\s+const\s+OPENPIT_PARAM_LEVERAGE_STEP\s*:\s*f32\b
+      - pattern-not-regex: |-
+          \bconst\s+MAX_SAFE_INTEGER\s*:\s*f64\b
+      - pattern-not-regex: |-
+          \bpub\(crate\)\s+fn\s+parse_safe_integer\s*\(\s*number:\s*f64(?=\s*[,)])
+      - pattern-not-regex: |-
+          (?ms)^impl Leverage\s*\{(?:(?!^\}).)*?\K^    pub const STEP:\s*f32\s*=\s*0\.1;
+      - pattern-not-regex: |-
+          (?ms)^impl Leverage\s*\{(?:(?!^\}).)*?\K^    pub fn from_f64\(multiplier:\s*f64\)\s*->\s*Result<Self,\s*Error>\s*\{.*?^    \}
+      - pattern-not-regex: |-
+          (?ms)^impl Leverage\s*\{(?:(?!^\}).)*?\K^    pub fn value\(&self\)\s*->\s*f32\s*\{.*?^    \}
+      - pattern-not-regex: |-
+          (?ms)^\#\[cfg\(test\)\]\s*mod tests\s*\{\s*use super::Leverage;.*?^\}
+      - pattern-not-regex: |-
+          (?ms)^impl JsLeverage\s*\{(?:(?!^\}).)*?\K^    pub fn value\(&self\)\s*->\s*f64\s*\{.*?^    \}
+      - pattern-not-regex: |-
+          (?ms)^impl JsLeverage\s*\{(?:(?!^\}).)*?\K^    pub fn step\(\)\s*->\s*f64\s*\{.*?^    \}
+    paths:
+      include:
+        - /crates/openpit/src/param/**
+        - /crates/openpit-ffi/src/param.rs
+        - /bindings/js/src/param/value_types.rs
+        - /bindings/js/src/decimal.rs
+        - /bindings/js/src/param/leverage.rs
+
+  # Read text because wasm-bindgen exports also live in macro_rules! bodies.
+  # Numeric reads must immediately return parse_safe_integer or its text form.
+  # Known limits: literal reader names and these straight-return forms only;
+  # aliases, indirect reads and computed export names need source review.
+  # The number classifier parse_safe_integer is deliberately not a float API.
+  # Only JsLeverage::from_float is exempt from reader checks; its range uses
+  # the same indentation/impl-boundary convention above.
+  # Direct Leverage::from_f64 calls remain allowed.
+  - id: money-no-float-js-route
+    message: >-
+      Money JS exports must not accept fractional numbers or use float
+      arithmetic. Use decimal strings, bigint or safe-integer number routes.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: |-
+          \bjs_name\s*=\s*(?:fromFloatRounded|fromFloat)\b|\b(?:checked_(?:mul|div|rem)_f64|from_f64(?:_rounded)?)\s*\(|\b(?:as|unchecked_into)_f64\b|\brequire_number\s*\(|\bNumber\b|\.value_of\s*\(
+      - pattern-not-regex: |-
+          (?m)//[^\r\n]*|/\*(?s:.*?)\*/|"(?:\\[\s\S]|[^"\\])*"
+      - pattern-not-regex: |-
+          (?x)
+          \bif\s+let\s+Some\((?<NUMBER>\w+)\)\s*=\s*[^;{}\r\n]*\.as_f64\(\)\s*\{
+            \s*return\s+
+            (?:
+              parse_safe_integer\(\s*\k<NUMBER>\s*(?:,\s*"(?:\\[\s\S]|[^"\\])*"\s*,?)?\s*\)\s*;
+              | Ok\s*\(\s*DecimalInput::Text\s*\(\s*
+                  parse_safe_integer\(\s*\k<NUMBER>\s*(?:,\s*"(?:\\[\s\S]|[^"\\])*"\s*,?)?\s*\)
+                  \?\s*\.to_string\(\)\s*,?\s*\)\s*\)\s*;
+            )
+            \s*\}
+      # Exclude only the let binding name; its initializer remains checked.
+      - pattern-not-regex: '\blet\s+(?:mut\s+)?(?:as|unchecked_into)_f64\b'
+      - pattern-not-regex: '\bLeverage::from_f64\s*\('
+      - pattern-not-regex: |-
+          (?ms)^impl JsLeverage\s*\{(?:(?!^\}).)*?\K^    \#\[wasm_bindgen\(js_name\s*=\s*fromFloat\)\]\s*pub fn from_float\(\s*\#\[wasm_bindgen\(unchecked_param_type\s*=\s*"number"\)\]\s*value:\s*JsValue,\s*\)\s*->\s*Result<JsLeverage,\s*JsValue>\s*\{.*?^    \}
+    paths:
+      include:
+        - /bindings/js/src/param/value_types.rs
+        - /bindings/js/src/decimal.rs
+        - /bindings/js/src/param/leverage.rs
+
+  # Python syntax sees annotated signature tables. Guard the source of the
+  # generated headers, including f64 and *mut f64 before C type translation.
+  # Known limits: literal DECIMAL_PARAM_*SIGNATURE(S) tables only;
+  # aliased values and computed signatures need source review.
+  - id: money-no-float-c-generator
+    message: >-
+      Money C signatures must not contain float/double or f32/f64, including
+      out-pointers. Use string, decimal or int64/uint64 routes instead.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: $TABLE = $SIGNATURE
+      - metavariable-regex:
+          metavariable: $TABLE
+          regex: '^DECIMAL_PARAM_\w*SIGNATURES?$'
+      - metavariable-regex:
+          metavariable: $SIGNATURE
+          regex: '(?s).*\b(?:f32|f64|double|float)\b'
+    paths:
+      include:
+        - /scripts/_generate_api_c_h.py
+
   - id: financial-value-must-use-domain-type
     message: >-
       Financial values use a domain type (Price, Pnl, Volume, Quantity, ...),

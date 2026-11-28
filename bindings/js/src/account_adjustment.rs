@@ -180,8 +180,9 @@ impl JsAdjustmentAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = delta)]
     pub fn delta(value: PositionSizeLike) -> Result<JsAdjustmentAmount, JsValue> {
         let size = resolve_position_size(value.into())?;
@@ -196,8 +197,9 @@ impl JsAdjustmentAmount {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(js_name = absolute)]
     pub fn absolute(value: PositionSizeLike) -> Result<JsAdjustmentAmount, JsValue> {
         let size = resolve_position_size(value.into())?;
@@ -400,8 +402,9 @@ impl JsAccountAdjustmentBalanceOperation {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = averageEntryPrice)]
     pub fn set_average_entry_price(&mut self, value: OptionalPriceLike) -> Result<(), JsValue> {
         self.average_entry_price = resolve_optional_price(value.into())?;
@@ -612,8 +615,9 @@ impl JsAccountAdjustmentPositionOperation {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = averageEntryPrice)]
     pub fn set_average_entry_price(&mut self, value: OptionalPriceLike) -> Result<(), JsValue> {
         self.average_entry_price = resolve_optional_price(value.into())?;
@@ -709,8 +713,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = balanceUpper)]
     pub fn set_balance_upper(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.balance_upper = resolve_optional_position_size(value.into())?;
@@ -727,8 +732,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = balanceLower)]
     pub fn set_balance_lower(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.balance_lower = resolve_optional_position_size(value.into())?;
@@ -745,8 +751,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = heldUpper)]
     pub fn set_held_upper(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.held_upper = resolve_optional_position_size(value.into())?;
@@ -763,8 +770,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = heldLower)]
     pub fn set_held_lower(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.held_lower = resolve_optional_position_size(value.into())?;
@@ -781,8 +789,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = incomingUpper)]
     pub fn set_incoming_upper(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.incoming_upper = resolve_optional_position_size(value.into())?;
@@ -799,8 +808,9 @@ impl JsAccountAdjustmentBounds {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type, `RangeError` for an
-    /// unsupported number, or `ParamError` for an invalid domain value.
+    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
+    /// money number, `RangeError` for an integer beyond the safe range, or
+    /// `ParamError` for an invalid domain value.
     #[wasm_bindgen(setter, js_name = incomingLower)]
     pub fn set_incoming_lower(&mut self, value: OptionalPositionSizeLike) -> Result<(), JsValue> {
         self.incoming_lower = resolve_optional_position_size(value.into())?;
@@ -934,8 +944,9 @@ impl JsAccountAdjustment {
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a malformed group or field, `RangeError` for an
-    /// unsupported numeric bound, or `ParamError` for an invalid bound.
+    /// Throws `TypeError` for a malformed group or field or a fractional or
+    /// non-finite money number, `RangeError` for an integer beyond the safe
+    /// range, or `ParamError` for an invalid bound.
     #[wasm_bindgen(setter, js_name = bounds)]
     pub fn set_bounds(&mut self, value: AccountAdjustmentBoundsLike) -> Result<(), JsValue> {
         self.bounds = coerce_bounds(value.into())?;
@@ -1084,8 +1095,9 @@ fn coerce_amount(value: JsValue) -> Result<Option<JsAccountAdjustmentAmount>, Js
 ///
 /// # Errors
 ///
-/// Throws `TypeError` for a malformed group or field, `RangeError` for an
-/// unsupported numeric bound, or `ParamError` for an invalid bound.
+/// Throws `TypeError` for a malformed group or field or a fractional or
+/// non-finite money number, `RangeError` for an integer beyond the safe range,
+/// or `ParamError` for an invalid bound.
 fn coerce_bounds(value: JsValue) -> Result<Option<JsAccountAdjustmentBounds>, JsValue> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
@@ -1213,8 +1225,9 @@ impl JsAccountAdjustment {
     ///
     /// # Errors
     ///
-    /// Adjustments may throw `TypeError` for malformed shapes, `RangeError` for
-    /// unsupported numbers or enum strings, `ParamError` for invalid domain
+    /// Adjustments may throw `TypeError` for malformed shapes or fractional or
+    /// non-finite money numbers, `RangeError` for integers beyond the safe
+    /// range or an unsupported enum strings, `ParamError` for invalid domain
     /// values, or `AssetError` for invalid assets.
     pub(crate) fn coerce(value: JsValue) -> Result<JsAccountAdjustment, JsValue> {
         if let Some(cloned) = clone_wrapper_value(&value)? {

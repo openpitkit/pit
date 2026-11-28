@@ -26,7 +26,6 @@ var (
 	ErrDivisionByZero  = native.ErrDivisionByZero
 	ErrOverflow        = native.ErrOverflow
 	ErrUnderflow       = native.ErrUnderflow
-	ErrInvalidFloat    = native.ErrInvalidFloat
 	ErrInvalidFormat   = native.ErrInvalidFormat
 	ErrInvalidPrice    = native.ErrInvalidPrice
 	ErrInvalidLeverage = native.ErrInvalidLeverage

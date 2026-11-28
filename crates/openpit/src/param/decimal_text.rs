@@ -71,19 +71,6 @@ pub(super) fn parse_rounded(
         })
 }
 
-/// Use the shortest round-trip digits instead of quantizing to Decimal first.
-pub(super) fn round_float(
-    value: f64,
-    scale: u32,
-    strategy: RoundingStrategy,
-    param: ParamKind,
-) -> Result<Decimal, Error> {
-    if !value.is_finite() {
-        return Err(Error::InvalidFloat);
-    }
-    parse_rounded(&format!("{value:e}"), scale, strategy, param).map_err(|_| Error::InvalidFloat)
-}
-
 /// Decimal text split into borrowed parts.
 ///
 /// The value is `(-1)^negative * C * 10^exponent`, where `C` is the integer

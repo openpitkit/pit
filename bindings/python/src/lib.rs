@@ -91,7 +91,6 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyModule, PyString};
-use rust_decimal::prelude::ToPrimitive;
 
 create_exception!(openpit, RejectError, PyException);
 create_exception!(openpit, ParamError, PyValueError);
@@ -6872,37 +6871,10 @@ macro_rules! impl_decimal_pymethods {
             }
 
             #[staticmethod]
-            /// WARNING:
-            /// float values are inherently imprecise.
-            /// Use decimal/string inputs for external monetary data.
-            fn from_float(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                Ok(Self {
-                    inner: <$domain>::from_f64(python_float(value, $py_name)?)
-                        .map_err(create_param_error)?,
-                })
-            }
-
-            #[staticmethod]
             fn from_string_rounded(value: &str, scale: u32, strategy: &str) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_str_rounded(
                         value,
-                        scale,
-                        parse_rounding_strategy(strategy)?,
-                    )
-                    .map_err(create_param_error)?,
-                })
-            }
-
-            #[staticmethod]
-            fn from_float_rounded(
-                value: &Bound<'_, PyAny>,
-                scale: u32,
-                strategy: &str,
-            ) -> PyResult<Self> {
-                Ok(Self {
-                    inner: <$domain>::from_f64_rounded(
-                        python_float(value, $py_name)?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
@@ -6970,15 +6942,6 @@ macro_rules! impl_decimal_pymethods {
                 !self.inner.is_zero()
             }
 
-            /// WARNING:
-            /// float values are inherently imprecise.
-            /// Use decimal/string inputs for external monetary data.
-            fn __float__(&self) -> PyResult<f64> {
-                self.inner.to_decimal().to_f64().ok_or_else(|| {
-                    PyValueError::new_err(format!("{} cannot be represented as float", $py_name))
-                })
-            }
-
             fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
                 let py = other.py();
                 if let Ok(other) = other.extract::<PyRef<'_, $py_type>>() {
@@ -7031,10 +6994,6 @@ macro_rules! impl_decimal_pymethods {
                             .inner
                             .checked_mul_u64(v)
                             .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_mul_f64(v)
-                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7057,10 +7016,6 @@ macro_rules! impl_decimal_pymethods {
                             .inner
                             .checked_div_u64(v)
                             .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_div_f64(v)
-                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7078,10 +7033,6 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_rem_u64(v)
-                            .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_rem_f64(v)
                             .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
@@ -7145,37 +7096,10 @@ macro_rules! impl_decimal_pymethods {
             }
 
             #[staticmethod]
-            /// WARNING:
-            /// float values are inherently imprecise.
-            /// Use decimal/string inputs for external monetary data.
-            fn from_float(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-                Ok(Self {
-                    inner: <$domain>::from_f64(python_float(value, $py_name)?)
-                        .map_err(create_param_error)?,
-                })
-            }
-
-            #[staticmethod]
             fn from_string_rounded(value: &str, scale: u32, strategy: &str) -> PyResult<Self> {
                 Ok(Self {
                     inner: <$domain>::from_str_rounded(
                         value,
-                        scale,
-                        parse_rounding_strategy(strategy)?,
-                    )
-                    .map_err(create_param_error)?,
-                })
-            }
-
-            #[staticmethod]
-            fn from_float_rounded(
-                value: &Bound<'_, PyAny>,
-                scale: u32,
-                strategy: &str,
-            ) -> PyResult<Self> {
-                Ok(Self {
-                    inner: <$domain>::from_f64_rounded(
-                        python_float(value, $py_name)?,
                         scale,
                         parse_rounding_strategy(strategy)?,
                     )
@@ -7243,15 +7167,6 @@ macro_rules! impl_decimal_pymethods {
                 !self.inner.is_zero()
             }
 
-            /// WARNING:
-            /// float values are inherently imprecise.
-            /// Use decimal/string inputs for external monetary data.
-            fn __float__(&self) -> PyResult<f64> {
-                self.inner.to_decimal().to_f64().ok_or_else(|| {
-                    PyValueError::new_err(format!("{} cannot be represented as float", $py_name))
-                })
-            }
-
             fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
                 let py = other.py();
                 if let Ok(other) = other.extract::<PyRef<'_, $py_type>>() {
@@ -7304,10 +7219,6 @@ macro_rules! impl_decimal_pymethods {
                             .inner
                             .checked_mul_u64(v)
                             .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_mul_f64(v)
-                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7330,10 +7241,6 @@ macro_rules! impl_decimal_pymethods {
                             .inner
                             .checked_div_u64(v)
                             .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_div_f64(v)
-                            .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
                 }
@@ -7351,10 +7258,6 @@ macro_rules! impl_decimal_pymethods {
                         ScalarOperand::U64(v) => self
                             .inner
                             .checked_rem_u64(v)
-                            .map_err(create_param_error)?,
-                        ScalarOperand::F64(v) => self
-                            .inner
-                            .checked_rem_f64(v)
                             .map_err(create_param_error)?,
                     };
                     return Ok(Py::new(py, Self { inner: result })?.into_any());
@@ -9962,7 +9865,7 @@ where
     }
 }
 
-/// Reads the argument of an explicit float factory through the float
+/// Reads the argument of the explicit leverage float factory through the float
 /// protocol: a `float`, or any other object it reads, such as an `int` or a
 /// `fractions.Fraction`.
 ///
@@ -9981,14 +9884,18 @@ fn python_float(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult<f64> {
 }
 
 /// Reads an integer - an `int`, an `int` subclass or an `__index__` object -
-/// for a decimal type, and `None` for an object that does not implement
-/// `__index__`.
+/// for a decimal type. Returns `None` for a float (subclasses included) or
+/// for an object that does not implement `__index__`.
 ///
 /// Raises `TypeError` for `bool`, which is an `int` subclass, and `ParamError`
 /// for an integer outside the core decimal range, with the code the core gives
 /// that integer as text. An exception raised by `__index__` itself reaches the
 /// caller unchanged.
 fn extract_python_integer(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult<Option<i128>> {
+    if value.is_instance_of::<PyFloat>() {
+        return Ok(None);
+    }
+
     python_index(value, type_name, || {
         create_param_error_with_code(
             format!("{type_name} integer is outside the core decimal range"),
@@ -9997,9 +9904,9 @@ fn extract_python_integer(value: &Bound<'_, PyAny>, type_name: &str) -> PyResult
     })
 }
 
-/// Returns the value of a Python `float`, subclasses included, and `None`
-/// for any other object: an object that only implements `__float__`, such
-/// as `fractions.Fraction`, is never read through a float.
+/// Reads a leverage multiplier from a Python `float`, subclasses included,
+/// or returns `None` for any other object: an object that only implements
+/// `__float__`, such as `fractions.Fraction`, is never read through a float.
 fn extract_python_float(value: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
     if !value.is_instance_of::<PyFloat>() {
         return Ok(None);
@@ -10063,7 +9970,6 @@ fn is_decimal_param_type(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 enum ScalarOperand {
     I64(i64),
     U64(u64),
-    F64(f64),
 }
 
 fn extract_scalar_operand(value: &Bound<'_, PyAny>) -> PyResult<Option<ScalarOperand>> {
@@ -10089,14 +9995,6 @@ fn extract_scalar_operand(value: &Bound<'_, PyAny>) -> PyResult<Option<ScalarOpe
             "integer operand is out of range for i64/u64".to_owned(),
             ErrorCode::Overflow,
         ));
-    }
-
-    if is_python_decimal(value)? {
-        return Ok(None);
-    }
-
-    if let Some(number) = extract_python_float(value)? {
-        return Ok(Some(ScalarOperand::F64(number)));
     }
 
     Ok(None)
@@ -10158,7 +10056,7 @@ macro_rules! define_typed_decimal_input_parser {
                 return $parse_fn(python_decimal_text(value, $type_name)?.to_str()?);
             }
 
-            let error_message = format!("{0} must be a Decimal, str, int, or float", $type_name);
+            let error_message = format!("{0} must be a Decimal, str, or int", $type_name);
 
             if is_other_decimal_param_type(value, $type_name)? {
                 return Err(PyTypeError::new_err(error_message));
@@ -10174,16 +10072,10 @@ macro_rules! define_typed_decimal_input_parser {
                 return $parse_fn(text.to_str()?);
             }
 
-            // An object that is not an integer goes on to the float check
-            // below. An integer outside the core decimal range, or an
-            // exception raised by `__index__` itself, reaches the caller
-            // unchanged.
+            // An integer outside the core decimal range, or an exception
+            // raised by `__index__` itself, reaches the caller unchanged.
             if let Some(number) = extract_python_integer(value, $type_name)? {
                 return $parse_fn(&number.to_string());
-            }
-
-            if let Some(number) = extract_python_float(value)? {
-                return $parse_fn(&format!("{number}"));
             }
 
             Err(PyTypeError::new_err(error_message))

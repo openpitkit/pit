@@ -14,9 +14,9 @@ def test_order_operation_accepts_keyword_arguments_and_numeric_variants() -> Non
             "USD",
         ),
         side=openpit.param.Side.BUY,
-        trade_amount=openpit.param.TradeAmount.quantity(10.5),
+        trade_amount=openpit.param.TradeAmount.quantity("10.5"),
         account_id=_ACCOUNT_ID,
-        price=openpit.param.Price(185.0),
+        price=openpit.param.Price("185"),
     )
     order = openpit.Order(operation=op)
 

@@ -90,23 +90,6 @@ func NewPriceFromUint64(v uint64) (Price, error) {
 	return NewPriceFromHandle(nativeValue), nil
 }
 
-// NewPriceFromFloat constructs a Price from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPriceFromString or NewPriceFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func NewPriceFromFloat(v float64) (Price, error) {
-	nativeValue, err := native.CreateParamPriceFromF64(v)
-	if err != nil {
-		return Price{}, err
-	}
-	return NewPriceFromHandle(nativeValue), nil
-}
-
 // NewPriceFromHandle creates a Price from a native handle.
 func NewPriceFromHandle(v native.ParamPrice) Price {
 	return Price{native: v}
@@ -135,16 +118,6 @@ func NewPriceFromStringRounded(
 	return NewPriceFromHandle(nativeValue), nil
 }
 
-// NewPriceFromFloatRounded creates a Price from a float64, rounded to the given
-// scale.
-func NewPriceFromFloatRounded(v float64, scale uint32, strategy RoundingStrategy) (Price, error) {
-	nativeValue, err := native.CreateParamPriceFromF64Rounded(v, scale, strategy.native())
-	if err != nil {
-		return Price{}, err
-	}
-	return NewPriceFromHandle(nativeValue), nil
-}
-
 // NewPriceFromDecimalRounded rounds the original coefficient once.
 func NewPriceFromDecimalRounded(
 	v decimal.Decimal,
@@ -162,23 +135,6 @@ func (v Price) Decimal() decimal.Decimal {
 // Handle returns the underlying native handle.
 func (v Price) Handle() native.ParamPrice {
 	return v.native
-}
-
-// Float returns the value as a float64.
-//
-// NewPriceFromFloat constructs a Price from a float64 value.
-//
-// WARNING: float64 values are inherently imprecise. The same numeric literal
-// interpreted as float64 can differ by one ULP from its string representation
-// and may produce different values on different platforms or compilers.
-// DO NOT use for monetary data received from external systems - prefer
-// NewPriceFromString or NewPriceFromDecimal. This constructor is provided
-// for parity and test convenience only; cross-platform determinism is NOT
-// guaranteed when construction goes through float64.
-func (v Price) Float() float64 {
-	// invariant: native value already validated on construction; conversion cannot
-	// fail.
-	return newParamValueOrPanic(native.ParamPriceToF64(v.native))
 }
 
 // String returns the decimal string representation of the price.
@@ -254,15 +210,6 @@ func (v Price) CheckedMulUint(scalar uint64) (Price, error) {
 	return NewPriceFromHandle(result), nil
 }
 
-// CheckedMulFloat returns v * scalar or an error on overflow.
-func (v Price) CheckedMulFloat(scalar float64) (Price, error) {
-	result, err := native.ParamPriceCheckedMulF64(v.native, scalar)
-	if err != nil {
-		return Price{}, err
-	}
-	return NewPriceFromHandle(result), nil
-}
-
 // CheckedDivInt returns v / divisor or an error on division by zero or
 // overflow.
 func (v Price) CheckedDivInt(divisor int64) (Price, error) {
@@ -282,16 +229,6 @@ func (v Price) CheckedDivUint(divisor uint64) (Price, error) {
 	return NewPriceFromHandle(result), nil
 }
 
-// CheckedDivFloat returns v / divisor or an error on division by zero or
-// overflow.
-func (v Price) CheckedDivFloat(divisor float64) (Price, error) {
-	result, err := native.ParamPriceCheckedDivF64(v.native, divisor)
-	if err != nil {
-		return Price{}, err
-	}
-	return NewPriceFromHandle(result), nil
-}
-
 // CheckedRemInt returns v % divisor or an error on division by zero.
 func (v Price) CheckedRemInt(divisor int64) (Price, error) {
 	result, err := native.ParamPriceCheckedRemI64(v.native, divisor)
@@ -304,15 +241,6 @@ func (v Price) CheckedRemInt(divisor int64) (Price, error) {
 // CheckedRemUint returns v % divisor or an error on division by zero.
 func (v Price) CheckedRemUint(divisor uint64) (Price, error) {
 	result, err := native.ParamPriceCheckedRemU64(v.native, divisor)
-	if err != nil {
-		return Price{}, err
-	}
-	return NewPriceFromHandle(result), nil
-}
-
-// CheckedRemFloat returns v % divisor or an error on division by zero.
-func (v Price) CheckedRemFloat(divisor float64) (Price, error) {
-	result, err := native.ParamPriceCheckedRemF64(v.native, divisor)
 	if err != nil {
 		return Price{}, err
 	}

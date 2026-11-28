@@ -260,9 +260,11 @@ impl JsRequest {
     /// Throws `LifecycleError` when the request has already been executed or
     /// this request's owning engine is re-entered from one of its callbacks.
     /// Throws `PolicyCallbackError` on other callback failures. A malformed
-    /// return has a `TypeError` cause for a missing field or wrong type,
-    /// `RangeError` for an invalid scope, mode, or numeric bound, `ParamError`
-    /// for an invalid domain value, or `AssetError` for an invalid asset.
+    /// return has a `TypeError` cause for a missing field, wrong type, or a
+    /// fractional or non-finite money number, `RangeError` for an invalid
+    /// scope, mode, other numeric bound, or a money integer beyond the safe
+    /// range, `ParamError` for an invalid domain value, or `AssetError` for an
+    /// invalid asset.
     #[wasm_bindgen(js_name = execute)]
     pub fn execute(&self) -> Result<JsExecuteResult, JsValue> {
         let callback_scope = CallbackErrorScope::capture(self.callback_scope_id)?;

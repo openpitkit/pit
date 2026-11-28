@@ -1,0 +1,45 @@
+# Copyright The Pit Project Owners. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Please see https://openpit.dev and the OWNERS file for details.
+
+# Known limits: text tokens and the removed auto trait member names, not type
+# aliases, template instantiations or newly named inferred float members.
+# Ordinary strings and non-nested comments are filtered; raw strings are not.
+# Deleted is_floating_point_v<Scalar> integer overloads contain no float type
+# token and remain allowed. All param headers are checked; only Leverage's
+# Step, FromFloat and Value are exempt. Member ranges use the current two-space
+# indentation and class closing brace; \K keeps the prefix out of the exemption.
+rules:
+  - id: money-no-float-cpp
+    message: >-
+      Money C++ APIs and traits must not expose float/double. Use FromString,
+      FromDecimal, FromInt64/FromUint64 and integer scalar methods instead.
+    severity: ERROR
+    languages: [generic]
+    patterns:
+      - pattern-regex: |-
+          \b(?:double|float)\b|\b(?:FromDouble(?:Rounded)?|ToDouble|Checked(?:Mul|Div|Rem)Float)\b|\bopenpit_(?:create_)?param_(?:price|quantity|volume|position_size|pnl|fee|cash_flow|notional)_\w*f64\w*\b
+      - pattern-not-regex: |-
+          (?m)//[^\r\n]*|/\*(?s:.*?)\*/|"(?:\\[\s\S]|[^"\\])*"
+      - pattern-not-regex: |-
+          (?ms)^class Leverage(?:\s+final)?\s*\{(?:(?!^\};).)*?\K^  static constexpr float Step\s*=\s*0\.1F;
+      - pattern-not-regex: |-
+          (?ms)^class Leverage(?:\s+final)?\s*\{(?:(?!^\};).)*?\K^  \[\[nodiscard\]\]\s*static Leverage FromFloat\(float multiplier\)\s*\{.*?^  \}
+      - pattern-not-regex: |-
+          (?ms)^class Leverage(?:\s+final)?\s*\{(?:(?!^\};).)*?\K^  \[\[nodiscard\]\]\s*constexpr float Value\(\)\s*const noexcept\s*\{.*?^  \}
+    paths:
+      include:
+        - /bindings/cpp/include/openpit/param/**/*.hpp

@@ -37,8 +37,6 @@ pub enum OpenPitParamErrorCode {
     Overflow = openpit::param::ErrorCode::Overflow as u32,
     /// Arithmetic underflow.
     Underflow = openpit::param::ErrorCode::Underflow as u32,
-    /// Invalid float value.
-    InvalidFloat = openpit::param::ErrorCode::InvalidFloat as u32,
     /// Invalid textual format.
     InvalidFormat = openpit::param::ErrorCode::InvalidFormat as u32,
     /// Invalid price value.
@@ -103,7 +101,6 @@ pub fn consume_param_error_with_code(out_error: OpenPitOutParamError, code: open
         openpit::param::ErrorCode::DivisionByZero => OpenPitParamErrorCode::DivisionByZero,
         openpit::param::ErrorCode::Overflow => OpenPitParamErrorCode::Overflow,
         openpit::param::ErrorCode::Underflow => OpenPitParamErrorCode::Underflow,
-        openpit::param::ErrorCode::InvalidFloat => OpenPitParamErrorCode::InvalidFloat,
         openpit::param::ErrorCode::InvalidFormat => OpenPitParamErrorCode::InvalidFormat,
         openpit::param::ErrorCode::InvalidPrice => OpenPitParamErrorCode::InvalidPrice,
         openpit::param::ErrorCode::InvalidLeverage => OpenPitParamErrorCode::InvalidLeverage,

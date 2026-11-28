@@ -19,7 +19,6 @@ package param
 
 import (
 	"errors"
-	"math"
 	"testing"
 	"unsafe"
 
@@ -152,29 +151,6 @@ func TestPositionSizeFromIntAndUint(t *testing.T) {
 	}
 }
 
-func TestPositionSizeFromFloat(t *testing.T) {
-	t.Parallel()
-
-	value, err := NewPositionSizeFromFloat(12.5)
-	if err != nil {
-		t.Fatalf("NewPositionSizeFromFloat(12.5) error = %v", err)
-	}
-	if got := value.String(); got != "12.5" {
-		t.Fatalf("String() = %q, want %q", got, "12.5")
-	}
-
-	for _, input := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
-		t.Run("invalid", func(t *testing.T) {
-			t.Parallel()
-
-			_, gotErr := NewPositionSizeFromFloat(input)
-			if gotErr == nil {
-				t.Fatalf("NewPositionSizeFromFloat(%v) error = nil, want non-nil", input)
-			}
-		})
-	}
-}
-
 func TestPositionSizeFromDecimal(t *testing.T) {
 	t.Parallel()
 
@@ -232,12 +208,6 @@ func TestPositionSizeRoundedConstructors(t *testing.T) {
 			name: "string",
 			call: func(strategy RoundingStrategy) (PositionSize, error) {
 				return NewPositionSizeFromStringRounded("1.25", 1, strategy)
-			},
-		},
-		{
-			name: "float",
-			call: func(strategy RoundingStrategy) (PositionSize, error) {
-				return NewPositionSizeFromFloatRounded(1.25, 1, strategy)
 			},
 		},
 		{
@@ -331,12 +301,6 @@ func TestPositionSizeAccessors(t *testing.T) {
 
 	if got := value.String(); got != positionSizeCanonicalValue {
 		t.Fatalf("String() = %q, want %q", got, positionSizeCanonicalValue)
-	}
-
-	const epsilon = 1e-9
-	wantFloat := 54.321
-	if got := value.Float(); math.Abs(got-wantFloat) > epsilon {
-		t.Fatalf("Float() = %.12f, want %.12f (eps=%g)", got, wantFloat, epsilon)
 	}
 }
 
