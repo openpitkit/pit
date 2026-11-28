@@ -43,29 +43,23 @@ func (noGroupInfo) AccountGroup() optional.Option[param.AccountGroupID] {
 // If this file changes, update every linked documentation snippet.
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Pushing and Reading Quotes
-func TestExampleWikiMarketDataPushAndRead(t *testing.T) {
+func TestExampleWikiMarketDataPushAndRead(_ *testing.T) {
 	service, err := NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer service.Close()
 
-	aapl, err := param.NewAsset("AAPL")
-	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
-	}
-	usd, err := param.NewAsset("USD")
-	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
-	}
+	aapl, _ := param.NewAsset("AAPL")
+	usd, _ := param.NewAsset("USD")
 	instrument := param.NewInstrument(aapl, usd)
 
 	aaplID, err := service.Register(instrument)
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 
 	// Publish a full snapshot into the default ("everyone-else") bucket.
@@ -79,7 +73,7 @@ func TestExampleWikiMarketDataPushAndRead(t *testing.T) {
 		marketdata.NewQuote().WithMark(mark).WithBid(bid).WithAsk(ask),
 		quoteSourceAge,
 	); err != nil {
-		t.Fatalf("Push() error = %v", err)
+		panic(err)
 	}
 
 	// Read for an account with no group: the lookup falls through to the
@@ -93,44 +87,40 @@ func TestExampleWikiMarketDataPushAndRead(t *testing.T) {
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get()
 	if !ok {
-		t.Fatal("GetOptional() ok = false, want true")
+		panic("quote must be present")
 	}
-	if got, _ := quote.Mark().Get(); !got.Equal(mark) {
-		t.Fatalf("quote.Mark() = %v, want %v", got, mark)
+	gotMark, _ := quote.Mark().Get()
+	if !gotMark.Equal(mark) {
+		panic("unexpected mark")
 	}
-	if got, _ := quote.Bid().Get(); !got.Equal(bid) {
-		t.Fatalf("quote.Bid() = %v, want %v", got, bid)
+	gotBid, _ := quote.Bid().Get()
+	if !gotBid.Equal(bid) {
+		panic("unexpected bid")
 	}
 
 	// Resolve recovers the id from the instrument name.
 	resolved, ok := service.Resolve(instrument)
 	if !ok || resolved.String() != aaplID.String() {
-		t.Fatalf("Resolve() = (%v, %v), want (%v, true)", resolved, ok, aaplID)
+		panic("unexpected resolve result")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Replace Quote Snapshots
-func TestExampleWikiMarketDataReplacesObservations(t *testing.T) {
+func TestExampleWikiMarketDataReplacesObservations(_ *testing.T) {
 	service, err := NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer service.Close()
 
-	aapl, err := param.NewAsset("AAPL")
-	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
-	}
-	usd, err := param.NewAsset("USD")
-	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
-	}
+	aapl, _ := param.NewAsset("AAPL")
+	usd, _ := param.NewAsset("USD")
 	aaplID, err := service.Register(param.NewInstrument(aapl, usd))
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 
 	mark, _ := param.NewPriceFromString("100")
@@ -141,7 +131,7 @@ func TestExampleWikiMarketDataReplacesObservations(t *testing.T) {
 		marketdata.NewQuote().WithMark(mark).WithBid(bid).WithAsk(ask),
 		0,
 	); err != nil {
-		t.Fatalf("Push() error = %v", err)
+		panic(err)
 	}
 
 	// A mark-only observation clears bid and ask.
@@ -151,7 +141,7 @@ func TestExampleWikiMarketDataReplacesObservations(t *testing.T) {
 		marketdata.NewQuote().WithMark(newMark),
 		0,
 	); err != nil {
-		t.Fatalf("Push() error = %v", err)
+		panic(err)
 	}
 
 	accountID := param.NewAccountIDFromUint64(1)
@@ -162,28 +152,28 @@ func TestExampleWikiMarketDataReplacesObservations(t *testing.T) {
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get()
 	if !ok {
-		t.Fatal("GetOptional() ok = false, want true")
+		panic("quote must be present")
 	}
-	if got, _ := quote.Mark().Get(); !got.Equal(newMark) {
-		t.Fatalf("quote.Mark() = %v, want %v", got, newMark)
+	gotMark, _ := quote.Mark().Get()
+	if !gotMark.Equal(newMark) {
+		panic("unexpected mark after replacement")
 	}
 	if quote.Bid().IsSet() {
-		t.Fatal("quote.Bid() is set, want unset after replacement")
+		panic("bid must be unset after replacement")
 	}
 	if quote.Ask().IsSet() {
-		t.Fatal("quote.Ask() is set, want unset after replacement")
+		panic("ask must be unset after replacement")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Market-Data-TTL/ - Quote Freshness
-func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(t *testing.T) {
-	// A 50 ms service-wide lifetime: quotes older than that read as absent.
+func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 	service, err := NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.WithinTTL(50 * time.Millisecond)).
 		Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer service.Close()
 
@@ -191,12 +181,16 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(t *testing.T) {
 	usd, _ := param.NewAsset("USD")
 	aaplID, err := service.Register(param.NewInstrument(aapl, usd))
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 
 	mark, _ := param.NewPriceFromString("200")
-	if err := service.Push(aaplID, marketdata.NewQuote().WithMark(mark), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := service.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(mark),
+		0,
+	); err != nil {
+		panic(err)
 	}
 
 	accountID := param.NewAccountIDFromUint64(1)
@@ -204,7 +198,7 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(t *testing.T) {
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get(); !ok {
-		t.Fatal("GetOptional() ok = false right after push, want true")
+		panic("quote must be present right after push")
 	}
 
 	// After the lifetime elapses the quote reads as absent.
@@ -213,34 +207,38 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(t *testing.T) {
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get(); ok {
-		t.Fatal("GetOptional() ok = true after TTL, want false")
+		panic("quote must be absent after TTL expires")
 	}
 
 	// A fresh push restores visibility.
 	fresh, _ := param.NewPriceFromString("205")
-	if err := service.Push(aaplID, marketdata.NewQuote().WithMark(fresh), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := service.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(fresh),
+		0,
+	); err != nil {
+		panic(err)
 	}
 	quote, ok := service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get()
 	if !ok {
-		t.Fatal("GetOptional() ok = false after fresh push, want true")
+		panic("quote must be present after fresh push")
 	}
 	if got, _ := quote.Mark().Get(); !got.Equal(fresh) {
-		t.Fatalf("quote.Mark() = %v, want %v", got, fresh)
+		panic("unexpected mark after fresh push")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Clearing a Quote
-func TestExampleWikiMarketDataClearThenRecover(t *testing.T) {
+func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 	service, err := NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer service.Close()
 
@@ -248,12 +246,16 @@ func TestExampleWikiMarketDataClearThenRecover(t *testing.T) {
 	usd, _ := param.NewAsset("USD")
 	aaplID, err := service.Register(param.NewInstrument(aapl, usd))
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 
 	mark, _ := param.NewPriceFromString("200")
-	if err := service.Push(aaplID, marketdata.NewQuote().WithMark(mark), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := service.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(mark),
+		0,
+	); err != nil {
+		panic(err)
 	}
 
 	// Clear hides the quote but keeps the instrument registered.
@@ -263,36 +265,39 @@ func TestExampleWikiMarketDataClearThenRecover(t *testing.T) {
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get(); ok {
-		t.Fatal("GetOptional() ok = true after Clear, want false")
+		panic("quote must be absent after clear")
 	}
 
 	// Pushing again restores a quote for the same id.
 	recovered, _ := param.NewPriceFromString("210")
-	if err := service.Push(aaplID, marketdata.NewQuote().WithMark(recovered), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := service.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(recovered),
+		0,
+	); err != nil {
+		panic(err)
 	}
 	quote, ok := service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
 	).Get()
 	if !ok {
-		t.Fatal("GetOptional() ok = false after recovery push, want true")
+		panic("quote must be present after recovery push")
 	}
 	if got, _ := quote.Mark().Get(); !got.Equal(recovered) {
-		t.Fatalf("quote.Mark() = %v, want %v", got, recovered)
+		panic("unexpected mark after recovery push")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Market-Data-Pricing/
 // - Pricing Market Orders
-func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
-	// Obtain the market-data builder from the engine builder so the sync mode
-	// is derived automatically.
+func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
 	eb := NewEngineBuilder().FullSync()
+
 	// A shared market-data service feeds the policy's market-order pricing.
 	marketData, err := eb.MarketData(marketdata.InfiniteTTL()).Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer marketData.Close()
 
@@ -302,7 +307,7 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 
 	aaplID, err := marketData.Register(instrument)
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 	mark, _ := param.NewPriceFromString("200")
 	bid, _ := param.NewPriceFromString("199.5")
@@ -312,7 +317,7 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 		marketdata.NewQuote().WithMark(mark).WithBid(bid).WithAsk(ask),
 		0,
 	); err != nil {
-		t.Fatalf("Push() error = %v", err)
+		panic(err)
 	}
 
 	// Price from the top of book; AAPL overrides the global 100 bps slippage to
@@ -323,55 +328,91 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(t *testing.T) {
 			policies.BuildSpotFunds().
 				WithMarketOrders(marketData, 100).
 				PricingSource(policies.SpotFundsPricingSourceBookTop).
-				Overrides(policies.SpotFundsOverrideEntry{
-					Target:   policies.SpotFundsOverrideTargetInstrument{Instrument: aaplID},
-					Override: policies.SpotFundsOverride{SlippageBps: optional.Some(uint16(0))},
-				}),
+				Overrides(
+					policies.SpotFundsOverrideEntry{
+						Target: policies.SpotFundsOverrideTargetInstrument{
+							Instrument: aaplID,
+						},
+						Override: policies.SpotFundsOverride{
+							SlippageBps: optional.Some(uint16(0)),
+						},
+					},
+				),
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
 	accountID := param.NewAccountIDFromUint64(99224416)
-	seed := marketDataSeedBalance(t, "1000")
-	if result, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed},
-	); err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
-	} else if result.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() rejects = %v, want none", result.BatchError)
+	total, _ := param.NewPositionSizeFromString("1000")
+	seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		BalanceOperation: optional.Some(
+			model.NewAccountAdjustmentBalanceOperationFromValues(
+				model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
+			),
+		),
+		Amount: optional.Some(
+			model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+				Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
+			}),
+		),
+	})
+	if err != nil {
+		panic(err)
+	}
+	seedResult, err := engine.ApplyAccountAdjustment(
+		accountID, []model.AccountAdjustment{seed},
+	)
+	if err != nil {
+		panic(err)
+	}
+	if seedResult.BatchError.IsSet() {
+		panic("unexpected adjustment reject")
 	}
 
-	// Market buy (no price): priced at the ask 200.5 because the override pins
-	// slippage to zero. The seeded balance covers it, so it passes.
-	reservation, execRejects, err := engine.ExecutePreTrade(marketDataBuyOrder(t, instrument, accountID, "1"))
+	buy := func() model.Order {
+		order := model.NewOrder()
+		op := order.EnsureOperationView()
+		op.SetInstrument(instrument)
+		op.SetAccountID(accountID)
+		op.SetSide(param.SideBuy)
+		qty, _ := param.NewQuantityFromString("1")
+		op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
+		return order
+	}
+
+	// Market buy (no price): priced at the ask 200.5, which the balance covers.
+	reservation, execRejects, err := engine.ExecutePreTrade(buy())
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if execRejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", execRejects)
+		panic("unexpected rejects on first market buy")
 	}
 	reservation.CommitAndClose()
 
-	// A full replace that carries only the mark drops bid and ask. With the
-	// BookTop source there is no ask to price a buy, so it is rejected.
+	// Replace with a mark-only quote: bid and ask are gone, so BookTop can no
+	// longer price a buy and the next market order is rejected.
 	replaced, _ := param.NewPriceFromString("215")
-	if err := marketData.Push(aaplID, marketdata.NewQuote().WithMark(replaced), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := marketData.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(replaced),
+		0,
+	); err != nil {
+		panic(err)
 	}
-	// (No Get call after this push - the engine reads quotes internally.)
-	_, execRejects, err = engine.ExecutePreTrade(marketDataBuyOrder(t, instrument, accountID, "1"))
+	unexpected, execRejects, err := engine.ExecutePreTrade(buy())
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
-	if len(execRejects) == 0 {
-		t.Fatal("ExecutePreTrade() rejects = none, want MarkPriceUnavailable")
+	if unexpected != nil {
+		unexpected.Close()
 	}
-	if execRejects[0].Code != reject.CodeMarkPriceUnavailable {
-		t.Fatalf("reject code = %v, want %v", execRejects[0].Code, reject.CodeMarkPriceUnavailable)
+	if len(execRejects) == 0 ||
+		execRejects[0].Code != reject.CodeMarkPriceUnavailable {
+		panic("expected MarkPriceUnavailable reject")
 	}
 }
 
@@ -407,7 +448,7 @@ func TestExampleWikiMarketDataPushForFanOut(t *testing.T) {
 		},
 		[]param.AccountGroupID{groupID},
 	); err != nil {
-		t.Fatalf("PushFor() error = %v", err)
+		panic(err)
 	}
 
 	// Read back for account 10 under AccountOnly - hits the per-account bucket.
@@ -418,64 +459,10 @@ func TestExampleWikiMarketDataPushForFanOut(t *testing.T) {
 		marketdata.QuoteResolutionAccountOnly,
 	).Get()
 	if !ok {
-		t.Fatal("GetOptional(account 10) ok = false, want true")
+		panic("quote must be present for account 10")
 	}
-	if got, _ := quote.Mark().Get(); !got.Equal(mark) {
-		t.Fatalf("account 10 quote.Mark() = %v, want %v", got, mark)
+	gotMark, _ := quote.Mark().Get()
+	if !gotMark.Equal(mark) {
+		panic("unexpected mark for account 10")
 	}
-}
-
-// marketDataSeedBalance builds an absolute USD balance seed adjustment.
-func marketDataSeedBalance(t *testing.T, amount string) model.AccountAdjustment {
-	t.Helper()
-
-	usd, err := param.NewAsset("USD")
-	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
-	}
-	total, err := param.NewPositionSizeFromString(amount)
-	if err != nil {
-		t.Fatalf("NewPositionSizeFromString(%q) error = %v", amount, err)
-	}
-
-	adj, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
-		BalanceOperation: optional.Some(
-			model.NewAccountAdjustmentBalanceOperationFromValues(
-				model.AccountAdjustmentBalanceOperationValues{
-					Asset: optional.Some(usd),
-				},
-			),
-		),
-		Amount: optional.Some(
-			model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
-				Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
-			}),
-		),
-	})
-	if err != nil {
-		t.Fatalf("NewAccountAdjustmentFromValues() error = %v", err)
-	}
-	return adj
-}
-
-// marketDataBuyOrder builds a market buy order (no limit price).
-func marketDataBuyOrder(
-	t *testing.T,
-	instrument param.Instrument,
-	accountID param.AccountID,
-	quantity string,
-) model.Order {
-	t.Helper()
-
-	order := model.NewOrder()
-	op := order.EnsureOperationView()
-	op.SetInstrument(instrument)
-	op.SetAccountID(accountID)
-	op.SetSide(param.SideBuy)
-	qty, err := param.NewQuantityFromString(quantity)
-	if err != nil {
-		t.Fatalf("NewQuantityFromString(%q) error = %v", quantity, err)
-	}
-	op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
-	return order
 }

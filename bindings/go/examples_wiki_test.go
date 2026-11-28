@@ -215,7 +215,6 @@ func TestExampleWikiReviewRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	newInstrument := func(base string) param.Instrument {
-		t.Helper()
 		asset, err := param.NewAsset(base)
 		if err != nil {
 			t.Fatal(err)
@@ -226,7 +225,7 @@ func TestExampleWikiReviewRules(t *testing.T) {
 	msft := newInstrument("MSFT")
 	tsla := newInstrument("TSLA")
 
-	engine, err := NewEngineBuilder().NoSync().
+	engine, err := NewEngineBuilder().FullSync().
 		Builtin(
 			policies.BuildReviewRule().AccountGroupRules(policies.ReviewRuleAccountGroupRule{
 				AccountGroupID: group,
@@ -253,7 +252,6 @@ func TestExampleWikiReviewRules(t *testing.T) {
 	}
 
 	run := func(account param.AccountID, instrument param.Instrument) ([]reject.Reject, []reject.Reject) {
-		t.Helper()
 		order := model.NewOrder()
 		op := order.EnsureOperationView()
 		op.SetAccountID(account)
@@ -289,7 +287,6 @@ func TestExampleWikiReviewRules(t *testing.T) {
 		t.Fatalf("new client: rejects = %v, reviews = %v", rejects, reviews)
 	}
 	checkRejected := func(account param.AccountID, instrument param.Instrument) {
-		t.Helper()
 		rejects, reviews := run(account, instrument)
 		if len(rejects) != 1 || rejects[0].Code != reject.CodeComplianceRestriction || len(reviews) != 0 {
 			t.Fatalf("restricted order: rejects = %v, reviews = %v", rejects, reviews)
@@ -436,35 +433,35 @@ func (p *BlockOnAdjustmentPolicy) ApplyAccountAdjustment(
 // Source: https://wiki.openpit.dev/Domain-Types/ - Create Validated Values.
 // Keep this example synced with the wiki snippet when constructor behavior
 // changes.
-func TestExampleWikiDomainTypesCreateValidatedValues(t *testing.T) {
+func TestExampleWikiDomainTypesCreateValidatedValues(_ *testing.T) {
 	asset, err := param.NewAsset("AAPL")
 	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
+		panic(err)
 	}
 	quantity, err := param.NewQuantityFromString("10.5")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString(10.5) error = %v", err)
+		panic(err)
 	}
 	price, err := param.NewPriceFromString("185")
 	if err != nil {
-		t.Fatalf("NewPriceFromString(185) error = %v", err)
+		panic(err)
 	}
 	pnl, err := param.NewPnlFromString("-12.5")
 	if err != nil {
-		t.Fatalf("NewPnlFromString(-12.5) error = %v", err)
+		panic(err)
 	}
 
-	if got := asset.String(); got != "AAPL" {
-		t.Fatalf("asset.String() = %q, want %q", got, "AAPL")
+	if asset.String() != "AAPL" {
+		panic("unexpected asset")
 	}
-	if got := quantity.String(); got != "10.5" {
-		t.Fatalf("quantity.String() = %q, want %q", got, "10.5")
+	if quantity.String() != "10.5" {
+		panic("unexpected quantity")
 	}
-	if got := price.String(); got != "185" {
-		t.Fatalf("price.String() = %q, want %q", got, "185")
+	if price.String() != "185" {
+		panic("unexpected price")
 	}
-	if got := pnl.String(); got != "-12.5" {
-		t.Fatalf("pnl.String() = %q, want %q", got, "-12.5")
+	if pnl.String() != "-12.5" {
+		panic("unexpected pnl")
 	}
 }
 
@@ -492,6 +489,17 @@ func TestExampleWikiDomainTypesAccountIDValidationError(t *testing.T) {
 	if !errors.Is(err, param.ErrAccountIDEmpty) {
 		t.Fatalf("NewAccountIDFromString(empty) error = %v, want %v", err, param.ErrAccountIDEmpty)
 	}
+}
+
+func expectWikiOrderCompletion(t *testing.T) func() {
+	t.Helper()
+	completed := false
+	t.Cleanup(func() {
+		if !completed && !t.Failed() {
+			t.Error("example returned before completing the order")
+		}
+	})
+	return func() { completed = true }
 }
 
 func wikiExampleOrder(t *testing.T, quantity, price string) model.Order {
@@ -761,18 +769,21 @@ func TestExampleWikiPipelineStartStageReject(t *testing.T) {
 
 	request, rejects, err := engine.StartPreTrade(order)
 	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
+		panic(err)
 	}
 	if rejects != nil {
 		for _, r := range rejects {
-			t.Logf(
-				"rejected by %s [%d]: %s (%s)",
-				r.Policy, r.Code, r.Reason, r.Details,
+			fmt.Printf(
+				"rejected by %s [%d]: %s (%s)\n",
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
 			)
 		}
-	} else {
-		defer request.Close()
+		return
 	}
+	defer request.Close()
 }
 
 // Source: https://wiki.openpit.dev/Pre-trade-Pipeline/
@@ -783,52 +794,61 @@ func TestExampleWikiPipelineMainStageFinalize(t *testing.T) {
 
 	request, rejects, err := engine.StartPreTrade(order)
 	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
+		panic(err)
 	}
 	if rejects != nil {
-		t.Fatalf("StartPreTrade() unexpected rejects: %v", rejects)
+		panic("start stage rejected")
 	}
 	defer request.Close()
 
 	reservation, rejects, err := request.Execute()
 	if err != nil {
-		t.Fatalf("Execute() error = %v", err)
+		panic(err)
 	}
 	if rejects != nil {
 		for _, r := range rejects {
-			t.Logf(
-				"rejected by %s [%d]: %s (%s)",
-				r.Policy, r.Code, r.Reason, r.Details,
+			fmt.Printf(
+				"rejected by %s [%d]: %s (%s)\n",
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
 			)
 		}
 		return
 	}
 	defer reservation.Close()
+
+	// Commit only after the caller knows the reservation should become durable.
 	reservation.Commit()
 }
 
 // Source: https://wiki.openpit.dev/Pre-trade-Pipeline/
 // - Shortcut for Start + Main Stages
-// Source: https://wiki.openpit.dev/Getting-Started/
-// - Shortcut for Start + Main Stages
 func TestExampleWikiPipelineShortcutStartAndMain(t *testing.T) {
 	engine := wikiExampleEngine(t)
 	order := wikiExampleOrder(t, "100", "185")
 
+	// The shortcut runs start stage and main stage as one convenience call.
 	reservation, rejects, err := engine.ExecutePreTrade(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if rejects != nil {
 		for _, r := range rejects {
-			t.Logf(
-				"rejected by %s [%d]: %s (%s)",
-				r.Policy, r.Code, r.Reason, r.Details,
+			fmt.Printf(
+				"rejected by %s [%d]: %s (%s)\n",
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
 			)
 		}
 		return
 	}
 	defer reservation.Close()
+
+	// Finalization is still explicit even when the two stages are composed.
 	reservation.Commit()
 }
 
@@ -882,9 +902,10 @@ func TestExampleWikiPipelineApplyPostTrade(t *testing.T) {
 	engine := wikiExampleEngine(t)
 	report := wikiExampleReport(t, "-50", "3.4")
 
+	// Execution reports feed realized outcomes back into cumulative policy state.
 	result, err := engine.ApplyExecutionReport(report)
 	if err != nil {
-		t.Fatalf("ApplyExecutionReport() error = %v", err)
+		panic(err)
 	}
 	for _, outcome := range result.AccountPnls {
 		fmt.Printf("account P&L outcome for %v\n", outcome.AccountID)
@@ -893,7 +914,10 @@ func TestExampleWikiPipelineApplyPostTrade(t *testing.T) {
 		fmt.Printf("account adjustment from group %d\n", outcome.PolicyGroupID)
 	}
 	if len(result.AccountBlocks) > 0 {
-		t.Fatalf("AccountBlocks = %v, want none", result.AccountBlocks)
+		fmt.Println("halt new orders until the blocked state is cleared")
+	}
+	if len(result.AccountBlocks) != 0 {
+		t.Fatalf("unexpected account blocks: %v", result.AccountBlocks)
 	}
 }
 
@@ -1010,54 +1034,62 @@ func TestExampleWikiPolicyRollbackSafety(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Getting-Started/ - Build an Engine
 func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
-	aapl, err := param.NewAsset("AAPL")
-	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
-	}
+	complete := expectWikiOrderCompletion(t)
+
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
+		t.Fatal(err)
+	}
+	aapl, err := param.NewAsset("AAPL")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	lowerBound, err := param.NewPnlFromString("-1000")
 	if err != nil {
-		t.Fatalf("NewPnlFromString(-1000) error = %v", err)
+		t.Fatal(err)
 	}
 	brokerMaxQty, err := param.NewQuantityFromString("500")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString() error = %v", err)
+		t.Fatal(err)
 	}
 	brokerMaxNotional, err := param.NewVolumeFromString("100000")
 	if err != nil {
-		t.Fatalf("NewVolumeFromString() error = %v", err)
+		t.Fatal(err)
 	}
 	assetMaxQty, err := param.NewQuantityFromString("200")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString() error = %v", err)
+		t.Fatal(err)
 	}
 	assetMaxNotional, err := param.NewVolumeFromString("50000")
 	if err != nil {
-		t.Fatalf("NewVolumeFromString() error = %v", err)
+		t.Fatal(err)
 	}
 
+	// 1. Build the engine (one time at the platform initialization).
 	engine, err := NewEngineBuilder().
 		FullSync().
 		Builtin(policies.BuildOrderValidation()).
 		Builtin(
-			policies.BuildPnlBoundsKillSwitch().BrokerBarriers(
-				policies.PnlBoundsBrokerBarrier{
-					SettlementAsset: usd,
-					LowerBound:      optional.Some(lowerBound),
-				},
-			),
+			policies.BuildPnlBoundsKillSwitch().
+				BrokerBarriers(
+					policies.PnlBoundsBrokerBarrier{
+						SettlementAsset: usd,
+						LowerBound:      optional.Some(lowerBound),
+					},
+				),
 		).
 		Builtin(
-			policies.BuildRateLimit().BrokerBarriers(
-				policies.RateLimitBrokerBarrier{
-					Mode:  reject.RuleModeReject,
-					Limit: policies.RateLimit{MaxOrders: 100, Window: time.Second},
-				},
-			),
+			policies.BuildRateLimit().
+				BrokerBarriers(
+					policies.RateLimitBrokerBarrier{
+						Mode: reject.RuleModeReject,
+						Limit: policies.RateLimit{
+							MaxOrders: 100,
+							Window:    time.Second,
+						},
+					},
+				),
 		).
 		Builtin(
 			// Quantity is keyed by the underlying asset, notional by the
@@ -1090,10 +1122,11 @@ func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		t.Fatal(err)
 	}
 	defer engine.Stop()
 
+	// 2. Check an order.
 	order := model.NewOrder()
 	op := order.EnsureOperationView()
 	op.SetInstrument(param.NewInstrument(aapl, usd))
@@ -1106,25 +1139,46 @@ func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
 
 	request, rejects, err := engine.StartPreTrade(order)
 	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
+		t.Fatal(err)
 	}
 	if rejects != nil {
-		t.Fatalf("StartPreTrade() unexpected rejects: %v", rejects)
+		for _, r := range rejects {
+			fmt.Printf(
+				"rejected by %s [%d]: %s (%s)\n",
+				r.Policy, r.Code, r.Reason, r.Details,
+			)
+		}
+		return
 	}
 	defer request.Close()
 
+	// 3. Quick, lightweight checks were performed during start stage. The
+	// system state has not yet changed (except controls that must observe every
+	// request). Before the heavy-duty checks, other work on the request can be
+	// performed simply by holding the request object.
+
+	// 4. Real pre-trade and risk control.
 	reservation, rejects, err := request.Execute()
 	if err != nil {
-		t.Fatalf("Execute() error = %v", err)
+		t.Fatal(err)
 	}
 	if rejects != nil {
-		t.Fatalf("Execute() unexpected rejects: %v", rejects)
+		for _, r := range rejects {
+			fmt.Printf(
+				"rejected by %s [%d]: %s (%s)\n",
+				r.Policy, r.Code, r.Reason, r.Details,
+			)
+		}
+		return
 	}
 	defer reservation.Close()
 
+	// Optional shortcut for the same two-stage flow:
+	// reservation, rejects, err := engine.ExecutePreTrade(order)
+
 	reviews, err := reservation.Reviews()
 	if err != nil {
-		t.Fatalf("Reviews() error = %v", err)
+		t.Fatal(err)
 	}
 	if len(reviews) > 0 {
 		// Leave unsent. On approval, rerun with Confirmed set.
@@ -1138,6 +1192,7 @@ func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
 	// The rollback must be called otherwise to revert all performed reservations.
 	reservation.Commit()
 
+	// 6. The order goes to the venue and returns with an execution report.
 	report := model.NewExecutionReport()
 	reportOp := model.NewExecutionReportOperation()
 	reportOp.SetInstrument(param.NewInstrument(aapl, usd))
@@ -1154,34 +1209,69 @@ func TestExampleWikiGettingStartedBuildEngine(t *testing.T) {
 
 	result, err := engine.ApplyExecutionReport(report)
 	if err != nil {
-		t.Fatalf("ApplyExecutionReport() error = %v", err)
+		t.Fatal(err)
 	}
+
 	for _, outcome := range result.AccountPnls {
 		fmt.Printf("account P&L outcome for %v\n", outcome.AccountID)
 	}
 	for _, outcome := range result.AccountAdjustments {
 		fmt.Printf("account adjustment from group %d\n", outcome.PolicyGroupID)
 	}
+
+	// 7. After each execution report is applied, the system may report that it
+	// has been determined in advance that all subsequent requests will be
+	// rejected if the account status does not change.
 	if len(result.AccountBlocks) > 0 {
-		t.Fatalf("AccountBlocks = %v, want none", result.AccountBlocks)
+		fmt.Println("halt new orders until the blocked state is cleared")
+	}
+	complete()
+	if len(result.AccountBlocks) != 0 {
+		t.Fatalf("unexpected account blocks: %v", result.AccountBlocks)
 	}
 }
 
-// Source: https://wiki.openpit.dev/Getting-Started/
-// - Run an Order Through the Engine
+// Source: https://wiki.openpit.dev/Getting-Started/ - Shortcut
+func TestExampleWikiGettingStartedShortcut(t *testing.T) {
+	engine := wikiExampleEngine(t)
+	order := wikiExampleOrder(t, "100", "185")
+	reservation, rejects, err := engine.ExecutePreTrade(order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rejects != nil {
+		for _, r := range rejects {
+			log.Printf(
+				"rejected by %s [%d]: %s (%s)",
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
+			)
+		}
+		return
+	}
+	defer reservation.Close()
+	reservation.Commit()
+}
+
+// Source: https://wiki.openpit.dev/Getting-Started/ - Run an Order
 func TestExampleWikiGettingStartedRunOrder(t *testing.T) {
 	engine := wikiExampleEngine(t)
 	order := wikiExampleOrder(t, "100", "185")
 
 	request, rejects, err := engine.StartPreTrade(order)
 	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
+		t.Fatal(err)
 	}
 	if rejects != nil {
 		for _, r := range rejects {
-			t.Logf(
+			log.Printf(
 				"rejected by %s [%d]: %s (%s)",
-				r.Policy, r.Code, r.Reason, r.Details,
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
 			)
 		}
 		return
@@ -1190,13 +1280,16 @@ func TestExampleWikiGettingStartedRunOrder(t *testing.T) {
 
 	reservation, rejects, err := request.Execute()
 	if err != nil {
-		t.Fatalf("Execute() error = %v", err)
+		t.Fatal(err)
 	}
 	if rejects != nil {
 		for _, r := range rejects {
-			t.Logf(
+			log.Printf(
 				"rejected by %s [%d]: %s (%s)",
-				r.Policy, r.Code, r.Reason, r.Details,
+				r.Policy,
+				r.Code,
+				r.Reason,
+				r.Details,
 			)
 		}
 		return
@@ -1211,9 +1304,10 @@ func TestExampleWikiGettingStartedApplyPostTrade(t *testing.T) {
 	engine := wikiExampleEngine(t)
 	report := wikiExampleReport(t, "-50", "3.4")
 
+	// Execution reports feed realized outcomes back into cumulative policy state.
 	result, err := engine.ApplyExecutionReport(report)
 	if err != nil {
-		t.Fatalf("ApplyExecutionReport() error = %v", err)
+		t.Fatal(err)
 	}
 	for _, outcome := range result.AccountPnls {
 		log.Printf("account P&L outcome for %v", outcome.AccountID)
@@ -1222,39 +1316,53 @@ func TestExampleWikiGettingStartedApplyPostTrade(t *testing.T) {
 		log.Printf("account adjustment from group %d", outcome.PolicyGroupID)
 	}
 	if len(result.AccountBlocks) > 0 {
-		t.Fatalf("AccountBlocks = %v, want none", result.AccountBlocks)
+		log.Print("halt new orders until the blocked state is cleared")
+	}
+	if len(result.AccountBlocks) != 0 {
+		t.Fatalf("unexpected account blocks: %v", result.AccountBlocks)
 	}
 }
 
 // Source: https://wiki.openpit.dev/Policy-API/ - Go Custom Models
 func TestExampleWikiCustomGoModels(t *testing.T) {
-	engine, err := NewClientPreTradeEngineBuilder[StrategyOrder, StrategyReport]().
+	complete := expectWikiOrderCompletion(t)
+
+	engine, err := NewClientPreTradeEngineBuilder[
+		StrategyOrder, StrategyReport,
+	]().
 		FullSync().
 		PreTrade(&StrategyTagPolicy{}).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		t.Fatal(err)
 	}
 	defer engine.Stop()
 
-	// Allowed order must pass.
-	allowed := StrategyOrder{Order: model.NewOrder(), StrategyTag: "alpha"}
-	request, rejects, err := engine.StartPreTrade(allowed)
+	order := StrategyOrder{Order: model.NewOrder(), StrategyTag: "alpha"}
+	request, rejects, err := engine.StartPreTrade(order)
 	if err != nil {
-		t.Fatalf("StartPreTrade(allowed) error = %v", err)
+		t.Fatal(err)
 	}
 	if rejects != nil {
-		t.Fatalf("StartPreTrade(allowed) unexpected rejects: %v", rejects)
+		for _, r := range rejects {
+			fmt.Printf("rejected by %s: %s\n", r.Policy, r.Reason)
+		}
+		return
 	}
+	defer request.Close()
+
 	reservation, rejects, err := request.Execute()
 	if err != nil {
-		t.Fatalf("Execute(allowed) error = %v", err)
+		t.Fatal(err)
 	}
-	request.Close()
 	if rejects != nil {
-		t.Fatalf("Execute(allowed) unexpected rejects: %v", rejects)
+		for _, r := range rejects {
+			fmt.Printf("rejected by %s: %s\n", r.Policy, r.Reason)
+		}
+		return
 	}
-	reservation.CommitAndClose()
+	defer reservation.Close()
+	reservation.Commit()
 
 	// Blocked order must be rejected by the start stage.
 	blocked := StrategyOrder{Order: model.NewOrder(), StrategyTag: "blocked"}
@@ -1274,11 +1382,13 @@ func TestExampleWikiCustomGoModels(t *testing.T) {
 			blockedRejects[0].Code, reject.CodeComplianceRestriction,
 		)
 	}
+	complete()
 }
 
+// Source: https://wiki.openpit.dev/Policy-API/ - Account adjustments
 func TestExampleWikiPolicyBlocksAccountFromAdjustment(t *testing.T) {
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		PreTrade(&BlockOnAdjustmentPolicy{}).
 		Build()
 	if err != nil {
@@ -1315,13 +1425,13 @@ func TestExampleWikiPolicyBlocksAccountFromAdjustment(t *testing.T) {
 }
 
 // Source: https://wiki.openpit.dev/Policies/ - SpotFundsPolicy
-func TestExampleWikiPoliciesSpotFunds(t *testing.T) {
+func TestExampleWikiPoliciesSpotFunds(_ *testing.T) {
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(policies.BuildSpotFunds()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 }
@@ -1329,13 +1439,13 @@ func TestExampleWikiPoliciesSpotFunds(t *testing.T) {
 // Source: https://wiki.openpit.dev/Policies/ - OrderValidationPolicy
 func TestExampleWikiPoliciesOrderValidation(t *testing.T) {
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildOrderValidation(),
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -1360,89 +1470,117 @@ func TestExampleWikiPoliciesOrderValidation(t *testing.T) {
 // Source: https://wiki.openpit.dev/Policies/ - RateLimitPolicy review modes
 // Keep this example synchronized with the wiki snippet.
 func TestExampleWikiRateLimitReviewMode(t *testing.T) {
-	engine, err := NewEngineBuilder().NoSync().Builtin(
-		policies.BuildRateLimit().BrokerBarriers(
-			policies.RateLimitBrokerBarrier{
-				Mode:  reject.RuleModeReject,
-				Limit: policies.RateLimit{MaxOrders: 3, Window: time.Hour},
-			},
-			policies.RateLimitBrokerBarrier{
-				Mode:  reject.RuleModeReviewWithoutHold,
-				Limit: policies.RateLimit{MaxOrders: 1, Window: time.Hour},
-			},
-		),
-	).Build()
-	if err != nil {
-		t.Fatalf("Build() error = %v", err)
-	}
-	defer engine.Stop()
-	order := model.NewOrder()
+	run := func() error {
+		engine, err := NewEngineBuilder().FullSync().Builtin(
+			policies.BuildRateLimit().BrokerBarriers(
+				policies.RateLimitBrokerBarrier{
+					Mode:  reject.RuleModeReject,
+					Limit: policies.RateLimit{MaxOrders: 3, Window: time.Hour},
+				},
+				policies.RateLimitBrokerBarrier{
+					Mode:  reject.RuleModeReviewWithoutHold,
+					Limit: policies.RateLimit{MaxOrders: 1, Window: time.Hour},
+				},
+			),
+		).Build()
+		if err != nil {
+			return err
+		}
+		defer engine.Stop()
+		order := model.NewOrder()
 
-	// First order: accepted, no review marks.
-	request, rejects, err := engine.StartPreTrade(order)
-	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
-	}
-	if request == nil || len(rejects) != 0 {
-		t.Fatalf("first order rejects = %v, want accepted", rejects)
-	}
-	reviews, err := request.Reviews()
-	request.Close()
-	if err != nil || len(reviews) != 0 {
-		t.Fatalf("first order Reviews() = %v, %v, want no marks", reviews, err)
-	}
-
-	// Second order: accepted, one review mark.
-	request, rejects, err = engine.StartPreTrade(order)
-	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
-	}
-	if request == nil || len(rejects) != 0 {
-		t.Fatalf("second order rejects = %v, want accepted", rejects)
-	}
-	reviews, err = request.Reviews()
-	request.Close()
-	if err != nil || len(reviews) != 1 {
-		t.Fatalf("second order Reviews() = %v, %v, want one mark", reviews, err)
-	}
-	if reviews[0].Code != reject.CodeRateLimitExceeded || reviews[0].Mode != reject.RuleModeReviewWithoutHold {
-		t.Fatalf("second order reviews = %v, want RateLimitExceeded ReviewWithoutHold", reviews)
-	}
-
-	// Confirm the second order: no mark, but the attempt still counts.
-	review := order.EnsureReviewView()
-	review.SetConfirmed(true)
-	request, rejects, err = engine.StartPreTrade(order)
-	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
-	}
-	if request == nil || len(rejects) != 0 {
-		t.Fatalf("confirmed order rejects = %v, want accepted", rejects)
-	}
-	reviews, err = request.Reviews()
-	request.Close()
-	if err != nil || len(reviews) != 0 {
-		t.Fatalf("confirmed order Reviews() = %v, %v, want no marks", reviews, err)
-	}
-
-	// Third order: rejected after the confirmed attempt spent the third unit.
-	review.SetConfirmed(false)
-	request, rejects, err = engine.StartPreTrade(order)
-	if err != nil {
-		t.Fatalf("StartPreTrade() error = %v", err)
-	}
-	if request != nil {
+		// First order: accepted, no review marks.
+		request, rejects, err := engine.StartPreTrade(order)
+		if err != nil {
+			return err
+		}
+		if request == nil || len(rejects) != 0 {
+			return fmt.Errorf("first order rejects: %v", rejects)
+		}
+		reviews, err := request.Reviews()
 		request.Close()
+		if err != nil {
+			return err
+		}
+		if len(reviews) != 0 {
+			return fmt.Errorf("unexpected review marks: %v", reviews)
+		}
+		fmt.Println(len(reviews)) // 0
+
+		// Second order: accepted, one review mark.
+		request, rejects, err = engine.StartPreTrade(order)
+		if err != nil {
+			return err
+		}
+		if request == nil || len(rejects) != 0 {
+			return fmt.Errorf("second order rejects: %v", rejects)
+		}
+		reviews, err = request.Reviews()
+		request.Close()
+		if err != nil {
+			return err
+		}
+		if len(reviews) != 1 {
+			return fmt.Errorf("second order reviews: %v, want one mark", reviews)
+		}
+		// Both comparisons print true.
+		if reviews[0].Code != reject.CodeRateLimitExceeded ||
+			reviews[0].Mode != reject.RuleModeReviewWithoutHold {
+			return fmt.Errorf("unexpected review mark: %v", reviews[0])
+		}
+		fmt.Println(reviews[0].Code == reject.CodeRateLimitExceeded)
+		fmt.Println(reviews[0].Mode == reject.RuleModeReviewWithoutHold)
+
+		// Confirm the second order: no mark, but the attempt still counts.
+		review := order.EnsureReviewView()
+		review.SetConfirmed(true)
+		request, rejects, err = engine.StartPreTrade(order)
+		if err != nil {
+			return err
+		}
+		if request == nil || len(rejects) != 0 {
+			return fmt.Errorf("confirmed order rejects: %v", rejects)
+		}
+		reviews, err = request.Reviews()
+		request.Close()
+		if err != nil {
+			return err
+		}
+		if len(reviews) != 0 {
+			return fmt.Errorf("unexpected review marks: %v", reviews)
+		}
+		fmt.Println(len(reviews)) // 0
+
+		// Third order: rejected after the confirmed attempt spent the third unit.
+		review.SetConfirmed(false)
+		request, rejects, err = engine.StartPreTrade(order)
+		if err != nil {
+			return err
+		}
+		if request != nil {
+			request.Close()
+		}
+		if request != nil || len(rejects) != 1 {
+			return fmt.Errorf("third order rejects: %v, want one reject", rejects)
+		}
+		if rejects[0].Code != reject.CodeRateLimitExceeded ||
+			rejects[0].Mode != reject.RuleModeReject {
+			return fmt.Errorf("unexpected rejection: %v", rejects[0])
+		}
+		// Both comparisons print true.
+		fmt.Println(rejects[0].Code == reject.CodeRateLimitExceeded)
+		fmt.Println(rejects[0].Mode == reject.RuleModeReject)
+		return nil
 	}
-	if request != nil || len(rejects) != 1 || rejects[0].Code != reject.CodeRateLimitExceeded || rejects[0].Mode != reject.RuleModeReject {
-		t.Fatalf("third order rejects = %v, want RateLimitExceeded Reject", rejects)
+	if err := run(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // Source: https://wiki.openpit.dev/Policies/ - RateLimitPolicy
 func TestExampleWikiPoliciesRateLimit(t *testing.T) {
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildRateLimit().
 				BrokerBarriers(
@@ -1457,7 +1595,7 @@ func TestExampleWikiPoliciesRateLimit(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -1483,33 +1621,33 @@ func TestExampleWikiPoliciesRateLimit(t *testing.T) {
 func TestExampleWikiPoliciesOrderSizeLimit(t *testing.T) {
 	aapl, err := param.NewAsset("AAPL")
 	if err != nil {
-		t.Fatalf("NewAsset() error = %v", err)
+		panic(err)
 	}
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset() error = %v", err)
+		panic(err)
 	}
 	assetMaxQty, err := param.NewQuantityFromString("100")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString() error = %v", err)
+		panic(err)
 	}
 	assetMaxNotional, err := param.NewVolumeFromString("50000")
 	if err != nil {
-		t.Fatalf("NewVolumeFromString() error = %v", err)
+		panic(err)
 	}
 	brokerMaxQty, err := param.NewQuantityFromString("500")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString() error = %v", err)
+		panic(err)
 	}
 	brokerMaxNotional, err := param.NewVolumeFromString("100000")
 	if err != nil {
-		t.Fatalf("NewVolumeFromString() error = %v", err)
+		panic(err)
 	}
 
 	// Quantity is keyed by the underlying asset, notional by the
 	// settlement asset; broker caps apply on top.
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildOrderSizeLimit().
 				AssetBarriers(
@@ -1539,7 +1677,7 @@ func TestExampleWikiPoliciesOrderSizeLimit(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -1565,19 +1703,19 @@ func TestExampleWikiPoliciesOrderSizeLimit(t *testing.T) {
 func TestExampleWikiPoliciesPnlBoundsKillSwitch(t *testing.T) {
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset() error = %v", err)
+		panic(err)
 	}
 	lowerBound, err := param.NewPnlFromString("-1000")
 	if err != nil {
-		t.Fatalf("NewPnlFromString() error = %v", err)
+		panic(err)
 	}
 	upperBound, err := param.NewPnlFromString("500")
 	if err != nil {
-		t.Fatalf("NewPnlFromString() error = %v", err)
+		panic(err)
 	}
 
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildPnlBoundsKillSwitch().
 				BrokerBarriers(
@@ -1590,7 +1728,7 @@ func TestExampleWikiPoliciesPnlBoundsKillSwitch(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -1613,13 +1751,6 @@ func TestExampleWikiPoliciesPnlBoundsKillSwitch(t *testing.T) {
 }
 
 // Source: https://wiki.openpit.dev/Policies/ - Synchronization
-//
-// The const/type/worker-pool/dispatch user code mirrors the wiki snippet
-// verbatim. The rest is test harness: the AccountSync engine, the fnv32
-// helper the reader supplies, the distinct per-account tasks, a WaitGroup
-// to drain the workers before stopping the engine, and assertions. The only
-// lines woven into the worker loop are the WaitGroup Add/Done bookkeeping
-// that lets the test join the workers deterministically.
 func TestExampleWikiPoliciesAccountSyncShardedDispatch(t *testing.T) {
 	engine, err := NewEngineBuilder().
 		AccountSync().
@@ -1664,10 +1795,17 @@ func TestExampleWikiPoliciesAccountSyncShardedDispatch(t *testing.T) {
 		go func(ch <-chan task) {
 			defer workersWG.Done()
 			for t := range ch {
-				req, _, _ := engine.ExecutePreTrade(t.order)
-				if req != nil {
-					req.Close()
+				reservation, rejects, err := engine.ExecutePreTrade(t.order)
+				if err != nil {
+					log.Printf("pre-trade failed: %v", err)
+					continue
 				}
+				if len(rejects) != 0 {
+					log.Printf("order rejected: %v", rejects)
+					continue
+				}
+				// This routing example never sends an order to a venue.
+				reservation.Close()
 			}
 		}(ch)
 	}
@@ -1740,30 +1878,28 @@ func wikiAccountSyncOrder(t *testing.T, accountID uint64) model.Order {
 }
 
 // Source: https://wiki.openpit.dev/Domain-Types/ - Work With Directional Types
-func TestExampleWikiDomainTypesDirectionalTypes(t *testing.T) {
-	//nolint:staticcheck // explicit types mirror the published snippet verbatim
-	var side param.Side = param.SideBuy
-	//nolint:staticcheck // explicit types mirror the published snippet verbatim
-	var positionSide param.PositionSide = param.PositionSideLong
+func TestExampleWikiDomainTypesDirectionalTypes(_ *testing.T) {
+	side := param.SideBuy
+	positionSide := param.PositionSideLong
 
 	if side != param.SideBuy {
-		t.Fatalf("side = %v, want %v", side, param.SideBuy)
+		panic("unexpected side")
 	}
 	if positionSide != param.PositionSideLong {
-		t.Fatalf("positionSide = %v, want %v", positionSide, param.PositionSideLong)
+		panic("unexpected position side")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Domain-Types/ - Create Leverage
-func TestExampleWikiDomainTypesLeverage(t *testing.T) {
+func TestExampleWikiDomainTypesLeverage(_ *testing.T) {
 	fromMultiplier := param.NewLeverageFromUint16(100)
 	fromFloat := param.NewLeverageFromFloat32(100.5)
 
-	if got := fromMultiplier.Value(); got != 100.0 {
-		t.Fatalf("fromMultiplier.Value() = %v, want %v", got, 100.0)
+	if fromMultiplier.Value() != 100.0 {
+		panic("unexpected fromMultiplier value")
 	}
-	if got := fromFloat.Value(); got != 100.5 {
-		t.Fatalf("fromFloat.Value() = %v, want %v", got, 100.5)
+	if fromFloat.Value() != 100.5 {
+		panic("unexpected fromFloat value")
 	}
 }
 
@@ -1787,24 +1923,15 @@ func TestExampleWikiAccountAdjustments(t *testing.T) {
 
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
+		panic(err)
 	}
 	spx, err := param.NewAsset("SPX")
 	if err != nil {
-		t.Fatalf("NewAsset(SPX) error = %v", err)
+		panic(err)
 	}
-	entryPrice, err := param.NewPriceFromString("95000")
-	if err != nil {
-		t.Fatalf("NewPriceFromString() error = %v", err)
-	}
-	totalCash, err := param.NewPositionSizeFromString("10000")
-	if err != nil {
-		t.Fatalf("NewPositionSizeFromString(10000) error = %v", err)
-	}
-	totalPosition, err := param.NewPositionSizeFromString("-3")
-	if err != nil {
-		t.Fatalf("NewPositionSizeFromString(-3) error = %v", err)
-	}
+	entryPrice, _ := param.NewPriceFromString("95000")
+	totalCash, _ := param.NewPositionSizeFromString("10000")
+	totalPosition, _ := param.NewPositionSizeFromString("-3")
 
 	cashAdj, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
 		BalanceOperation: optional.Some(
@@ -1821,7 +1948,7 @@ func TestExampleWikiAccountAdjustments(t *testing.T) {
 		),
 	})
 	if err != nil {
-		t.Fatalf("NewAccountAdjustmentFromValues(cash) error = %v", err)
+		panic(err)
 	}
 
 	posAdj, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
@@ -1842,21 +1969,23 @@ func TestExampleWikiAccountAdjustments(t *testing.T) {
 		),
 	})
 	if err != nil {
-		t.Fatalf("NewAccountAdjustmentFromValues(position) error = %v", err)
+		panic(err)
 	}
 
+	// On accept, BatchError is unset and Outcomes holds the per-asset adjustment
+	// outcomes. AccountBlocks reports blocks that were recorded before return.
 	result, err := engine.ApplyAccountAdjustment(
 		accountID,
 		[]model.AccountAdjustment{cashAdj, posAdj},
 	)
 	if err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
+		panic(err)
 	}
 	if result.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() rejects = %v, want none", result.BatchError)
+		panic("unexpected account-adjustment reject")
 	}
 	if len(result.AccountBlocks) != 0 {
-		t.Fatalf("ApplyAccountAdjustment() account blocks = %v, want none", result.AccountBlocks)
+		panic("unexpected account block")
 	}
 }
 
@@ -2075,73 +2204,94 @@ func wikiSeedBalanceAdjustment(t *testing.T, amount string) model.AccountAdjustm
 }
 
 // Source: https://wiki.openpit.dev/Spot-Funds/ - Limit-Only Mode (Default)
-func TestExampleWikiSpotFundsLimitOnly(t *testing.T) {
+func TestExampleWikiSpotFundsLimitOnly(_ *testing.T) {
 	// Limit-only spot funds: register first in the policy list.
 	engine, err := NewEngineBuilder().
 		FullSync().
 		Builtin(policies.BuildSpotFunds()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
 	accountID := param.NewAccountIDFromUint64(99224416)
 
 	// Seed 10000 USD of available funds through the account-adjustment pipeline.
-	seed := wikiSeedBalanceAdjustment(t, "10000")
-	seedResult, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed},
-	)
+	usd, _ := param.NewAsset("USD")
+	total, _ := param.NewPositionSizeFromString("10000")
+	seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		BalanceOperation: optional.Some(
+			model.NewAccountAdjustmentBalanceOperationFromValues(
+				model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
+			),
+		),
+		Amount: optional.Some(
+			model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+				Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
+			}),
+		),
+	})
 	if err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
+		panic(err)
+	}
+	seedResult, err := engine.ApplyAccountAdjustment(accountID, []model.AccountAdjustment{seed})
+	if err != nil {
+		panic(err)
 	}
 	if seedResult.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() rejects = %v, want none", seedResult.BatchError)
+		panic("unexpected rejects")
 	}
 
 	// Buy 10 AAPL @ 200 holds 2000 USD; available drops to 8000.
-	order := wikiExampleOrder(t, "10", "200")
+	order := model.NewOrder()
+	op := order.EnsureOperationView()
+	aapl, _ := param.NewAsset("AAPL")
+	op.SetInstrument(param.NewInstrument(aapl, usd))
+	op.SetAccountID(accountID)
+	op.SetSide(param.SideBuy)
+	qty, _ := param.NewQuantityFromString("10")
+	price, _ := param.NewPriceFromString("200")
+	op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
+	op.SetPrice(price)
+
 	reservation, execRejects, err := engine.ExecutePreTrade(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if execRejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", execRejects)
+		panic("unexpected pre-trade rejects")
 	}
 	reservation.CommitAndClose()
 }
 
 // Source: https://wiki.openpit.dev/Spot-Funds/ - Market Orders
-func TestExampleWikiSpotFundsMarketOrders(t *testing.T) {
+func TestExampleWikiSpotFundsMarketOrders(_ *testing.T) {
 	// Obtain the market-data builder from the engine builder so the sync mode
 	// is derived automatically.
 	eb := NewEngineBuilder().FullSync()
 	// A shared market-data service feeds the policy's market-order pricing.
 	marketData, err := eb.MarketData(marketdata.InfiniteTTL()).Build()
 	if err != nil {
-		t.Fatalf("marketdata Build() error = %v", err)
+		panic(err)
 	}
 	defer marketData.Close()
 
-	aapl, err := param.NewAsset("AAPL")
-	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
-	}
-	usd, err := param.NewAsset("USD")
-	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
-	}
+	aapl, _ := param.NewAsset("AAPL")
+	usd, _ := param.NewAsset("USD")
 	instrument := param.NewInstrument(aapl, usd)
 
 	aaplID, err := marketData.Register(instrument)
 	if err != nil {
-		t.Fatalf("Register() error = %v", err)
+		panic(err)
 	}
 	mark, _ := param.NewPriceFromString("200")
-	if err := marketData.Push(aaplID, marketdata.NewQuote().WithMark(mark), 0); err != nil {
-		t.Fatalf("Push() error = %v", err)
+	if err := marketData.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(mark),
+		0,
+	); err != nil {
+		panic(err)
 	}
 
 	// Spot funds with market orders enabled at 1500 bps worst-case slippage,
@@ -2154,21 +2304,35 @@ func TestExampleWikiSpotFundsMarketOrders(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
 	accountID := param.NewAccountIDFromUint64(99224416)
-	seed := wikiSeedBalanceAdjustment(t, "10000")
+	total, _ := param.NewPositionSizeFromString("10000")
+	seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		BalanceOperation: optional.Some(
+			model.NewAccountAdjustmentBalanceOperationFromValues(
+				model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
+			),
+		),
+		Amount: optional.Some(
+			model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+				Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
+			}),
+		),
+	})
+	if err != nil {
+		panic(err)
+	}
 	seedResult, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed},
+		accountID, []model.AccountAdjustment{seed},
 	)
 	if err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
+		panic(err)
 	}
 	if seedResult.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() rejects = %v, want none", seedResult.BatchError)
+		panic("unexpected adjustment reject")
 	}
 
 	// Market buy (no price): priced at mark 200 + 15% = 230 per unit worst case.
@@ -2177,25 +2341,22 @@ func TestExampleWikiSpotFundsMarketOrders(t *testing.T) {
 	op.SetInstrument(instrument)
 	op.SetAccountID(accountID)
 	op.SetSide(param.SideBuy)
-	qty, err := param.NewQuantityFromString("5")
-	if err != nil {
-		t.Fatalf("NewQuantityFromString() error = %v", err)
-	}
+	qty, _ := param.NewQuantityFromString("5")
 	op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
 
 	reservation, execRejects, err := engine.ExecutePreTrade(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if execRejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", execRejects)
+		panic("unexpected pre-trade rejects")
 	}
 	reservation.CommitAndClose()
 }
 
 // Source: https://wiki.openpit.dev/Spot-Funds/
 // - Self-Computed PnL Kill Switch / Configuring Barriers
-func TestExampleWikiSpotFundsPnlKillSwitchBuilder(t *testing.T) {
+func TestExampleWikiSpotFundsPnlKillSwitchBuilder(_ *testing.T) {
 	account := param.NewAccountIDFromUint64(99224416)
 	currency, _ := param.NewAsset("USD")
 	lower, _ := param.NewPnlFromString("-1000")
@@ -2204,7 +2365,7 @@ func TestExampleWikiSpotFundsPnlKillSwitchBuilder(t *testing.T) {
 	// The PnL kill switch is a distinct spot-funds builder entry point; it
 	// produces the same SpotFundsPolicy, registered under the same name.
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildSpotFundsPnlBoundsKillSwitch().
 				GlobalBarriers(policies.SpotFundsPnlBoundsBarrier{
@@ -2223,7 +2384,7 @@ func TestExampleWikiSpotFundsPnlKillSwitchBuilder(t *testing.T) {
 		).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 }
@@ -2232,15 +2393,15 @@ func TestExampleWikiSpotFundsPnlKillSwitchBuilder(t *testing.T) {
 // - Self-Computed PnL Kill Switch / Runtime Reconfiguration
 func TestExampleWikiSpotFundsPnlKillSwitchReconfigure(t *testing.T) {
 	// Harness scaffolding: the wiki snippet starts with a global -1000 barrier.
-	currency, _ := param.NewAsset("USD")
+	initialCurrency, _ := param.NewAsset("USD")
 	initialLower, _ := param.NewPnlFromString("-1000")
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(
 			policies.BuildSpotFundsPnlBoundsKillSwitch().
 				GlobalBarriers(policies.SpotFundsPnlBoundsBarrier{
 					Mode:       reject.RuleModeReject,
-					Currency:   currency,
+					Currency:   initialCurrency,
 					LowerBound: optional.Some(initialLower),
 				}),
 		).
@@ -2252,6 +2413,7 @@ func TestExampleWikiSpotFundsPnlKillSwitchReconfigure(t *testing.T) {
 
 	retunedAccount := param.NewAccountIDFromUint64(99224416)
 	forcedAccount := param.NewAccountIDFromUint64(99224417)
+	currency, _ := param.NewAsset("USD")
 	newLower, _ := param.NewPnlFromString("-500")
 	outside, _ := param.NewPnlFromString("-600")
 	globalBarrier := policies.SpotFundsPnlBoundsBarrier{
@@ -2267,10 +2429,10 @@ func TestExampleWikiSpotFundsPnlKillSwitchReconfigure(t *testing.T) {
 		model.NewPnlState(outside),
 	)
 	if err != nil {
-		t.Fatalf("SetSpotFundsAccountPnl() error = %v", err)
+		panic(err)
 	}
 	if len(seed.AccountBlocks) != 0 {
-		t.Fatalf("AccountBlocks = %v, want none", seed.AccountBlocks)
+		panic("expected the initial force-set to stay within the old barrier")
 	}
 
 	// Tightening the barrier checks the known account and records the block now.
@@ -2281,17 +2443,13 @@ func TestExampleWikiSpotFundsPnlKillSwitchReconfigure(t *testing.T) {
 		nil,
 	)
 	if err != nil {
-		t.Fatalf("SpotFundsPnlBoundsKillSwitch() error = %v", err)
+		panic(err)
 	}
 	if len(retune.AccountBlocks) != 1 {
-		t.Fatalf("AccountBlocks = %v, want one retune block", retune.AccountBlocks)
+		panic("expected the tightened barrier to block the stored account PnL")
 	}
 	if retune.AccountBlocks[0].AccountID != retunedAccount {
-		t.Fatalf(
-			"AccountID = %v, want %v",
-			retune.AccountBlocks[0].AccountID,
-			retunedAccount,
-		)
+		panic("expected the retune outcome to identify the stored account")
 	}
 
 	// A force-set beyond the current barrier also returns its recorded block.
@@ -2301,10 +2459,10 @@ func TestExampleWikiSpotFundsPnlKillSwitchReconfigure(t *testing.T) {
 		model.NewPnlState(outside),
 	)
 	if err != nil {
-		t.Fatalf("SetSpotFundsAccountPnl() error = %v", err)
+		panic(err)
 	}
 	if len(forced.AccountBlocks) != 1 {
-		t.Fatalf("AccountBlocks = %v, want one force-set block", forced.AccountBlocks)
+		panic("expected the force-set to trip the PnL barrier")
 	}
 }
 
@@ -2424,13 +2582,14 @@ func TestExampleWikiSpotFundsPnlAxisReconfigure(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Pre-Trade-Lock/
 // - Persisting and Restoring a Lock
-func TestExampleWikiPreTradeLockPersistence(t *testing.T) {
+func TestExampleWikiPreTradeLockPersistence(_ *testing.T) {
+	// Limit-only spot funds: the lock price is required to reconcile fills.
 	engine, err := NewEngineBuilder().
 		FullSync().
 		Builtin(policies.BuildSpotFunds()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -2440,7 +2599,7 @@ func TestExampleWikiPreTradeLockPersistence(t *testing.T) {
 
 	// Seed 10000 USD so the buy can be reserved.
 	total, _ := param.NewPositionSizeFromString("10000")
-	seed, _ := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+	seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
 		BalanceOperation: optional.Some(
 			model.NewAccountAdjustmentBalanceOperationFromValues(
 				model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
@@ -2452,11 +2611,17 @@ func TestExampleWikiPreTradeLockPersistence(t *testing.T) {
 			}),
 		),
 	})
-	if _, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed},
-	); err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
+	if err != nil {
+		panic(err)
+	}
+	seedResult, err := engine.ApplyAccountAdjustment(
+		accountID, []model.AccountAdjustment{seed},
+	)
+	if err != nil {
+		panic(err)
+	}
+	if seedResult.BatchError.IsSet() {
+		panic("unexpected adjustment reject")
 	}
 
 	// Buy 10 AAPL @ 200 holds 2000 USD and records the lock price (200).
@@ -2472,27 +2637,27 @@ func TestExampleWikiPreTradeLockPersistence(t *testing.T) {
 
 	reservation, execRejects, err := engine.ExecutePreTrade(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if execRejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", execRejects)
+		panic("unexpected pre-trade rejects")
 	}
 
 	// Persist the lock with its built-in JSON serialization before committing.
 	lock, err := reservation.Lock()
 	if err != nil {
-		t.Fatalf("Reservation.Lock() error = %v", err)
+		panic(err)
 	}
 	payload, err := json.Marshal(lock)
 	if err != nil {
-		t.Fatalf("json.Marshal(lock) error = %v", err)
+		panic(err)
 	}
 	reservation.CommitAndClose()
 
 	// --- After a process restart, rebuild the lock from your store. ---
 	var restored pretrade.Lock
 	if err := json.Unmarshal(payload, &restored); err != nil {
-		t.Fatalf("json.Unmarshal(lock) error = %v", err)
+		panic(err)
 	}
 
 	// The final fill must carry the restored lock so the policy reconciles the
@@ -2510,28 +2675,28 @@ func TestExampleWikiPreTradeLockPersistence(t *testing.T) {
 	fill.SetLastTrade(model.NewExecutionReportTrade(price, filledQty))
 	fill.SetRemainingReservedQuantity(remainingReservedQty)
 	if err := fill.SetLock(restored.Bytes()); err != nil {
-		t.Fatalf("SetLock() error = %v", err)
+		panic(err)
 	}
 	fill.SetIsFinal(true)
 
 	result, err := engine.ApplyExecutionReport(report)
 	if err != nil {
-		t.Fatalf("ApplyExecutionReport() error = %v", err)
+		panic(err)
 	}
 	if len(result.AccountBlocks) > 0 {
-		t.Fatalf("AccountBlocks = %v, want none", result.AccountBlocks)
+		panic("unexpected account blocks")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Balance-Reconciliation/
 // - Delta Versus Absolute
-func TestExampleWikiBalanceReconciliationDeltaVersusAbsolute(t *testing.T) {
+func TestExampleWikiBalanceReconciliationDeltaVersusAbsolute(_ *testing.T) {
 	engine, err := NewEngineBuilder().
 		FullSync().
 		Builtin(policies.BuildSpotFunds()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		panic(err)
 	}
 	defer engine.Stop()
 
@@ -2539,8 +2704,11 @@ func TestExampleWikiBalanceReconciliationDeltaVersusAbsolute(t *testing.T) {
 	usd, _ := param.NewAsset("USD")
 
 	seed := func(amount string) model.AccountAdjustment {
-		total, _ := param.NewPositionSizeFromString(amount)
-		adj, _ := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+		total, err := param.NewPositionSizeFromString(amount)
+		if err != nil {
+			panic(err)
+		}
+		adj, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
 			BalanceOperation: optional.Some(
 				model.NewAccountAdjustmentBalanceOperationFromValues(
 					model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
@@ -2552,60 +2720,63 @@ func TestExampleWikiBalanceReconciliationDeltaVersusAbsolute(t *testing.T) {
 				}),
 			),
 		})
+		if err != nil {
+			panic(err)
+		}
 		return adj
 	}
 
 	// First seed: available USD goes from 0 to 10000.
 	firstResult, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed("10000")},
+		accountID, []model.AccountAdjustment{seed("10000")},
 	)
 	if err != nil {
-		t.Fatalf("ApplyAccountAdjustment(first) error = %v", err)
+		panic(err)
 	}
-	if firstResult.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment(first) rejects = %v, want none", firstResult.BatchError)
+	if firstResult.BatchError.IsSet() || len(firstResult.Outcomes) != 1 {
+		panic("expected one successful adjustment")
 	}
 	firstUSD, ok := firstResult.Outcomes[0].Entry.Balance.Get()
 	if !ok {
-		t.Fatal("first balance outcome unset, want set")
+		panic("expected a balance outcome")
 	}
 	want10000, _ := param.NewPositionSizeFromString("10000")
 	if !firstUSD.Delta.Equal(want10000) {
-		t.Fatalf("first delta = %v, want %v", firstUSD.Delta, want10000)
+		panic("unexpected delta")
 	}
 	if !firstUSD.Absolute.Equal(want10000) {
-		t.Fatalf("first absolute = %v, want %v", firstUSD.Absolute, want10000)
+		panic("unexpected absolute")
 	}
 
 	// Second seed: available USD goes from 10000 to 15000.
 	secondResult, err := engine.ApplyAccountAdjustment(
-		accountID,
-		[]model.AccountAdjustment{seed("15000")},
+		accountID, []model.AccountAdjustment{seed("15000")},
 	)
 	if err != nil {
-		t.Fatalf("ApplyAccountAdjustment(second) error = %v", err)
+		panic(err)
 	}
-	if secondResult.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment(second) rejects = %v, want none", secondResult.BatchError)
+	if secondResult.BatchError.IsSet() || len(secondResult.Outcomes) != 1 {
+		panic("expected one successful adjustment")
 	}
 	secondUSD, ok := secondResult.Outcomes[0].Entry.Balance.Get()
 	if !ok {
-		t.Fatal("second balance outcome unset, want set")
+		panic("expected a balance outcome")
 	}
-	// Delta is the change to add to your own ledger; absolute is just a snapshot.
+	// delta is the change to add to your own ledger; absolute is just a snapshot.
 	want5000, _ := param.NewPositionSizeFromString("5000")
 	want15000, _ := param.NewPositionSizeFromString("15000")
 	if !secondUSD.Delta.Equal(want5000) {
-		t.Fatalf("second delta = %v, want %v", secondUSD.Delta, want5000)
+		panic("unexpected delta")
 	}
 	if !secondUSD.Absolute.Equal(want15000) {
-		t.Fatalf("second absolute = %v, want %v", secondUSD.Absolute, want15000)
+		panic("unexpected absolute")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Async-Engine/ - Example
 func TestExampleWikiAsyncEngine(t *testing.T) {
+	complete := expectWikiOrderCompletion(t)
+
 	// Build an AccountSync engine and wrap it into an async facade in one
 	// chain. BuildAsync is only available on the AccountSync builder; for
 	// FullSync or NoSync engines the bundled async helper is not used.
@@ -2625,7 +2796,7 @@ func TestExampleWikiAsyncEngine(t *testing.T) {
 		).
 		BuildAsync()
 	if err != nil {
-		t.Fatalf("BuildAsync() error = %v", err)
+		t.Fatal(err)
 	}
 
 	// Pick a dispatch strategy. Use Sharded for cheap routing across a
@@ -2636,11 +2807,11 @@ func TestExampleWikiAsyncEngine(t *testing.T) {
 		IdleCleanupAfter(5 * time.Minute).
 		Build()
 	if err != nil {
-		t.Fatalf("Dynamic Build() error = %v", err)
+		t.Fatal(err)
 	}
 	defer func() {
 		if err := async.StopGraceful(context.Background()); err != nil {
-			t.Fatalf("StopGraceful() error = %v", err)
+			log.Printf("StopGraceful: %v", err)
 		}
 	}()
 
@@ -2649,11 +2820,11 @@ func TestExampleWikiAsyncEngine(t *testing.T) {
 	// same per-account chain so AccountSync is never violated.
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
+		t.Fatal(err)
 	}
 	aapl, err := param.NewAsset("AAPL")
 	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
+		t.Fatal(err)
 	}
 	order := model.NewOrder()
 	op := order.EnsureOperationView()
@@ -2662,23 +2833,26 @@ func TestExampleWikiAsyncEngine(t *testing.T) {
 	op.SetSide(param.SideBuy)
 	price, err := param.NewPriceFromString("185")
 	if err != nil {
-		t.Fatalf("NewPriceFromString(185) error = %v", err)
+		t.Fatal(err)
 	}
 	qty, err := param.NewQuantityFromString("100")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString(100) error = %v", err)
+		t.Fatal(err)
 	}
 	op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
 	op.SetPrice(price)
 
 	request, rejects, err := async.StartPreTrade(
-		context.Background(), order,
+		context.Background(),
+		order,
 	).Await(context.Background())
 	if err != nil {
-		t.Fatalf("StartPreTrade Await error = %v", err)
+		t.Fatal(err)
 	}
 	if request == nil {
-		t.Fatalf("StartPreTrade rejected: %v", rejects)
+		// Rejected at the start stage; inspect rejects.
+		_ = rejects
+		return
 	}
 
 	// The async request preserves AccountSync across the Start - Execute
@@ -2689,17 +2863,19 @@ func TestExampleWikiAsyncEngine(t *testing.T) {
 		context.Background(),
 	).Await(context.Background())
 	if err != nil {
-		t.Fatalf("Execute Await error = %v", err)
+		t.Fatal(err)
 	}
 	if reservation == nil {
-		t.Fatalf("Execute rejected: %v", rejects)
+		_ = rejects
+		return
 	}
 
 	if _, err := reservation.CommitAndClose(
 		context.Background(),
 	).Await(context.Background()); err != nil {
-		t.Fatalf("CommitAndClose Await error = %v", err)
+		t.Fatal(err)
 	}
+	complete()
 }
 
 // Source: https://wiki.openpit.dev/Async-Engine/ - Exclusive Operations
@@ -2745,24 +2921,25 @@ func TestExampleWikiAsyncEngineExclusive(t *testing.T) {
 		t.Fatalf("set-up Exclusive() error = %v", err)
 	}
 
-	// Move two accounts from one group to another in one section, so no other
-	// call sees them in the default group in between.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err = async.Exclusive(
-		ctx,
-		func(_ context.Context, driver asyncengine.Driver) error {
-			accounts := driver.Accounts()
-			if err := accounts.UnregisterGroup(members, hedgeBook); err != nil {
-				return err
-			}
-			return accounts.RegisterGroup(members, riskBook)
-		},
-	)
-	if err != nil {
-		t.Fatalf("Exclusive() error = %v", err)
+	{
+		// Move two accounts from one group to another in one section, so no other
+		// call sees them in the default group in between.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := async.Exclusive(
+			ctx,
+			func(_ context.Context, driver asyncengine.Driver) error {
+				accounts := driver.Accounts()
+				if err := accounts.UnregisterGroup(members, hedgeBook); err != nil {
+					return err
+				}
+				return accounts.RegisterGroup(members, riskBook)
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-
 	for _, member := range members {
 		group, err := async.Accounts().GroupOf(context.Background(), member).
 			Await(context.Background())
@@ -2784,25 +2961,25 @@ func TestExampleWikiAsyncEngineChains(t *testing.T) {
 		Builtin(policies.BuildOrderValidation()).
 		BuildAsync()
 	if err != nil {
-		t.Fatalf("BuildAsync() error = %v", err)
+		t.Fatal(err)
 	}
 	async, err := asyncBuilder.Dynamic().Build()
 	if err != nil {
-		t.Fatalf("Dynamic Build() error = %v", err)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
+	defer func() {
 		if err := async.StopGraceful(context.Background()); err != nil {
-			t.Errorf("StopGraceful() error = %v", err)
+			log.Printf("StopGraceful: %v", err)
 		}
-	})
+	}()
 
 	aapl, err := param.NewAsset("AAPL")
 	if err != nil {
-		t.Fatalf("NewAsset(AAPL) error = %v", err)
+		t.Fatal(err)
 	}
 	usd, err := param.NewAsset("USD")
 	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
+		t.Fatal(err)
 	}
 	accountID := param.NewAccountIDFromUint64(99224416)
 	instrument := param.NewInstrument(aapl, usd)
@@ -2813,12 +2990,12 @@ func TestExampleWikiAsyncEngineChains(t *testing.T) {
 	orderOperation.SetSide(param.SideBuy)
 	quantity, err := param.NewQuantityFromString("100")
 	if err != nil {
-		t.Fatalf("NewQuantityFromString(100) error = %v", err)
+		t.Fatal(err)
 	}
 	orderOperation.SetTradeAmount(param.NewQuantityTradeAmount(quantity))
 	price, err := param.NewPriceFromString("185")
 	if err != nil {
-		t.Fatalf("NewPriceFromString(185) error = %v", err)
+		t.Fatal(err)
 	}
 	orderOperation.SetPrice(price)
 
@@ -2831,14 +3008,12 @@ func TestExampleWikiAsyncEngineChains(t *testing.T) {
 		settled         bool
 		persisted       bool
 	}
-	var chainState *state
 
 	runner := asyncengine.Chain(order, func(context.Context) (*state, error) {
-		chainState = &state{
+		return &state{
 			accountID:  accountID,
 			instrument: instrument,
-		}
-		return chainState, nil
+		}, nil
 	}).
 		ExecutePreTrade(asyncengine.PreTradeHooks[*state]{
 			OnRejected: func(
@@ -2901,6 +3076,9 @@ func TestExampleWikiAsyncEngineChains(t *testing.T) {
 			if outcome.Status != asyncengine.ChainOutcomeCompleted {
 				return fmt.Errorf("chain finished with %v", outcome.Status)
 			}
+			if got == nil || !got.settled || !got.persisted {
+				return fmt.Errorf("chain did not settle and persist the report")
+			}
 			log.Printf("settled=%t persisted=%t", got.settled, got.persisted)
 			return nil
 		})
@@ -2927,16 +3105,6 @@ func TestExampleWikiAsyncEngineChains(t *testing.T) {
 		outcome.Status,
 		outcome.RetryUnsafe,
 	)
-	if chainState == nil {
-		t.Fatal("chain State was not created")
-	}
-	if !chainState.settled || !chainState.persisted {
-		t.Fatalf(
-			"settled=%t persisted=%t, want true true",
-			chainState.settled,
-			chainState.persisted,
-		)
-	}
 }
 
 // Source: https://wiki.openpit.dev/Account-Blocking/ - Examples → Go
@@ -2946,7 +3114,7 @@ func TestExampleWikiAccountBlockUnblock(t *testing.T) {
 		Builtin(policies.BuildOrderValidation()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		t.Fatal(err)
 	}
 	defer engine.Stop()
 
@@ -2961,13 +3129,13 @@ func TestExampleWikiAccountBlockUnblock(t *testing.T) {
 	// Block every current and future member of a group in one call.
 	desk, err := param.NewAccountGroupIDFromUint32(7)
 	if err != nil {
-		t.Fatalf("NewAccountGroupIDFromUint32() error = %v", err)
+		t.Fatal(err)
 	}
 	if err := accounts.BlockGroup(desk, "desk suspended"); err != nil {
-		t.Fatalf("BlockGroup() error = %v", err)
+		t.Fatal(err)
 	}
 	if err := accounts.UnblockGroup(desk); err != nil {
-		t.Fatalf("UnblockGroup() error = %v", err)
+		t.Fatal(err)
 	}
 }
 
@@ -2978,7 +3146,7 @@ func TestExampleWikiAccountGroupsRegisterAndRead(t *testing.T) {
 		Builtin(policies.BuildOrderValidation()).
 		Build()
 	if err != nil {
-		t.Fatalf("Build() error = %v", err)
+		t.Fatal(err)
 	}
 	defer engine.Stop()
 
@@ -2986,102 +3154,107 @@ func TestExampleWikiAccountGroupsRegisterAndRead(t *testing.T) {
 	accounts := engine.Accounts()
 	hedgeBook, err := param.NewAccountGroupIDFromUint32(7)
 	if err != nil {
-		t.Fatalf("NewAccountGroupIDFromUint32() error = %v", err)
+		t.Fatal(err)
 	}
 	members := []param.AccountID{
 		param.NewAccountIDFromUint64(10),
 		param.NewAccountIDFromUint64(11),
 	}
 	if err := accounts.RegisterGroup(members, hedgeBook); err != nil {
-		t.Fatalf("RegisterGroup() error = %v", err)
+		t.Fatal(err)
 	}
 
 	// Membership is readable by id, without enumerating the accounts.
 	group, ok := accounts.GroupOf(param.NewAccountIDFromUint64(10)).Get()
 	if !ok || group.String() != hedgeBook.String() {
-		t.Fatalf("GroupOf(10) = (%v, %v), want (%v, true)", group, ok, hedgeBook)
+		t.Fatal("unexpected account group")
 	}
-	if _, ok := accounts.GroupOf(param.NewAccountIDFromUint64(99)).Get(); ok {
-		t.Fatalf("GroupOf(99) ok = true, want false")
+	fmt.Println(ok, group) // true 7
+	_, ok = accounts.GroupOf(param.NewAccountIDFromUint64(99)).Get()
+	if ok {
+		t.Fatal("unexpected membership")
 	}
+	fmt.Println(ok) // false
 
 	// Removing the group is atomic too: every listed account must be a member.
 	if err := accounts.UnregisterGroup(members, hedgeBook); err != nil {
-		t.Fatalf("UnregisterGroup() error = %v", err)
+		t.Fatal(err)
 	}
 }
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
 // - Retune a Built-in Policy
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder) so the example runs. The
-// snippet shows idiomatic return-error style; the mirror uses t.Fatalf for the
-// same error paths. Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiDynamicPolicyReconfigurationRateLimit(t *testing.T) {
 	order := wikiExampleOrder(t, "1", "100")
 
-	// Register the rate-limit policy through Builtin so the engine keeps a
-	// handle to its settings; built-in policies are configurable by name.
-	engine, err := NewEngineBuilder().
-		NoSync().
-		Builtin(
-			policies.BuildRateLimit().BrokerBarriers(
-				policies.RateLimitBrokerBarrier{
-					Mode: reject.RuleModeReject,
-					Limit: policies.RateLimit{
-						MaxOrders: 5,
-						Window:    60 * time.Second,
+	run := func() error {
+		// Register the rate-limit policy through Builtin so the engine keeps a
+		// handle to its settings; built-in policies are configurable by name.
+		engine, err := NewEngineBuilder().
+			FullSync().
+			Builtin(
+				policies.BuildRateLimit().BrokerBarriers(
+					policies.RateLimitBrokerBarrier{
+						Mode: reject.RuleModeReject,
+						Limit: policies.RateLimit{
+							MaxOrders: 5,
+							Window:    60 * time.Second,
+						},
 					},
-				},
-			),
-		).
-		Build()
-	if err != nil {
-		t.Fatalf("Build() error = %v", err)
-	}
-	defer engine.Stop()
-
-	// The generous limit of 5 admits the first three orders.
-	for i := 0; i < 3; i++ {
-		reservation, rejects, err := engine.ExecutePreTrade(order)
+				),
+			).
+			Build()
 		if err != nil {
-			t.Fatalf("ExecutePreTrade() error = %v", err)
+			return err
 		}
-		if rejects != nil {
-			t.Fatalf("ExecutePreTrade() unexpected rejects: %v", rejects)
+		defer engine.Stop()
+
+		// The generous limit of 5 admits the first three orders.
+		for i := 0; i < 3; i++ {
+			reservation, rejects, err := engine.ExecutePreTrade(order)
+			if err != nil {
+				return err
+			}
+			if rejects != nil {
+				return fmt.Errorf("unexpected rejects: %v", rejects)
+			}
+			reservation.CommitAndClose()
 		}
-		reservation.CommitAndClose()
-	}
 
-	// Tighten the broker limit to 2 at runtime, without rebuilding the engine.
-	// Built-in policies register under their type name
-	// (policies.RateLimitPolicyName).
-	err = engine.Configure().RateLimit(
-		policies.RateLimitPolicyName,
-		[]policies.RateLimitBrokerBarrier{{
-			Mode:  reject.RuleModeReject,
-			Limit: policies.RateLimit{MaxOrders: 2, Window: 60 * time.Second},
-		}},
-		nil,
-		nil,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("Configure().RateLimit() error = %v", err)
-	}
+		// Tighten the broker limit to 2 at runtime, without rebuilding the engine.
+		// Built-in policies register under their type name
+		// (policies.RateLimitPolicyName).
+		err = engine.Configure().RateLimit(
+			policies.RateLimitPolicyName,
+			[]policies.RateLimitBrokerBarrier{{
+				Mode:  reject.RuleModeReject,
+				Limit: policies.RateLimit{MaxOrders: 2, Window: 60 * time.Second},
+			}},
+			nil,
+			nil,
+			nil,
+		)
+		if err != nil {
+			return err
+		}
 
-	// The next order would have passed under the old limit of 5; the new limit
-	// of 2 rejects it, proving the live policy reads the retuned value.
-	_, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		// The next order would have passed under the old limit of 5; the new limit
+		// of 2 rejects it, proving the live policy reads the retuned value.
+		unexpected, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "rate limit exceeded: broker barrier" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "rate limit exceeded: broker barrier"
+		return nil
 	}
-	if len(rejects) != 1 {
-		t.Fatalf("reject len = %d, want 1", len(rejects))
-	}
-	if rejects[0].Reason != "rate limit exceeded: broker barrier" {
-		t.Fatalf("reject reason = %q, want %q",
-			rejects[0].Reason, "rate limit exceeded: broker barrier")
+	if err := run(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -3153,15 +3326,11 @@ func (*MyCountingPolicy) PerformPreTradeCheckDryRun(
 
 // Source: https://wiki.openpit.dev/Non-Mutating-Dry-Run/
 // - Read the Dry-Run Verdict
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder) so the example runs. The
-// snippet shows idiomatic return-error style; the mirror uses t.Fatalf for the
-// same error paths. Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiDryRunVerdict(t *testing.T) {
 	order := wikiExampleOrder(t, "100", "185")
 
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(policies.BuildOrderValidation()).
 		Build()
 	if err != nil {
@@ -3171,17 +3340,17 @@ func TestExampleWikiDryRunVerdict(t *testing.T) {
 
 	report, err := engine.ExecutePreTradeDryRun(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTradeDryRun() error = %v", err)
+		panic(err)
 	}
 	defer report.Close()
 
 	reviews, err := report.Reviews()
 	if err != nil {
-		t.Fatalf("Reviews() error = %v", err)
+		panic(err)
 	}
 	pass, err := report.IsPass()
 	if err != nil {
-		t.Fatalf("IsPass() error = %v", err)
+		panic(err)
 	}
 	switch {
 	case len(reviews) > 0:
@@ -3191,32 +3360,32 @@ func TestExampleWikiDryRunVerdict(t *testing.T) {
 	default:
 		rejects, err := report.Rejects()
 		if err != nil {
-			t.Fatalf("Rejects() error = %v", err)
+			panic(err)
 		}
 		for _, r := range rejects {
-			t.Logf(
-				"would reject by %s [%d]: %s (%s)",
+			fmt.Printf(
+				"would reject by %s [%d]: %s (%s)\n",
 				r.Policy,
 				r.Code,
 				r.Reason,
 				r.Details,
 			)
 		}
+	}
+	if !pass {
 		t.Fatal("expected dry-run to pass")
 	}
 }
 
 // Source: https://wiki.openpit.dev/Non-Mutating-Dry-Run/
 // - Use the Dry-Run Before a Real Call
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder) so the example runs. The
-// snippet shows idiomatic return-error style; the mirror uses t.Fatalf for the
-// same error paths. Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiDryRunBeforeRealCall(t *testing.T) {
+	complete := expectWikiOrderCompletion(t)
+
 	order := wikiExampleOrder(t, "100", "185")
 
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		Builtin(policies.BuildOrderValidation()).
 		Build()
 	if err != nil {
@@ -3227,13 +3396,13 @@ func TestExampleWikiDryRunBeforeRealCall(t *testing.T) {
 	// Probe without spending any budget or creating any reservation.
 	probe, err := engine.ExecutePreTradeDryRun(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTradeDryRun() error = %v", err)
+		panic(err)
 	}
 	defer probe.Close()
 
 	pass, err := probe.IsPass()
 	if err != nil {
-		t.Fatalf("IsPass() error = %v", err)
+		panic(err)
 	}
 	if !pass {
 		return // would have been rejected - skip the real call
@@ -3242,27 +3411,24 @@ func TestExampleWikiDryRunBeforeRealCall(t *testing.T) {
 	// The real call now runs with fresh state; the probe had no effect.
 	reservation, rejects, err := engine.ExecutePreTrade(order)
 	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		panic(err)
 	}
 	if rejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", rejects)
+		return
 	}
 	defer reservation.Close()
 	reservation.Commit()
+	complete()
 }
 
 // Source: https://wiki.openpit.dev/Non-Mutating-Dry-Run/
 // - Read-Only Custom Start-Stage Hook
-// This mirror is intentionally wider than the wiki snippet: it defines the
-// full MyCountingPolicy type above (the snippet shows only the hook methods)
-// and adds assertions proving the dry-run does not increment the counter.
-// Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiDryRunCustomPolicyHook(t *testing.T) {
 	order := wikiExampleOrder(t, "10", "100")
 
 	policy := &MyCountingPolicy{}
 	engine, err := NewEngineBuilder().
-		NoSync().
+		FullSync().
 		PreTrade(policy).
 		Build()
 	if err != nil {
@@ -3304,233 +3470,298 @@ func TestExampleWikiDryRunCustomPolicyHook(t *testing.T) {
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
 // - Spot Funds: Global Limit Mode
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder and wikiSeedBalanceAdjustment)
-// so the example runs. Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiSpotFundsGlobalLimitMode(t *testing.T) {
-	engine, err := NewEngineBuilder().
-		NoSync().
-		Builtin(policies.BuildSpotFunds()).
-		Build()
-	if err != nil {
-		t.Fatalf("Build() error = %v", err)
-	}
-	defer engine.Stop()
+	run := func() error {
+		engine, err := NewEngineBuilder().
+			FullSync().
+			Builtin(policies.BuildSpotFunds()).
+			Build()
+		if err != nil {
+			return err
+		}
+		defer engine.Stop()
 
-	accountID := param.NewAccountIDFromUint64(99224416)
-	// Seed 1 000 USD - not enough for 10 AAPL @ 200 (= 2 000 notional).
-	seed := wikiSeedBalanceAdjustment(t, "1000")
-	if result, err := engine.ApplyAccountAdjustment(
-		accountID, []model.AccountAdjustment{seed},
-	); err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
-	} else if result.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() unexpected rejects: %v", result.BatchError)
-	}
+		accountID := param.NewAccountIDFromUint64(99224416)
+		// Seed 1 000 USD - not enough for 10 AAPL @ 200 (= 2 000 notional).
+		usd, _ := param.NewAsset("USD")
+		total, _ := param.NewPositionSizeFromString("1000")
+		seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+			BalanceOperation: optional.Some(
+				model.NewAccountAdjustmentBalanceOperationFromValues(
+					model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
+				),
+			),
+			Amount: optional.Some(
+				model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+					Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
+				}),
+			),
+		})
+		if err != nil {
+			return err
+		}
+		seedResult, err := engine.ApplyAccountAdjustment(
+			accountID, []model.AccountAdjustment{seed},
+		)
+		if err != nil {
+			return err
+		}
+		if seedResult.BatchError.IsSet() {
+			return fmt.Errorf("adjustment rejected: %v", seedResult.BatchError)
+		}
 
-	order := wikiExampleOrder(t, "10", "200")
+		aapl, _ := param.NewAsset("AAPL")
+		price, _ := param.NewPriceFromString("200")
+		qty, _ := param.NewQuantityFromString("10")
+		order := model.NewOrder()
+		op := order.EnsureOperationView()
+		op.SetInstrument(param.NewInstrument(aapl, usd))
+		op.SetAccountID(accountID)
+		op.SetSide(param.SideBuy)
+		op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
+		op.SetPrice(price)
 
-	// Default Enforce: 2 000 notional exceeds 1 000 available - rejected.
-	_, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if len(rejects) == 0 {
-		t.Fatalf("ExecutePreTrade(): expected InsufficientFunds rejection")
-	}
-	if rejects[0].Reason != "spot funds insufficient" {
-		t.Fatalf("Reason = %q, want %q", rejects[0].Reason, "spot funds insufficient")
-	}
+		// Default Enforce: 2 000 notional exceeds 1 000 available - rejected.
+		unexpected, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "spot funds insufficient" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "spot funds insufficient"
 
-	// Switch to TrackOnly: the same order now passes and reserves against deficit.
-	if err := engine.Configure().SpotFundsGlobalLimitMode(
-		policies.SpotFundsPolicyName,
-		policies.SpotFundsLimitModeTrackOnly,
-	); err != nil {
-		t.Fatalf("SpotFundsGlobalLimitMode(TrackOnly) error = %v", err)
-	}
-	reservation, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if rejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects after TrackOnly: %v", rejects)
-	}
-	reservation.CommitAndClose() // available: 1 000 - 2 000 = -1 000
+		// Switch to TrackOnly: the same order now passes and reserves against deficit.
+		if err := engine.Configure().SpotFundsGlobalLimitMode(
+			policies.SpotFundsPolicyName,
+			policies.SpotFundsLimitModeTrackOnly,
+		); err != nil {
+			return err
+		}
+		reservation, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if rejects != nil {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		reservation.CommitAndClose() // available: 1 000 - 2 000 = -1 000
 
-	// Restore Enforce: available is negative - still rejected.
-	if err := engine.Configure().SpotFundsGlobalLimitMode(
-		policies.SpotFundsPolicyName,
-		policies.SpotFundsLimitModeEnforce,
-	); err != nil {
-		t.Fatalf("SpotFundsGlobalLimitMode(Enforce) error = %v", err)
+		// Restore Enforce: available is negative - still rejected.
+		if err := engine.Configure().SpotFundsGlobalLimitMode(
+			policies.SpotFundsPolicyName,
+			policies.SpotFundsLimitModeEnforce,
+		); err != nil {
+			return err
+		}
+		unexpected, rejects, err = engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "spot funds insufficient" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "spot funds insufficient"
+		return nil
 	}
-	_, rejects, err = engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if len(rejects) == 0 {
-		t.Fatalf("ExecutePreTrade(): expected InsufficientFunds rejection after Enforce restore")
-	}
-	if rejects[0].Reason != "spot funds insufficient" {
-		t.Fatalf("Reason = %q, want %q", rejects[0].Reason, "spot funds insufficient")
+	if err := run(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
 // - Spot Funds: Per-Account Limit Mode
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder and wikiSeedBalanceAdjustment)
-// so the example runs. Keep the shared user-code flow in sync with the wiki.
 func TestExampleWikiSpotFundsPerAccountLimitMode(t *testing.T) {
-	engine, err := NewEngineBuilder().
-		NoSync().
-		Builtin(policies.BuildSpotFunds()).
-		Build()
-	if err != nil {
-		t.Fatalf("Build() error = %v", err)
-	}
-	defer engine.Stop()
+	run := func() error {
+		engine, err := NewEngineBuilder().
+			FullSync().
+			Builtin(policies.BuildSpotFunds()).
+			Build()
+		if err != nil {
+			return err
+		}
+		defer engine.Stop()
 
-	accountID := param.NewAccountIDFromUint64(99224416)
-	// Seed 1 000 USD - not enough for 10 AAPL @ 200 (= 2 000 notional).
-	seed := wikiSeedBalanceAdjustment(t, "1000")
-	if result, err := engine.ApplyAccountAdjustment(
-		accountID, []model.AccountAdjustment{seed},
-	); err != nil {
-		t.Fatalf("ApplyAccountAdjustment() error = %v", err)
-	} else if result.BatchError.IsSet() {
-		t.Fatalf("ApplyAccountAdjustment() unexpected rejects: %v", result.BatchError)
-	}
+		accountID := param.NewAccountIDFromUint64(99224416)
+		// Seed 1 000 USD - not enough for 10 AAPL @ 200 (= 2 000 notional).
+		usd, _ := param.NewAsset("USD")
+		total, _ := param.NewPositionSizeFromString("1000")
+		seed, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+			BalanceOperation: optional.Some(
+				model.NewAccountAdjustmentBalanceOperationFromValues(
+					model.AccountAdjustmentBalanceOperationValues{Asset: optional.Some(usd)},
+				),
+			),
+			Amount: optional.Some(
+				model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+					Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(total)),
+				}),
+			),
+		})
+		if err != nil {
+			return err
+		}
+		seedResult, err := engine.ApplyAccountAdjustment(
+			accountID, []model.AccountAdjustment{seed},
+		)
+		if err != nil {
+			return err
+		}
+		if seedResult.BatchError.IsSet() {
+			return fmt.Errorf("adjustment rejected: %v", seedResult.BatchError)
+		}
 
-	order := wikiExampleOrder(t, "10", "200")
+		aapl, _ := param.NewAsset("AAPL")
+		price, _ := param.NewPriceFromString("200")
+		qty, _ := param.NewQuantityFromString("10")
+		order := model.NewOrder()
+		op := order.EnsureOperationView()
+		op.SetInstrument(param.NewInstrument(aapl, usd))
+		op.SetAccountID(accountID)
+		op.SetSide(param.SideBuy)
+		op.SetTradeAmount(param.NewQuantityTradeAmount(qty))
+		op.SetPrice(price)
 
-	// Global Enforce: under-funded buy is rejected.
-	_, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if len(rejects) == 0 {
-		t.Fatalf("ExecutePreTrade(): expected InsufficientFunds rejection")
-	}
-	if rejects[0].Reason != "spot funds insufficient" {
-		t.Fatalf("Reason = %q, want %q", rejects[0].Reason, "spot funds insufficient")
-	}
+		// Global Enforce: under-funded buy is rejected.
+		unexpected, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "spot funds insufficient" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "spot funds insufficient"
 
-	// Pin this account to TrackOnly: per-account override wins over global
-	// Enforce.
-	if err := engine.Configure().SpotFundsAccountLimitMode(
-		policies.SpotFundsPolicyName,
-		accountID,
-		optional.Some(policies.SpotFundsLimitModeTrackOnly),
-	); err != nil {
-		t.Fatalf("SpotFundsAccountLimitMode(Some(TrackOnly)) error = %v", err)
-	}
-	reservation, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if rejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects after per-account TrackOnly: %v", rejects)
-	}
-	reservation.CommitAndClose() // reservation recorded despite insufficient funds
+		// Pin this account to TrackOnly: per-account override wins over global
+		// Enforce.
+		if err := engine.Configure().SpotFundsAccountLimitMode(
+			policies.SpotFundsPolicyName,
+			accountID,
+			optional.Some(policies.SpotFundsLimitModeTrackOnly),
+		); err != nil {
+			return err
+		}
+		reservation, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if rejects != nil {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		reservation.CommitAndClose() // reservation recorded despite insufficient funds
 
-	// Clear the per-account override: cascade falls back to global Enforce.
-	if err := engine.Configure().SpotFundsAccountLimitMode(
-		policies.SpotFundsPolicyName,
-		accountID,
-		optional.None[policies.SpotFundsLimitMode](),
-	); err != nil {
-		t.Fatalf("SpotFundsAccountLimitMode(None) error = %v", err)
+		// Clear the per-account override: cascade falls back to global Enforce.
+		if err := engine.Configure().SpotFundsAccountLimitMode(
+			policies.SpotFundsPolicyName,
+			accountID,
+			optional.None[policies.SpotFundsLimitMode](),
+		); err != nil {
+			return err
+		}
+		unexpected, rejects, err = engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "spot funds insufficient" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "spot funds insufficient"
+		return nil
 	}
-	_, rejects, err = engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if len(rejects) == 0 {
-		t.Fatalf("ExecutePreTrade(): expected InsufficientFunds rejection after pin cleared")
-	}
-	if rejects[0].Reason != "spot funds insufficient" {
-		t.Fatalf("Reason = %q, want %q", rejects[0].Reason, "spot funds insufficient")
+	if err := run(); err != nil {
+		t.Fatal(err)
 	}
 }
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
 // - Force-set Accumulated P&L
-// This mirror is intentionally wider than the wiki snippet: it adds the test
-// harness (t.Fatalf assertions, wikiExampleOrder and the account it carries) so
-// the example runs. The snippet shows idiomatic return-error style; the mirror
-// uses t.Fatalf for the same error paths. Keep the shared user-code flow in
-// sync with the wiki.
 func TestExampleWikiDynamicPolicyReconfigurationSetAccountPnl(t *testing.T) {
 	order := wikiExampleOrder(t, "1", "100")
 	account := param.NewAccountIDFromUint64(99224416)
 
-	usd, err := param.NewAsset("USD")
-	if err != nil {
-		t.Fatalf("NewAsset(USD) error = %v", err)
-	}
-	lowerBound, err := param.NewPnlFromString("-100")
-	if err != nil {
-		t.Fatalf("NewPnlFromString(-100) error = %v", err)
-	}
+	run := func() error {
+		usd, err := param.NewAsset("USD")
+		if err != nil {
+			return err
+		}
+		lowerBound, err := param.NewPnlFromString("-100")
+		if err != nil {
+			return err
+		}
 
-	// Register the kill-switch policy through Builtin so the engine keeps a
-	// handle to its accumulator; built-in policies are configurable by name.
-	engine, err := NewEngineBuilder().
-		NoSync().
-		Builtin(
-			policies.BuildPnlBoundsKillSwitch().BrokerBarriers(
-				policies.PnlBoundsBrokerBarrier{
-					SettlementAsset: usd,
-					LowerBound:      optional.Some(lowerBound),
-				},
-			),
-		).
-		Build()
-	if err != nil {
-		t.Fatalf("Build() error = %v", err)
-	}
-	defer engine.Stop()
+		// Register the kill-switch policy through Builtin so the engine keeps a
+		// handle to its accumulator; built-in policies are configurable by name.
+		engine, err := NewEngineBuilder().
+			FullSync().
+			Builtin(
+				policies.BuildPnlBoundsKillSwitch().BrokerBarriers(
+					policies.PnlBoundsBrokerBarrier{
+						SettlementAsset: usd,
+						LowerBound:      optional.Some(lowerBound),
+					},
+				),
+			).
+			Build()
+		if err != nil {
+			return err
+		}
+		defer engine.Stop()
 
-	// With no P&L history the order passes against the lower bound of -100.
-	reservation, rejects, err := engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
-	}
-	if rejects != nil {
-		t.Fatalf("ExecutePreTrade() unexpected rejects: %v", rejects)
-	}
-	reservation.CommitAndClose()
+		// With no P&L history the order passes against the lower bound of -100.
+		reservation, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if rejects != nil {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		reservation.CommitAndClose()
 
-	// Force-set the account's accumulated P&L to -150 USD, below the bound.
-	// Built-in policies register under their type name
-	// (policies.PnlBoundsKillSwitchPolicyName).
-	forced, err := param.NewPnlFromString("-150")
-	if err != nil {
-		t.Fatalf("NewPnlFromString(-150) error = %v", err)
-	}
-	err = engine.Configure().SetAccountPnl(
-		policies.PnlBoundsKillSwitchPolicyName,
-		account,
-		usd,
-		forced,
-	)
-	if err != nil {
-		t.Fatalf("Configure().SetAccountPnl() error = %v", err)
-	}
+		// Force-set the account's accumulated P&L to -150 USD, below the bound.
+		// Built-in policies register under their type name
+		// (policies.PnlBoundsKillSwitchPolicyName).
+		forced, err := param.NewPnlFromString("-150")
+		if err != nil {
+			return err
+		}
+		err = engine.Configure().SetAccountPnl(
+			policies.PnlBoundsKillSwitchPolicyName,
+			account,
+			usd,
+			forced,
+		)
+		if err != nil {
+			return err
+		}
 
-	// The next order for that account breaches the lower bound and is rejected;
-	// the breach also latches an engine-level block on the account.
-	_, rejects, err = engine.ExecutePreTrade(order)
-	if err != nil {
-		t.Fatalf("ExecutePreTrade() error = %v", err)
+		// The next order for that account breaches the lower bound and is rejected;
+		// the breach also latches an engine-level block on the account.
+		unexpected, rejects, err := engine.ExecutePreTrade(order)
+		if err != nil {
+			return err
+		}
+		if unexpected != nil {
+			unexpected.Close()
+		}
+		if len(rejects) != 1 || rejects[0].Reason != "pnl kill switch triggered: broker barrier" {
+			return fmt.Errorf("unexpected rejects: %v", rejects)
+		}
+		fmt.Println(rejects[0].Reason) // "pnl kill switch triggered: broker barrier"
+		return nil
 	}
-	if len(rejects) != 1 {
-		t.Fatalf("reject len = %d, want 1", len(rejects))
-	}
-	if rejects[0].Reason != "pnl kill switch triggered: broker barrier" {
-		t.Fatalf("reject reason = %q, want %q",
-			rejects[0].Reason, "pnl kill switch triggered: broker barrier")
+	if err := run(); err != nil {
+		t.Fatal(err)
 	}
 }
