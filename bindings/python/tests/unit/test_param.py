@@ -94,6 +94,13 @@ def test_money_float_factory_is_absent(type_name: str, factory: str) -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("type_name", _MONEY_TYPES)
+def test_money_constructor_accepts_same_type(type_name: str) -> None:
+    constructor = getattr(openpit.param, type_name)
+    assert str(constructor(constructor("1.5"))) == "1.5"
+
+
+@pytest.mark.unit
 def test_param_types_are_exported_from_openpit_and_param_module() -> None:
     names = [
         "AccountId",

@@ -444,7 +444,7 @@ accept only ``CashFlow`` operands, and ``*``, ``/`` and ``%`` accept an
 Arithmetic with another money type (for example
 ``CashFlow + Fee``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``CashFlow``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -463,7 +463,7 @@ scalar other than ``bool``.
 Arithmetic with another money type (for example
 ``Fee + Pnl``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Fee``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -496,7 +496,7 @@ scalar other than ``bool``.
 Arithmetic with another money type (for example
 ``Pnl + Fee``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Pnl``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -516,7 +516,7 @@ accept only ``PositionSize`` operands, and ``*``, ``/`` and ``%`` accept an
 Arithmetic with another money type (for example
 ``PositionSize + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``PositionSize``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -536,7 +536,7 @@ scalar other than ``bool``.
 Arithmetic with another money type (for example
 ``Price + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Price``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -555,7 +555,7 @@ accept only ``Quantity`` operands, and ``*``, ``/`` and ``%`` accept an
 Arithmetic with another money type (for example
 ``Quantity + Price``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Quantity``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -577,7 +577,7 @@ accept only ``Notional`` operands, and ``*``, ``/`` and ``%`` accept an
 Arithmetic with another money type (for example
 ``Notional + Volume``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Notional``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
@@ -596,7 +596,7 @@ accept only ``Volume`` operands, and ``*``, ``/`` and ``%`` accept an
 Arithmetic with another money type (for example
 ``Volume + Quantity``) raises ``TypeError``.
 
-Constructor accepts ``Decimal``, ``str``, or ``int``.
+Constructor accepts a ``Volume``, ``Decimal``, ``str``, or ``int``.
 Passing ``float`` raises ``TypeError``.
 
 Use ``.decimal`` to access the underlying ``decimal.Decimal`` and
