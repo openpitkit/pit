@@ -1429,13 +1429,16 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_account_limit_mode(
 ///   3 (ReviewWithoutHold). Unknown values are invalid.
 /// - When `has_limit` is `true`, `limit` pins or replaces the inclusive
 ///   non-negative long and short magnitude for this position. The checked
-///   position starts with recorded `available + held`, including a negative
-///   `held` residual. A long projection adds open positive `incoming`; a short
-///   projection subtracts open positive `held`. Only the side the order moves
-///   toward is checked, so a position-reducing order passes while that
-///   projection stays within the limit. `limit` must be a valid non-negative
-///   quantity. When `has_limit` is `false`, only this mode's limit is cleared
-///   and `limit` is ignored. Other modes' limits are unchanged by either call.
+///   position starts with recorded `available + held`. A long projection adds
+///   open `incoming`; a short projection subtracts open `held`. Fills and
+///   releases never take either below zero; when an account adjustment leaves
+///   the order side's one negative, that projection is undefined and every
+///   configured limit reports `PositionLimitExceeded` in its own mode. Only the
+///   side the order moves toward is checked, so a position-reducing order
+///   passes while that projection stays within the limit. `limit` must be a
+///   valid non-negative quantity. When `has_limit` is `false`, only this
+///   mode's limit is cleared and `limit` is ignored. Other modes' limits are
+///   unchanged by either call.
 /// - A Reject breach rejects with `PositionLimitExceeded` at Order scope.
 ///   A review breach adds a `PositionLimitExceeded` review mark with the
 ///   limit's mode. A projection that cannot be computed exactly rejects with

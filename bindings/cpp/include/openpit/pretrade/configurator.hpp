@@ -477,21 +477,22 @@ class Configurator {
 
   /// Pins, replaces, or clears the inclusive long and short position magnitude
   /// limit for an account, asset and mode in the named SpotFunds policy. The
-  /// checked position starts with recorded available + held, including a
-  /// negative held residual. A long projection adds open positive incoming; a
-  /// short projection subtracts open positive held. Only the side the order
-  /// moves toward is checked, so a position-reducing order passes while that
-  /// projection stays within the limit. A Reject breach rejects with
-  /// PositionLimitExceeded at Order scope. A review breach adds a
-  /// PositionLimitExceeded review mark with the limit's mode. A projection that
-  /// cannot be computed exactly rejects with ArithmeticOverflow at Order scope
-  /// in every mode.
-  /// A change applies from the next order and does not re-evaluate open
-  /// reservations.
-  /// `std::nullopt` clears only this mode's limit; other modes are unchanged
-  /// by either upsert or clear. Modes are Reject, ReviewWithHold and
-  /// ReviewWithoutHold. Zero means Reject; unknown modes throw ConfigureError
-  /// with ConfigureErrorKind::Validation.
+  /// checked position starts with recorded available + held. A long
+  /// projection adds open incoming; a short projection subtracts open held.
+  /// Fills and releases never take either below zero; when an account
+  /// adjustment leaves the order side's one negative, that projection is
+  /// undefined and every configured limit reports PositionLimitExceeded in its
+  /// own mode. Only the side the order moves toward is checked, so a
+  /// position-reducing order passes while that projection stays within the
+  /// limit. A Reject breach rejects with PositionLimitExceeded at Order scope.
+  /// A review breach adds a PositionLimitExceeded review mark with the limit's
+  /// mode. A projection that cannot be computed exactly rejects with
+  /// ArithmeticOverflow at Order scope in every mode. A change applies from the
+  /// next order and does not re-evaluate open reservations. `std::nullopt`
+  /// clears only this mode's limit; other modes are unchanged by either upsert
+  /// or clear. Modes are Reject, ReviewWithHold and ReviewWithoutHold. Zero
+  /// means Reject; unknown modes throw ConfigureError with
+  /// ConfigureErrorKind::Validation.
   void SpotFundsPositionLimit(
       std::string_view name, ::openpit::param::AccountId accountId,
       const ::openpit::param::Asset& asset, ::openpit::reject::RuleMode mode,

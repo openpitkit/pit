@@ -3072,8 +3072,12 @@ class Configurator:
         without applying any changes.
         The checked position starts with recorded
         available plus held. Long projections
-        add open positive incoming, and short projections subtract open
-        positive held. Only the side the order moves toward is checked, so a
+        add open incoming, and short projections subtract open held. Fills
+        and releases never take either below zero; when an account
+        adjustment leaves the order side's one negative, that projection is
+        undefined and every configured limit reports
+        ``PositionLimitExceeded`` in its own mode. Only the side the order
+        moves toward is checked, so a
         reducing order passes while its projection stays within the bound.
         A Reject breach is ``PositionLimitExceeded`` at Order scope; a review
         breach adds a ``PositionLimitExceeded`` review mark with the limit's

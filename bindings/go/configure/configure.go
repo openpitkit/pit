@@ -39,9 +39,9 @@ import (
 //
 // The SpotFunds retune methods - SpotFunds, SpotFundsPnlBoundsKillSwitch,
 // SpotFundsPnlBoundsAxis, SpotFundsGlobalLimitMode, SpotFundsAccountLimitMode,
-// SpotFundsPositionLimit, SpotFundsShortLimit, and SpotFundsAccountGroupLimitMode - are exclusive
-// operations in every mode, including FullSync:
-// run each with no other call on the engine in flight, as
+// SpotFundsPositionLimit, SpotFundsShortLimit, and
+// SpotFundsAccountGroupLimitMode - are exclusive operations in every mode,
+// including FullSync: run each with no other call on the engine in flight, as
 // asyncengine.AsyncEngine.Exclusive does.
 type Configurator struct {
 	engine native.Engine
@@ -587,11 +587,13 @@ func (c Configurator) SpotFundsAccountLimitMode(
 
 // SpotFundsPositionLimit pins, replaces, or clears the inclusive long and short
 // position magnitude limit for one account, asset and mode in the named
-// SpotFunds policy. The checked position starts with recorded available + held,
-// including a negative held residual. A long projection adds open positive
-// incoming; a short projection subtracts open positive held. Only the side the
-// order moves toward is checked, so a position-reducing order passes while that
-// projection stays within the limit. A Reject breach rejects with
+// SpotFunds policy. The checked position starts with recorded available + held.
+// A long projection adds open incoming; a short projection subtracts open held.
+// Fills and releases never take either below zero; when an account adjustment
+// leaves the order side's one negative, that projection is undefined and every
+// configured limit reports PositionLimitExceeded in its own mode. Only the side
+// the order moves toward is checked, so a position-reducing order passes while
+// that projection stays within the limit. A Reject breach rejects with
 // PositionLimitExceeded at Order scope. A review breach adds a
 // PositionLimitExceeded review mark with the limit's mode. A projection that
 // cannot be computed exactly rejects with ArithmeticOverflow at Order scope in

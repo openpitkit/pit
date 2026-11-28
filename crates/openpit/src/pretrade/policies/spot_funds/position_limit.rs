@@ -17,9 +17,11 @@
 
 //! Worst-case position limit for spot-funds reservations.
 //!
-//! The owned position uses `available + held` as recorded, including a negative
-//! `held` residual. Long projections add only open positive `incoming`; short
-//! projections subtract only open positive `held`.
+//! The owned position is `available + held`. Long projections add the open
+//! `incoming`; short projections subtract the open `held`. Fills and releases
+//! never take either below zero, so a negative value on the order's side comes
+//! from an account adjustment: that side's projection is undefined and every
+//! configured limit reports `PositionLimitExceeded` in its own mode.
 
 use crate::param::{AccountId, Asset, PositionSize, Quantity};
 use crate::pretrade::holdings::Holdings;
@@ -132,31 +134,49 @@ pub(super) fn verify(
         .map_err(|cause| arithmetic_reject(asset, "pre-order reconstruction", cause))?;
     let owned = exact_add(available, held_before_order)
         .map_err(|cause| arithmetic_reject(asset, "pre-order reconstruction", cause))?;
-    let (side, projected) = if net > PositionSize::ZERO {
-        let open_incoming = incoming_before_order.max(PositionSize::ZERO);
-        let projected = exact_add(owned, open_incoming)
-            .and_then(|position| exact_add(position, net))
-            .map_err(|cause| arithmetic_reject(asset, "projection", cause))?;
-        ("long", projected)
+    let (side, field, open) = if net > PositionSize::ZERO {
+        ("long", "incoming", incoming_before_order)
     } else {
-        let open_held = held_before_order.max(PositionSize::ZERO);
-        let projected = exact_sub(owned, open_held)
-            .and_then(|position| exact_add(position, net))
-            .map_err(|cause| arithmetic_reject(asset, "projection", cause))?;
-        ("short", projected)
+        ("short", "held", held_before_order)
     };
+    // Fills and releases never take `held` or `incoming` below zero, so a
+    // negative value on the order's side was written by an account adjustment.
+    // It cannot be split into open orders and the operator's residual, so the
+    // projection of that side is undefined and every configured limit is
+    // breached in its own mode.
+    if open < PositionSize::ZERO {
+        return report_breaches(limits, marks, |limit| {
+            Reject::new(
+                SPOT_FUNDS_POLICY_NAME,
+                RejectScope::Order,
+                RejectCode::PositionLimitExceeded,
+                "position projection undefined",
+                format!(
+                    "asset {asset}, side {side}, negative {field} residual {open}, \
+                     limit {limit}"
+                ),
+            )
+        });
+    }
+    let projected = if net > PositionSize::ZERO {
+        exact_add(owned, open).and_then(|position| exact_add(position, net))
+    } else {
+        exact_sub(owned, open).and_then(|position| exact_add(position, net))
+    }
+    .map_err(|cause| arithmetic_reject(asset, "projection", cause))?;
 
-    for (mode, limit) in limits.into_iter().flatten() {
-        let limit = limit.to_position_size();
-        let exceeded = if net > PositionSize::ZERO {
-            projected > limit
-        } else {
-            projected < -limit
-        };
-        if !exceeded {
-            continue;
-        }
-        let reject = Reject::new(
+    let exceeded = limits.map(|bound| {
+        bound.filter(|(_, limit)| {
+            let limit = limit.to_position_size();
+            if net > PositionSize::ZERO {
+                projected > limit
+            } else {
+                projected < -limit
+            }
+        })
+    });
+    report_breaches(exceeded, marks, |limit| {
+        Reject::new(
             SPOT_FUNDS_POLICY_NAME,
             RejectScope::Order,
             RejectCode::PositionLimitExceeded,
@@ -166,7 +186,18 @@ pub(super) fn verify(
                  {projected}, limit {limit}"
             ),
         )
-        .with_mode(mode);
+    })
+}
+
+/// Reports every limit in `breached`: a `Reject` limit rejects the order at
+/// once, a review limit adds a mark in its own mode and the check continues.
+fn report_breaches(
+    breached: Limits,
+    marks: &mut Vec<Reject>,
+    reject_for: impl Fn(PositionSize) -> Reject,
+) -> Result<(), Rejects> {
+    for (mode, limit) in breached.into_iter().flatten() {
+        let reject = reject_for(limit.to_position_size()).with_mode(mode);
         if mode == RuleMode::Reject {
             return Err(reject.into());
         }

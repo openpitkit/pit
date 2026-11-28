@@ -1142,16 +1142,21 @@ where
         })
     }
 
-    /// Reconciles one asset leg of a fill: `held -= consume`,
-    /// `available += consume + flow_received`, and
-    /// `incoming -= incoming_consume`,
+    /// Reconciles one asset leg of a fill: `held -= covered`,
+    /// `available += covered + flow_received`, and `incoming -= drained`,
     /// recorded into `deltas`.
     ///
-    /// `consume` is the (non-negative) reserved portion this fill releases from
-    /// `held`; `flow_received` is the signed cash/asset flow into `available`
-    /// (positive inflow, negative outflow); `incoming_consume` drains the
-    /// acquiring leg's projected inflow (never folded into `available`). When
-    /// all three are zero the leg is left untouched and no outcome is emitted.
+    /// `consume` is the (non-negative) reservation this fill is priced to
+    /// release from `held`; `flow_received` is the signed cash/asset flow into
+    /// `available` (positive inflow, negative outflow); `incoming_consume` is
+    /// the acquiring leg's projected inflow this fill drains (never folded
+    /// into `available`). Only the positive part of each bucket is drained:
+    /// `covered = min(consume, max(held, 0))` and
+    /// `drained = min(incoming_consume, max(incoming, 0))`, so a fill never
+    /// drives `held` or `incoming` negative. The uncovered outflow leaves
+    /// `available` through `flow_received`, and `available + held` still moves
+    /// by exactly `flow_received`. When all three inputs are zero the leg is
+    /// left untouched and no outcome is emitted.
     #[allow(clippy::too_many_arguments)]
     fn settle_fill_leg(
         &self,
@@ -1168,27 +1173,13 @@ where
     where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
-        // `balance_credit = consume + flow_received` is the net change to
-        // available: the reservation handed back, plus (or minus) the real
-        // signed flow. For a fully reserved outflow this is the price-
-        // improvement savings; for an unreserved inflow it is the whole flow.
-        // `incoming_consume` is reconciled separately and never enters this
-        // sum.
-        let balance_credit = consume.checked_add(flow_received).map_err(|_| {
-            arithmetic_overflow_account_block(
-                Self::NAME,
-                format!(
-                    "fill balance credit overflow: asset {asset}, \
-                     consume {consume}, flow {flow_received}"
-                ),
-            )
-        })?;
-        if consume.is_zero() && balance_credit.is_zero() && incoming_consume.is_zero() {
+        if consume.is_zero() && flow_received.is_zero() && incoming_consume.is_zero() {
             return Ok(None);
         }
 
         let mut pnl_operation = None;
         let mut account_pnl_delta = None;
+        let mut applied = (PositionSize::ZERO, PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
                 if kind == LegKind::Underlying {
@@ -1219,18 +1210,33 @@ where
                     (LegKind::Underlying, None, None) => h.with_avg_entry_price(None),
                     (LegKind::Settlement, _, _) => h,
                 };
-                let after_outflow = realized.apply_fill_outflow(consume)?;
+                // Only the positive part of `held` is this slot's open
+                // reservation; the rest of the outflow is taken from
+                // `available` below, so the fill never leaves `held` negative.
+                let covered = covered_part(consume, realized.held());
+                // `balance_credit` is the net change to available: the covered
+                // reservation handed back, plus (or minus) the real signed
+                // flow. For a fully reserved outflow this is the price-
+                // improvement savings; for an unreserved inflow it is the
+                // whole flow.
+                let balance_credit = covered
+                    .checked_add(flow_received)
+                    .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+                let after_outflow = realized.apply_fill_outflow(covered)?;
                 let after_credit = if balance_credit.is_zero() {
                     after_outflow
                 } else {
                     after_outflow.apply_fill_inflow(balance_credit)?
                 };
                 // Drain the projected inflow independently of the available
-                // credit; this never adds back to available.
-                if incoming_consume.is_zero() {
+                // credit; this never adds back to available and never drains
+                // past zero.
+                let drained = covered_part(incoming_consume, after_credit.incoming());
+                applied = (covered, balance_credit, drained);
+                if drained.is_zero() {
                     Ok(after_credit)
                 } else {
-                    after_credit.consume_incoming(incoming_consume)
+                    after_credit.consume_incoming(drained)
                 }
             })
             .map_err(|_| {
@@ -1238,10 +1244,11 @@ where
                     Self::NAME,
                     format!(
                         "fill leg mutation overflow: asset {asset}, \
-                         consume {consume}, credit {balance_credit}"
+                         consume {consume}, flow {flow_received}"
                     ),
                 )
             })?;
+        let (consume, balance_credit, incoming_consume) = applied;
 
         if let Some(operation) = pnl_operation {
             if Self::record_position_pnl_operation(deltas, operation) {
@@ -1445,11 +1452,14 @@ where
         )
     }
 
-    /// Reconciles one asset leg of a cancel: `held -= held_release`,
-    /// `available += held_release`, and `incoming -= incoming_release`,
-    /// recorded into `deltas`. When both releases are zero the leg is a no-op.
-    /// Held and incoming are folded into a single slot mutation so no
-    /// concurrent check observes a half-released leg.
+    /// Reconciles one asset leg of a cancel: `held -= released`,
+    /// `available += released`, and `incoming -= drained`, recorded into
+    /// `deltas`. Only the positive part of each bucket is released:
+    /// `released = min(held_release, max(held, 0))` and
+    /// `drained = min(incoming_release, max(incoming, 0))`, so a cancel never
+    /// drives `held` or `incoming` negative. When both requested releases are
+    /// zero the leg is a no-op. Held and incoming are folded into a single slot
+    /// mutation so no concurrent check observes a half-released leg.
     fn release_leg(
         &self,
         account_id: AccountId,
@@ -1465,13 +1475,17 @@ where
         if held_release.is_zero() && incoming_release.is_zero() {
             return Ok(());
         }
+        let mut applied = (PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
-                let after_held = h.release(held_release)?;
-                if incoming_release.is_zero() {
+                let released = covered_part(held_release, h.held());
+                let after_held = h.release(released)?;
+                let drained = covered_part(incoming_release, after_held.incoming());
+                applied = (released, drained);
+                if drained.is_zero() {
                     Ok(after_held)
                 } else {
-                    after_held.consume_incoming(incoming_release)
+                    after_held.consume_incoming(drained)
                 }
             })
             .map_err(|_| {
@@ -1483,6 +1497,7 @@ where
                     ),
                 )
             })?;
+        let (held_release, incoming_release) = applied;
         let leg = deltas.leg_mut(kind);
         leg.held_delta = leg.held_delta.checked_sub(held_release).map_err(|_| {
             arithmetic_overflow_account_block(
@@ -1821,6 +1836,16 @@ fn settlement_incoming_proceeds(
 /// Returns `max(0, value)`: the non-negative portion of a signed outflow.
 fn non_negative(value: PositionSize) -> PositionSize {
     value.max(PositionSize::ZERO)
+}
+
+/// Returns `min(requested, max(bucket, 0))`: the part of a non-negative
+/// `requested` drain that a reservation bucket (`held` or `incoming`) covers.
+///
+/// Execution drains only the bucket's positive part, so a fill or release never
+/// drives the bucket negative; a negative bucket, written by an account
+/// adjustment, covers nothing and is left as recorded.
+fn covered_part(requested: PositionSize, bucket: PositionSize) -> PositionSize {
+    requested.min(non_negative(bucket))
 }
 
 /// Negates a position size.

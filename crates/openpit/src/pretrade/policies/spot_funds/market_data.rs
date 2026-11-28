@@ -635,11 +635,14 @@ impl SpotFundsSettings {
     /// engine keeps the reservation when all marks are `ReviewWithHold` and
     /// rolls it back when any mark is `ReviewWithoutHold`.
     ///
-    /// The checked position starts with recorded `available + held`, including
-    /// a negative `held` residual. A long projection adds open positive
-    /// `incoming`; a short projection subtracts open positive `held`. The
-    /// configured bound is inclusive, and only the side the order moves toward
-    /// is checked. Open reservations on that side count, so a
+    /// The checked position starts with recorded `available + held`. A long
+    /// projection adds open `incoming`; a short projection subtracts open
+    /// `held`. Fills and releases never take either below zero; when an
+    /// account adjustment leaves the order side's one negative, that
+    /// projection is undefined and every configured limit reports
+    /// [`crate::pretrade::RejectCode::PositionLimitExceeded`] in its own mode.
+    /// The configured bound is inclusive, and only the side the order moves
+    /// toward is checked. Open reservations on that side count, so a
     /// position-reducing order passes only while that projection stays within
     /// the limit. A zero limit is breached by every order that would move the
     /// position away from zero.
@@ -715,7 +718,8 @@ impl SpotFundsSettings {
     /// # Errors
     ///
     /// Duplicate account, asset and mode keys return
-    /// [`SpotFundsConfigError::DuplicateShortLimit`] without applying any change.
+    /// [`SpotFundsConfigError::DuplicateShortLimit`] without applying any
+    /// change.
     pub fn set_short_limits(
         &mut self,
         limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,

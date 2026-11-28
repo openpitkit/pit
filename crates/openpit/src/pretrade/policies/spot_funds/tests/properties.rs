@@ -392,8 +392,9 @@ fn actual_entries(rejects: Rejects) -> (Entries, Option<PolicyPreTradeResult>) {
     (Err(entries), result)
 }
 
-// One leg of a fill or a release: held -= consumed, available += consumed +
-// flow, incoming -= drained.
+// One leg of a fill or a release, priced in full: `settle` drains only the
+// positive part of held and incoming, so held -= covered, available +=
+// covered + flow, incoming -= covered drain.
 struct Leg {
     consumed: PositionSize,
     flow: PositionSize,
@@ -578,6 +579,24 @@ impl Model {
         self.settle(order, underlying, settlement);
     }
 
+    // The exact inverse of admitting a full, unfilled order: its steps come
+    // off the slots as a plain subtraction. Unlike a release, it does not stop
+    // at zero, so a share another order's over-fill already drained leaves the
+    // field negative, as the policy's own rerun reconstruction does.
+    fn unadmit(&mut self, order: &OpenOrder) {
+        let (_, steps) = order_steps(order.side, &order.instrument, order.amount, order.lock)
+            .expect("an admitted order has steps");
+        for step in steps {
+            let slot = self
+                .slots
+                .entry((order.account_id, step.asset.clone()))
+                .or_insert(Slot::ZERO);
+            slot.available = slot.available.checked_add(step.held).expect("available");
+            slot.held = slot.held.checked_sub(step.held).expect("held");
+            slot.incoming = slot.incoming.checked_sub(step.incoming).expect("incoming");
+        }
+    }
+
     // The outflow side moves first: a buy's settlement, a sell's underlying.
     fn settle(&mut self, order: &OpenOrder, underlying: Leg, settlement: Leg) {
         let underlying = (order.instrument.underlying_asset(), underlying);
@@ -587,17 +606,16 @@ impl Model {
             Side::Sell => [underlying, settlement],
         };
         for (asset, leg) in legs {
-            let credit = leg
-                .consumed
-                .checked_add(leg.flow)
-                .expect("available credit");
             let slot = self
                 .slots
                 .entry((order.account_id, asset.clone()))
                 .or_insert(Slot::ZERO);
-            slot.held = slot.held.checked_sub(leg.consumed).expect("held");
+            let consumed = leg.consumed.min(slot.held.max(PositionSize::ZERO));
+            let drained = leg.drained.min(slot.incoming.max(PositionSize::ZERO));
+            let credit = consumed.checked_add(leg.flow).expect("available credit");
+            slot.held = slot.held.checked_sub(consumed).expect("held");
             slot.available = slot.available.checked_add(credit).expect("available");
-            slot.incoming = slot.incoming.checked_sub(leg.drained).expect("incoming");
+            slot.incoming = slot.incoming.checked_sub(drained).expect("incoming");
         }
     }
 
@@ -710,10 +728,20 @@ fn barrier(pre: Slot, steps: &[&Step], limit: PositionSize) -> Result<(), Reject
         return Ok(());
     }
     let owned = exact_add(pre.available, pre.held)?;
-    let exceeded = if net > PositionSize::ZERO {
-        exact_add(exact_add(owned, pre.incoming.max(PositionSize::ZERO))?, net)? > limit
+    // A negative open component on the order's side is undefined: only an
+    // adjustment writes one, and every limit reports it as a breach.
+    let open = if net > PositionSize::ZERO {
+        pre.incoming
     } else {
-        exact_add(exact_sub(owned, pre.held.max(PositionSize::ZERO))?, net)? < -limit
+        pre.held
+    };
+    if open < PositionSize::ZERO {
+        return Err(RejectCode::PositionLimitExceeded);
+    }
+    let exceeded = if net > PositionSize::ZERO {
+        exact_add(exact_add(owned, open)?, net)? > limit
+    } else {
+        exact_add(exact_sub(owned, open)?, net)? < -limit
     };
     if exceeded {
         Err(RejectCode::PositionLimitExceeded)
@@ -1203,6 +1231,24 @@ impl Runner {
         Ok(())
     }
 
+    // No operation here is an account adjustment, so no fill, over-fill or
+    // release may leave a reservation field negative.
+    fn assert_reservations_non_negative(&self, step: usize) -> Result<(), TestCaseError> {
+        for key in universe() {
+            let holdings = self.holdings(&key);
+            prop_assert!(
+                holdings.held() >= PositionSize::ZERO && holdings.incoming() >= PositionSize::ZERO,
+                "account {} asset {} has held {} and incoming {} after step {}",
+                key.0,
+                key.1,
+                holdings.held(),
+                holdings.incoming(),
+                step
+            );
+        }
+        Ok(())
+    }
+
     fn assert_released(&self) -> Result<(), TestCaseError> {
         for key in universe() {
             let holdings = self.holdings(&key);
@@ -1224,6 +1270,7 @@ fn sequences_match_the_model(case: &Case) -> Result<(), TestCaseError> {
     let mut runner = Runner::new(case);
     for (step, op) in case.ops.iter().enumerate() {
         runner.run(op, step)?;
+        runner.assert_reservations_non_negative(step)?;
     }
     Ok(())
 }
@@ -1250,8 +1297,9 @@ fn every_reservation_is_released(case: &Case) -> Result<(), TestCaseError> {
     runner.assert_released()
 }
 
-// Releasing a full, unfilled order is the model's independent inverse of
-// admission. No policy rollback arithmetic participates in this oracle.
+// Taking a full, unfilled order's steps back off the model is the model's
+// independent inverse of admission. No policy rollback arithmetic
+// participates in this oracle.
 fn already_held_reruns_match_released_model(case: &Case) -> Result<(), TestCaseError> {
     let mut runner = Runner::new(case);
     for (step, op) in case.ops.iter().enumerate() {
@@ -1271,7 +1319,7 @@ fn already_held_reruns_match_released_model(case: &Case) -> Result<(), TestCaseE
                 },
             };
             let mut released = runner.model.clone();
-            released.release(open, open.remaining);
+            released.unadmit(open);
             let admission = released.admit(&order.inner);
             for confirmed in [true, false] {
                 order.review.confirmed = confirmed;
@@ -1488,11 +1536,15 @@ proptest! {
         }
     }
 
+    // Sales, partial fills, cancels, covering buys, cash adjustments and AAPL
+    // adjustments that may leave a negative held residual. The model is the
+    // ledger rule itself: fills and releases drain only the positive part of
+    // held, and a negative held leaves the short projection undefined.
     #[test]
     fn short_limit_bounds_every_open_sale(
         depth in 0i64..=20,
         initial in 0i64..=10,
-        operations in prop::collection::vec((0u8..6, 1i64..=12, any::<Index>()), 1..=MAX_OPS),
+        operations in prop::collection::vec((0u8..8, 1i64..=12, any::<Index>()), 1..=MAX_OPS),
     ) {
         let acc = account(ACCOUNTS[0]);
         let mut configured = settings(0);
@@ -1500,6 +1552,8 @@ proptest! {
         let builder = engine_builder();
         let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
         let mut owned = initial;
+        let mut held = 0i64;
+        let mut usd = 0i64;
         let mut open = Vec::<i64>::new();
         seed(&policy, acc, asset("AAPL"), &initial.to_string());
         for (op, amount, index) in operations {
@@ -1507,7 +1561,7 @@ proptest! {
                 0..=2 => {
                     let request = make_order(acc, instr("AAPL", "USD"), Side::Sell,
                         TradeAmount::Quantity(qty(&amount.to_string())), Some(px("1")));
-                    let permitted = owned - open.iter().sum::<i64>() - amount >= -depth;
+                    let permitted = held >= 0 && owned - held - amount >= -depth;
                     prop_assert_eq!(dry_run_check(&policy, &request).is_ok(), permitted);
                     let mut mutations = Mutations::new();
                     let verdict = pre_trade_check(&policy, &request, &mut mutations);
@@ -1518,13 +1572,52 @@ proptest! {
                     if permitted && op != 0 {
                         let _ = mutations.commit_all();
                         open.push(amount);
+                        held += amount;
                     } else {
                         prop_assert!(!mutations.rollback_all().callback_failed());
                     }
                 }
                 3 => {
-                    // A cash adjustment must not restore any depth in the stock.
+                    // A cash adjustment must not restore any depth in the
+                    // stock.
                     seed(&policy, acc, asset("USD"), &amount.to_string());
+                    usd = amount;
+                }
+                6 => {
+                    // A covering buy, filled at once at its lock price.
+                    let request = make_order(acc, instr("AAPL", "USD"), Side::Buy,
+                        TradeAmount::Quantity(qty(&amount.to_string())), Some(px("1")));
+                    let mut mutations = Mutations::new();
+                    let verdict = pre_trade_check(&policy, &request, &mut mutations);
+                    prop_assert_eq!(verdict.is_ok(), usd >= amount);
+                    if let Err(err) = &verdict {
+                        prop_assert_eq!(err[0].code, RejectCode::InsufficientFunds);
+                        prop_assert!(!mutations.rollback_all().callback_failed());
+                    } else {
+                        let _ = mutations.commit_all();
+                        let report = make_report(acc, instr("AAPL", "USD"), Side::Buy,
+                            Some(Trade { price: px("1"), quantity: qty(&amount.to_string()) }),
+                            Quantity::ZERO, true, Some(pre_trade_lock(px("1"))));
+                        prop_assert!(report_blocks(&policy, &report).is_empty());
+                        usd -= amount;
+                        owned += amount;
+                    }
+                }
+                7 if open.is_empty() => {
+                    // An operator rewrite of the stock slot; held may be left
+                    // negative, which no fill or release can do. The written
+                    // position stays non-negative, inside every depth.
+                    let available = amount % 7 + 2;
+                    let residual = amount % 5 - 2;
+                    let adjustment = all_fields_adj(asset("AAPL"),
+                        Some(AdjustmentAmount::Absolute(ps(&available.to_string()))),
+                        Some(AdjustmentAmount::Absolute(ps(&residual.to_string()))),
+                        Some(AdjustmentAmount::Absolute(PositionSize::ZERO)));
+                    let mut mutations = Mutations::with_capacity(1);
+                    let _ = run_adjustment(&policy, acc, &adjustment, &mut mutations);
+                    let _ = mutations.commit_all();
+                    owned = available + residual;
+                    held = residual;
                 }
                 _ if open.is_empty() => {}
                 _ => {
@@ -1537,19 +1630,23 @@ proptest! {
                         if cancel { qty(&open[i].to_string()) } else { Quantity::ZERO },
                         final_report, Some(pre_trade_lock(px("1"))));
                     prop_assert!(report_blocks(&policy, &report).is_empty());
+                    let drained = if cancel { open[i] } else { fill };
+                    held -= drained.min(held.max(0));
                     owned -= fill;
                     if final_report {
                         open.swap_remove(i);
                     } else {
                         open[i] -= fill;
                     }
+                    usd += fill;
                 }
             }
-            let held = open.iter().sum::<i64>();
             let actual = holdings_of(&policy, acc, &asset("AAPL")).unwrap_or_else(Holdings::zero);
             prop_assert_eq!(actual.held(), ps(&held.to_string()));
             prop_assert_eq!(actual.available(), ps(&(owned - held).to_string()));
-            prop_assert!(owned - held >= -depth);
+            prop_assert_eq!(actual.incoming(), PositionSize::ZERO);
+            // Every open sale filling in full still stays within the depth.
+            prop_assert!(owned - open.iter().sum::<i64>() >= -depth);
         }
     }
 

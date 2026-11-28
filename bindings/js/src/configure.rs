@@ -178,8 +178,11 @@ export interface SpotFundsConfigureOptions {
    * throw PolicyConfigureError without applying any changes. Omit
    * this option or pass null to leave existing bounds unchanged.
    * The checked position starts with recorded available plus held. A long
-   * projection adds open positive incoming; a short projection subtracts open
-   * positive held. Only the side the order moves toward is checked, so a
+   * projection adds open incoming; a short projection subtracts open held.
+   * Fills and releases never take either below zero; when an account
+   * adjustment leaves the order side's one negative, that projection is
+   * undefined and every configured limit reports PositionLimitExceeded in its
+   * own mode. Only the side the order moves toward is checked, so a
    * position-reducing order passes while that projection stays within the
    * bound. A Reject breach is PositionLimitExceeded at Order scope; a review
    * breach adds a PositionLimitExceeded review mark with the limit's mode.

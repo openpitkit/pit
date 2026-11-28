@@ -1858,10 +1858,13 @@ impl PyConfigurator {
     /// attempted.
     /// A repeated key raises ``PolicyConfigureError`` without applying any
     /// changes. The checked position starts with recorded available plus held.
-    /// Long projections add open positive incoming; short projections subtract
-    /// open positive held. Only the side the order moves
-    /// toward is checked, so a reducing order passes while its projection
-    /// stays within the inclusive bound. A breach rejects the order with
+    /// Long projections add open incoming; short projections subtract open
+    /// held. Fills and releases never take either below zero; when an account
+    /// adjustment leaves the order side's one negative, that projection is
+    /// undefined and every configured limit reports ``PositionLimitExceeded``
+    /// in its own mode. Only the side the order moves toward is checked, so a
+    /// reducing order passes while its projection stays within the inclusive
+    /// bound. A breach rejects the order with
     /// ``PositionLimitExceeded`` at Order scope in Reject mode. A review
     /// breach adds a ``PositionLimitExceeded`` review mark with the limit's
     /// mode. An inexact projection rejects with ``ArithmeticOverflow`` at

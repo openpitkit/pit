@@ -158,7 +158,13 @@ pub struct AccountAdjustmentAmount {
     /// Funds reserved in pending orders and not available for new
     /// commitments. Written to the `held` bucket, which is separate from
     /// `balance`. A manager-initiated adjustment may set `held` to any value,
-    /// including negative (indicating a venue-side shortfall).
+    /// including negative (indicating a venue-side shortfall). Execution
+    /// reports never take `held` below zero, so a negative value stays until a
+    /// later adjustment changes it; while it lasts, a configured position limit
+    /// cannot project the short side and reports every short-moving order as
+    /// `PositionLimitExceeded` in its own mode. Lowering `held` below the open
+    /// reservations while keeping it non-negative loosens that limit unseen;
+    /// the caller must not do it.
     ///
     /// This is not a component of `balance`: `balance` and `held` are tracked
     /// independently.
@@ -166,7 +172,10 @@ pub struct AccountAdjustmentAmount {
 
     /// Expected future inflow not yet settled into `balance`. Covers both
     /// working buy orders that would add to `balance` on fill and trades
-    /// awaiting incoming settlement (T+N).
+    /// awaiting incoming settlement (T+N). Like `held`, it may be set to any
+    /// value; a negative value makes a configured position limit report every
+    /// long-moving order as `PositionLimitExceeded` in its own mode until a
+    /// later adjustment changes it.
     pub incoming: Option<AdjustmentAmount>,
 }
 

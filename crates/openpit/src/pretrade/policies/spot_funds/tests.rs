@@ -4195,10 +4195,10 @@ fn position_size_max() -> PositionSize {
 }
 
 /// Venue-truth: a Buy fill whose `lock_price * qty` exceeds the
-/// currently reserved `held` records a negative `held` value and
-/// must not block the account.
+/// currently reserved `held` drains only that `held`, takes the rest of the
+/// outflow from `available`, and must not block the account.
 #[test]
-fn fill_consume_exceeds_held_drives_held_negative_without_blocking_account() {
+fn fill_consume_exceeding_held_takes_the_rest_from_available_without_blocking() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4232,8 +4232,10 @@ fn fill_consume_exceeds_held_drives_held_negative_without_blocking_account() {
         "venue-truth must not raise account block"
     );
     let h = holdings_of(&policy, acc, &usd).expect("must exist");
-    assert_eq!(h.held(), ps("-1900"));
-    assert_eq!(h.available(), ps("0"));
+    // held 100 covers part of the 2000 outflow; the other 1900 leaves
+    // available, and the position still moves by the whole 2000.
+    assert_eq!(h.held(), ps("0"));
+    assert_eq!(h.available(), ps("-1900"));
 }
 
 /// Overflow on the inflow side of an execution report must block
@@ -4433,10 +4435,10 @@ fn account_adjustment_delta_overflow_rejects_with_arithmetic_overflow_code() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Execution report for a Buy where the charge-side (USD) slot is absent:
-// the outflow must still record held going negative and the counter side
-// (AAPL) must be credited.
+// nothing is reserved, so the outflow leaves available, held stays zero, and
+// the counter side (AAPL) is credited.
 #[test]
-fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
+fn buy_fill_missing_charge_slot_debits_available_and_credits_counter() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4461,8 +4463,8 @@ fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
     assert!(blocks.is_empty());
 
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("0"));
-    assert_eq!(usd.held(), ps("-2000"));
+    assert_eq!(usd.available(), ps("-2000"));
+    assert_eq!(usd.held(), ps("0"));
 
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must be created");
     assert_eq!(aapl.available(), ps("10"));
@@ -4470,9 +4472,9 @@ fn buy_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
 }
 
 // Execution report for a Sell where the charge-side (AAPL) slot is absent:
-// held goes negative and USD is credited.
+// the sold quantity leaves available, held stays zero, and USD is credited.
 #[test]
-fn sell_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
+fn sell_fill_missing_charge_slot_debits_available_and_credits_counter() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4499,21 +4501,22 @@ fn sell_fill_missing_charge_slot_records_negative_held_and_credits_counter() {
     assert!(blocks.is_empty());
 
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must be created");
-    assert_eq!(aapl.available(), ps("0"));
-    assert_eq!(aapl.held(), ps("-10"));
+    assert_eq!(aapl.available(), ps("-10"));
+    assert_eq!(aapl.held(), ps("0"));
 
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
     assert_eq!(usd.available(), ps("2000"));
     assert_eq!(usd.held(), ps("0"));
-    // No reservation ran, so draining the projected proceeds drives the
-    // counter-leg incoming negative (200 * 10 = 2000).
-    assert_eq!(usd.incoming(), ps("-2000"));
+    // No reservation ran, so there is no projected inflow to drain and
+    // incoming stays zero instead of going negative.
+    assert_eq!(usd.incoming(), ps("0"));
 }
 
 // Final-cancel execution report where the charge-side (USD) slot is absent:
-// the release path must create the slot and reflect the authoritative delta.
+// there is no reservation to release, so the release changes nothing and
+// leaves no slot behind.
 #[test]
-fn cancel_release_missing_charge_slot_applies_release_delta() {
+fn cancel_release_missing_charge_slot_releases_nothing() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4536,9 +4539,7 @@ fn cancel_release_missing_charge_slot_applies_release_delta() {
     let blocks = report_blocks(&policy, &report);
     assert!(blocks.is_empty());
 
-    let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must be created");
-    assert_eq!(usd.available(), ps("2000"));
-    assert_eq!(usd.held(), ps("-2000"));
+    assert!(holdings_of(&policy, acc, &asset("USD")).is_none());
 }
 
 // Zero-valued adjustments on an absent slot must not create a phantom entry.
@@ -9240,10 +9241,12 @@ fn fill_with_fee_without_account_currency_reports_missing_currency_reason() {
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must exist");
     assert!(aapl.realized_pnl().is_none());
 
-    // The settlement balance still absorbs the fee debit: the buy consumed 100
-    // from held with zero net available flow, then the 3 USD fee reduced it.
+    // The settlement balance still absorbs the fee debit: nothing was
+    // reserved, so the 100 outflow left available, then the 3 USD fee
+    // reduced it.
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must exist");
-    assert_eq!(usd.available(), ps("9997"));
+    assert_eq!(usd.available(), ps("9897"));
+    assert_eq!(usd.held(), ps("0"));
 }
 
 // A fee-only correction creates the absent underlying PnL slot and contributes
@@ -9664,8 +9667,10 @@ fn fill_position_pnl_overflow_still_updates_account_pnl() {
         aapl.realized_pnl_halt_reason(),
         Some(crate::PnlHaltReason::ArithmeticOverflow)
     );
+    // Nothing was reserved: the 100 outflow and the 1 USD fee leave available.
     let usd = holdings_of(&policy, acc, &asset("USD")).expect("USD slot must exist");
-    assert_eq!(usd.available(), ps("999"));
+    assert_eq!(usd.available(), ps("899"));
+    assert_eq!(usd.held(), ps("0"));
 }
 
 // The realized-P&L accumulator itself overflows: seed it at Decimal::MAX (still
@@ -13011,9 +13016,10 @@ fn zero_price_close_starts_unset_ledgers_with_the_realized_loss() {
             }),
         }]
     );
+    // Nothing was reserved, so the sold 5 leave available.
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("AAPL slot must exist");
-    assert_eq!(aapl.available(), ps("10"));
-    assert_eq!(aapl.held(), ps("-5"));
+    assert_eq!(aapl.available(), ps("5"));
+    assert_eq!(aapl.held(), ps("0"));
     assert_eq!(aapl.avg_entry_price(), Some(px("100")));
     assert_eq!(aapl.realized_pnl(), Some(pnl_value("-500")));
 }
