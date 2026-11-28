@@ -29,6 +29,8 @@
 
 #include <gtest/gtest.h>
 
+#include <iostream>
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -80,27 +82,57 @@ TEST(Policies, RateLimitBrokerReview) {
   openpit::model::Order order;
 
   const auto first = engine.StartPreTrade(order);
-  ASSERT_TRUE(first.Passed());
-  EXPECT_TRUE(first.request->Reviews().empty());
+  std::cout << std::boolalpha << first.Passed() << "\n";  // true
+  if (!first.Passed()) {
+    throw std::runtime_error("unexpected first-order rejects");
+  }
+  std::cout << first.request->Reviews().empty() << "\n";  // true
   const auto second = engine.StartPreTrade(order);
-  ASSERT_TRUE(second.Passed());
+  std::cout << std::boolalpha << second.Passed() << "\n";  // true
+  if (!second.Passed()) {
+    throw std::runtime_error("unexpected second-order rejects");
+  }
   const auto reviews = second.request->Reviews();
-  ASSERT_EQ(reviews.size(), 1u);
-  EXPECT_EQ(reviews.front().code,
-            openpit::pretrade::RejectCode::RateLimitExceeded);
-  EXPECT_EQ(reviews.front().mode, RuleMode::ReviewWithoutHold);
+  std::cout << reviews.size() << "\n";  // 1
+  if (reviews.size() != 1) {
+    throw std::logic_error("expected one review mark");
+  }
+  std::cout << (reviews.front().code ==
+                openpit::pretrade::RejectCode::RateLimitExceeded)
+            << "\n";  // true
+  std::cout << (reviews.front().mode == RuleMode::ReviewWithoutHold)
+            << "\n";  // true
 
   // Confirm the second order: no mark, but the attempt still counts.
   order.review.emplace().confirmed = true;
   const auto confirmed = engine.StartPreTrade(order);
-  ASSERT_TRUE(confirmed.Passed());
-  EXPECT_TRUE(confirmed.request->Reviews().empty());
+  std::cout << std::boolalpha << confirmed.Passed() << "\n";  // true
+  if (!confirmed.Passed()) {
+    throw std::runtime_error("unexpected confirmed-order rejects");
+  }
+  std::cout << confirmed.request->Reviews().empty() << "\n";  // true
 
   // The third order is rejected after the confirmed attempt spent a unit.
   order.review->confirmed = false;
   const auto third = engine.StartPreTrade(order);
-  ASSERT_FALSE(third.Passed());
-  ASSERT_EQ(third.rejects.size(), 1u);
+  std::cout << third.Passed() << "\n";  // false
+  if (third.Passed()) {
+    throw std::logic_error("expected a rate-limit reject");
+  }
+  std::cout << third.rejects.size() << "\n";  // 1
+  if (third.rejects.size() != 1) {
+    throw std::logic_error("expected one rate-limit reject");
+  }
+  std::cout << (third.rejects.front().code ==
+                openpit::pretrade::RejectCode::RateLimitExceeded)
+            << "\n";  // true
+  std::cout << (third.rejects.front().mode == RuleMode::Reject)
+            << "\n";  // true
+  EXPECT_TRUE(first.request->Reviews().empty());
+  EXPECT_EQ(reviews.front().code,
+            openpit::pretrade::RejectCode::RateLimitExceeded);
+  EXPECT_EQ(reviews.front().mode, RuleMode::ReviewWithoutHold);
+  EXPECT_TRUE(confirmed.request->Reviews().empty());
   EXPECT_EQ(third.rejects.front().code,
             openpit::pretrade::RejectCode::RateLimitExceeded);
   EXPECT_EQ(third.rejects.front().mode, RuleMode::Reject);

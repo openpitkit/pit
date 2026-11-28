@@ -24,57 +24,46 @@
 
 #include <gtest/gtest.h>
 
+#include <cassert>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace {
-
-using openpit::Engine;
-using openpit::EngineBuilder;
-using openpit::SyncPolicy;
-using openpit::accounts::Accounts;
-using openpit::param::AccountGroupId;
-using openpit::param::AccountId;
-
-namespace policies = openpit::pretrade::policies;
 
 // Source: https://wiki.openpit.dev/Account-Groups/ - Examples
 // Register two accounts into one group, read membership back by id,
 // and unregister the group.
 TEST(AccountGroupsWiki, RegisterReadUnregister) {
-  // Build an engine with the order-validation policy.
-  EngineBuilder builder(SyncPolicy::Full);
-  builder.Add(policies::OrderValidationPolicy{});
-  Engine engine = builder.Build();
+  openpit::EngineBuilder builder(openpit::SyncPolicy::Full);
+  builder.Add(openpit::pretrade::policies::OrderValidationPolicy{});
+  openpit::Engine engine = builder.Build();
 
   // Group two accounts under one compact identifier.
-  Accounts accounts = engine.Accounts();
-  const AccountGroupId hedgeBook = AccountGroupId::FromUint32(7);
-  const std::vector<AccountId> members = {
-      AccountId::FromUint64(10),
-      AccountId::FromUint64(11),
+  openpit::accounts::Accounts accounts = engine.Accounts();
+  const openpit::param::AccountGroupId hedgeBook =
+      openpit::param::AccountGroupId::FromUint32(7);
+  const std::vector<openpit::param::AccountId> members = {
+      openpit::param::AccountId::FromUint64(10),
+      openpit::param::AccountId::FromUint64(11),
   };
   if (auto err = accounts.RegisterGroup(members, hedgeBook)) {
-    // handle err->message on conflict
-    FAIL() << "RegisterGroup must not fail for fresh accounts";
+    throw std::runtime_error(err->message);
   }
 
   // Membership is readable by id, without enumerating the accounts.
-  const std::optional<AccountGroupId> group10 =
-      accounts.GroupOf(AccountId::FromUint64(10));
-  ASSERT_TRUE(group10.has_value());
-  EXPECT_EQ(*group10, hedgeBook);
-
-  const std::optional<AccountGroupId> group99 =
-      accounts.GroupOf(AccountId::FromUint64(99));
-  EXPECT_FALSE(group99.has_value());
+  std::optional<openpit::param::AccountGroupId> group =
+      accounts.GroupOf(openpit::param::AccountId::FromUint64(10));
+  ASSERT_TRUE(group.has_value() && *group == hedgeBook);  // true 7
+  group = accounts.GroupOf(openpit::param::AccountId::FromUint64(99));
+  ASSERT_TRUE(!group.has_value());  // false
 
   // Removing the group is atomic too: every listed account must be a member.
   if (auto err = accounts.UnregisterGroup(members, hedgeBook)) {
-    // handle err->message on conflict
-    FAIL() << "UnregisterGroup must not fail for registered members";
+    throw std::runtime_error(err->message);
   }
-  EXPECT_FALSE(accounts.GroupOf(AccountId::FromUint64(10)).has_value());
+  ASSERT_FALSE(
+      accounts.GroupOf(openpit::param::AccountId::FromUint64(10)).has_value());
 }
 
 }  // namespace

@@ -50,10 +50,10 @@ TEST(WikiDomainTypes, CreateValidatedValues) {
   const auto pnl = Pnl::FromString("-12.5");
 
   // The wrappers normalize formatting while preserving domain meaning.
-  EXPECT_EQ(asset.View(), "AAPL");
-  EXPECT_EQ(quantity.ToString(), "10.5");
-  EXPECT_EQ(price.ToString(), "185");
-  EXPECT_EQ(pnl.ToString(), "-12.5");
+  ASSERT_TRUE(asset.View() == "AAPL");
+  ASSERT_TRUE(quantity.ToString() == "10.5");
+  ASSERT_TRUE(price.ToString() == "185");
+  ASSERT_TRUE(pnl.ToString() == "-12.5");
 }
 
 //------------------------------------------------------------------------------
@@ -65,8 +65,8 @@ TEST(WikiDomainTypes, WorkWithDirectionalTypes) {
   const model::Side side = model::Side::Buy;
   const model::PositionSide positionSide = model::PositionSide::Long;
 
-  EXPECT_EQ(side, model::Side::Buy);
-  EXPECT_EQ(positionSide, model::PositionSide::Long);
+  ASSERT_TRUE(side == model::Side::Buy);
+  ASSERT_TRUE(positionSide == model::PositionSide::Long);
 }
 
 //------------------------------------------------------------------------------
@@ -78,8 +78,8 @@ TEST(WikiDomainTypes, CreateLeverage) {
   const Leverage fromFloat = Leverage::FromFloat(100.5F);
 
   // Both constructors end up with the same strongly typed leverage wrapper.
-  EXPECT_EQ(fromMultiplier.Value(), 100.0F);
-  EXPECT_EQ(fromFloat.Value(), 100.5F);
+  ASSERT_TRUE(fromMultiplier.Value() == 100.0F);
+  ASSERT_TRUE(fromFloat.Value() == 100.5F);
 }
 
 }  // namespace

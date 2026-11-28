@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <openpit/openpit.hpp>
 
+#include <cassert>
 #include <stdexcept>
 
 namespace {
@@ -67,24 +68,25 @@ TEST(ReviewRulesWiki, RoutesOrdersByScopeAndMode) {
   };
   auto review = run(newClient, aapl);
   ASSERT_TRUE(review.Passed());
-  EXPECT_TRUE(review.Rejects().empty());
+  ASSERT_TRUE(review.Rejects().empty());
   const auto marks = review.Reviews();
-  ASSERT_EQ(marks.size(), 1u);
-  EXPECT_EQ(marks.front().mode, RuleMode::ReviewWithHold);
+  ASSERT_TRUE(marks.size() == 1u);
+  ASSERT_TRUE(marks.front().mode == RuleMode::ReviewWithHold);
 
   const auto checkRejected = [&](param::AccountId account,
                                  const model::Instrument& symbol) {
     auto result = run(account, symbol);
-    ASSERT_FALSE(result.Passed());
-    ASSERT_EQ(result.Rejects().size(), 1u);
-    EXPECT_EQ(result.Rejects().front().code, RejectCode::ComplianceRestriction);
-    EXPECT_TRUE(result.Reviews().empty());
+    ASSERT_TRUE(!result.Passed());
+    ASSERT_TRUE(result.Rejects().size() == 1u);
+    ASSERT_TRUE(result.Rejects().front().code ==
+                RejectCode::ComplianceRestriction);
+    ASSERT_TRUE(result.Reviews().empty());
   };
   checkRejected(restricted, msft);
   auto pass = run(restricted, aapl);
   ASSERT_TRUE(pass.Passed());
-  EXPECT_TRUE(pass.Rejects().empty());
-  EXPECT_TRUE(pass.Reviews().empty());
+  ASSERT_TRUE(pass.Rejects().empty());
+  ASSERT_TRUE(pass.Reviews().empty());
 
   engine.Configure().ReviewRule(
       "restricted-instruments",

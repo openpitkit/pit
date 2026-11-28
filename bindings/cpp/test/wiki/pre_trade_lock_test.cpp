@@ -68,7 +68,6 @@ TEST(PreTradeLockWiki, PersistAndRestoreLockRoundTrip) {
   const openpit::AdjustmentResult seedResult = engine.ApplyAccountAdjustment(
       accountId,
       std::vector<openpit::accountadjustment::AccountAdjustment>{seed});
-  assert(seedResult.Passed());
   ASSERT_TRUE(seedResult.Passed());
 
   // Buy 10 AAPL @ 200 holds 2000 USD and records the lock price (200).
@@ -81,21 +80,18 @@ TEST(PreTradeLockWiki, PersistAndRestoreLockRoundTrip) {
       openpit::param::Price::FromString("200"));
 
   openpit::pretrade::ExecuteResult result = engine.ExecutePreTrade(order);
-  assert(result.Passed());
   ASSERT_TRUE(result.Passed());
 
   // Persist the lock with its built-in JSON serialization before committing.
   const openpit::pretrade::PreTradeLock lock = result.reservation->Lock();
   const std::string payload = lock.ToJson();
-  assert(!payload.empty());
-  ASSERT_FALSE(payload.empty());
+  ASSERT_TRUE(!payload.empty());
   result.reservation->Commit();
 
   // --- After a process restart, rebuild the lock from your store. ---
   openpit::pretrade::PreTradeLock restored =
       openpit::pretrade::PreTradeLock::FromJson(payload);
-  assert(!restored.IsEmpty());
-  ASSERT_FALSE(restored.IsEmpty());
+  ASSERT_TRUE(!restored.IsEmpty());
 
   // The final fill must carry the restored lock so the policy reconciles the
   // 2000 USD it held against the real fill instead of blocking the account.
@@ -118,8 +114,7 @@ TEST(PreTradeLockWiki, PersistAndRestoreLockRoundTrip) {
   report.fill = std::move(fill);
   const openpit::PostTradeResult postTradeResult =
       engine.ApplyExecutionReport(report);
-  assert(postTradeResult.accountBlocks.empty());
-  EXPECT_TRUE(postTradeResult.accountBlocks.empty());
+  ASSERT_TRUE(postTradeResult.accountBlocks.empty());
 }
 
 }  // namespace

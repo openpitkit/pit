@@ -33,6 +33,7 @@
 #include "openpit/tx/tx.hpp"
 
 #include <gtest/gtest.h>
+#include <openpit/openpit.hpp>
 
 #include <cassert>
 #include <cstdint>
@@ -158,21 +159,19 @@ TEST(AccountAdjustmentsWiki, CumulativeBalanceLimitCommitsAndRollsBack) {
   const openpit::AdjustmentResult accepted = engine.ApplyAccountAdjustment(
       accountId, std::vector<openpit::accountadjustment::AccountAdjustment>{
                      AbsoluteBalance(openpit::param::Asset("USD"), "100")});
-  assert(accepted.Passed());
-  assert(state->totals.at("USD").ToString() == "100");
-  assert(state->commits == 1);
+  ASSERT_TRUE(accepted.Passed());
+  ASSERT_TRUE(state->totals.at("USD").ToString() == "100");
+  ASSERT_TRUE(state->commits == 1);
 
   const openpit::AdjustmentResult rejected = engine.ApplyAccountAdjustment(
       accountId, std::vector<openpit::accountadjustment::AccountAdjustment>{
                      AbsoluteBalance(openpit::param::Asset("USD"), "200"),
                      AbsoluteBalance(openpit::param::Asset("USD"), "2000000")});
-  assert(!rejected.Passed());
-  assert(rejected.batchError->FailedAdjustmentIndex() == 1);
-  assert(state->totals.at("USD").ToString() == "100");
-  assert(state->commits == 1);
-  assert(state->rollbacks == 1);
-
-  EXPECT_FALSE(rejected.Passed());
+  ASSERT_TRUE(!rejected.Passed());
+  ASSERT_TRUE(rejected.batchError->FailedAdjustmentIndex() == 1);
+  ASSERT_TRUE(state->totals.at("USD").ToString() == "100");
+  ASSERT_TRUE(state->commits == 1);
+  ASSERT_TRUE(state->rollbacks == 1);
 }
 
 // Mirrors the "Examples" mixed balance/position batch block. Builds one batch
@@ -224,10 +223,8 @@ TEST(AccountAdjustmentsWiki, MixedBalanceAndPositionBatchApplies) {
   // outcomes.
   const openpit::AdjustmentResult result =
       engine.ApplyAccountAdjustment(accountId, adjustments);
-  assert(result.Passed());
-  assert(result.accountBlocks.empty());
-
-  EXPECT_TRUE(result.Passed());
+  ASSERT_TRUE(result.Passed());
+  ASSERT_TRUE(result.accountBlocks.empty());
 }
 
 }  // namespace

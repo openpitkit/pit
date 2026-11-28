@@ -35,11 +35,13 @@
 #include "openpit/pretrade/pretrade.hpp"
 
 #include <gtest/gtest.h>
+#include <openpit/openpit.hpp>
 
 #include <cassert>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -437,7 +439,7 @@ TEST(PolicyApiCustomModels, AllowedStrategyTagPassesPipeline) {
   openpit::model::OrderOperation op;
   op.instrument = openpit::model::Instrument(::openpit::param::Asset("AAPL"),
                                              ::openpit::param::Asset("USD"));
-  op.accountId = ::openpit::param::AccountId::FromUint64(99224416);
+  op.accountId = openpit::param::AccountId::FromUint64(99224416);
   op.side = openpit::model::Side::Buy;
   op.tradeAmount = openpit::model::TradeAmount::OfQuantity(
       openpit::param::Quantity::FromString("10"));
@@ -446,24 +448,28 @@ TEST(PolicyApiCustomModels, AllowedStrategyTagPassesPipeline) {
   order.strategyTag = "alpha";
 
   openpit::pretrade::StartResult start = engine.StartPreTrade(order);
-  assert(start.Passed());
+  if (!start.Passed()) {
+    throw std::runtime_error("order rejected during start");
+  }
 
   openpit::pretrade::ExecuteResult execute = start.request->Execute();
-  assert(execute.Passed());
+  if (!execute.Passed()) {
+    throw std::runtime_error("order rejected during execute");
+  }
   execute.reservation->Commit();
 
   StrategyReport report;
   openpit::model::ExecutionReportOperation reportOp;
   reportOp.instrument = openpit::model::Instrument(
       ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD"));
-  reportOp.accountId = ::openpit::param::AccountId::FromUint64(99224416);
+  reportOp.accountId = openpit::param::AccountId::FromUint64(99224416);
   reportOp.side = openpit::model::Side::Buy;
   report.operation = std::move(reportOp);
   report.venueExecId = "venue-42";
 
   const openpit::PostTradeResult post = engine.ApplyExecutionReport(report);
-  assert(post.accountBlocks.empty());
-  assert(*appliedVenueExecId == "venue-42");
+  ASSERT_TRUE(post.accountBlocks.empty());
+  ASSERT_TRUE(*appliedVenueExecId == "venue-42");
   // <<< WIKI SNIPPET END: Custom Models driver
 }
 
@@ -538,9 +544,9 @@ class BlockOnAdjustmentPolicy {
                                              ::openpit::param::Asset("USD"));
   op.accountId = ::openpit::param::AccountId::FromUint64(accountId);
   op.side = openpit::model::Side::Buy;
-  op.tradeAmount =
-      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("10"));
-  op.price = Price::FromString("25");
+  op.tradeAmount = openpit::model::TradeAmount::OfQuantity(
+      openpit::param::Quantity::FromString("10"));
+  op.price = openpit::param::Price::FromString("25");
   order.operation = std::move(op);
   return order;
 }
@@ -570,8 +576,8 @@ TEST(PolicyApiBlockAccount, BlockedAccountIsRejectedWithAccountBlocked) {
       engine.ApplyAccountAdjustment(
           accountId, std::vector<openpit::accountadjustment::AccountAdjustment>{
                          adjustment});
-  assert(adjustmentResult.Passed());
-  assert(adjustmentResult.accountBlocks.size() == 1);
+  ASSERT_TRUE(adjustmentResult.Passed());
+  ASSERT_TRUE(adjustmentResult.accountBlocks.size() == 1);
 
   // A later order on the same account is rejected with ACCOUNT_BLOCKED, without
   // any start-check involvement.

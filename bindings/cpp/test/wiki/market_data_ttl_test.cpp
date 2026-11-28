@@ -33,6 +33,7 @@
 #include <cassert>
 #include <chrono>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 
 namespace {
@@ -64,7 +65,7 @@ TEST(MarketDataTtlWiki, QuoteFreshnessFiniteTtlExpiresAndFreshPushRestores) {
   const md::RegisterResult registration =
       service.Register(openpit::model::Instrument(
           ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD")));
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
@@ -75,22 +76,26 @@ TEST(MarketDataTtlWiki, QuoteFreshnessFiniteTtlExpiresAndFreshPushRestores) {
                         md::QuoteResolution::AccountThenGroupThenDefault);
   };
 
-  ASSERT_EQ(service.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
   ASSERT_TRUE(read().has_value());
 
   // After the lifetime elapses the quote reads as absent.
   std::this_thread::sleep_for(std::chrono::milliseconds(80));
-  EXPECT_FALSE(read().has_value());
+  ASSERT_TRUE(!read().has_value());
 
   // A fresh push restores visibility.
-  ASSERT_EQ(service.Push(aaplId, md::Quote().WithMark(Price::FromString("205")),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("205")),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
   const std::optional<md::Quote> quote = read();
   ASSERT_TRUE(quote.has_value());
-  EXPECT_EQ(quote->Mark()->ToString(), "205");
+  ASSERT_TRUE(quote->Mark()->ToString() == "205");
 }
 
 }  // namespace
