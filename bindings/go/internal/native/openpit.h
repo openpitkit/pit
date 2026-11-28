@@ -52,6 +52,8 @@ typedef struct OpenPitAccountAdjustmentOutcomeList
     OpenPitAccountAdjustmentOutcomeList;
 typedef struct OpenPitAccountAdjustmentPositionOperation
     OpenPitAccountAdjustmentPositionOperation;
+typedef struct OpenPitAccountAdjustmentShortProceeds
+    OpenPitAccountAdjustmentShortProceeds;
 typedef struct OpenPitAccountBlockError OpenPitAccountBlockError;
 typedef struct OpenPitAccountControl OpenPitAccountControl;
 typedef struct OpenPitAccountGroupError OpenPitAccountGroupError;
@@ -219,6 +221,9 @@ typedef struct OpenPitSettlementLag OpenPitSettlementLag;
 typedef struct OpenPitSettlementScheme OpenPitSettlementScheme;
 typedef struct OpenPitSharedBytes OpenPitSharedBytes;
 typedef struct OpenPitSharedString OpenPitSharedString;
+typedef struct OpenPitShortProceedsOutcome OpenPitShortProceedsOutcome;
+typedef struct OpenPitShortProceedsOutcomeOptional
+    OpenPitShortProceedsOutcomeOptional;
 typedef struct OpenPitStringView OpenPitStringView;
 
 /**
@@ -2550,6 +2555,25 @@ struct OpenPitExecutionReportFillOptional {
 };
 
 /**
+ * Short-sale proceeds correction for one currency of a balance slot's open
+ * short.
+ *
+ * The correction is absent when `amount.kind` is not set; `currency` must then
+ * be empty. The resulting amount must not be negative, and only a slot with an
+ * open short may hold proceeds.
+ */
+struct OpenPitAccountAdjustmentShortProceeds {
+    /**
+     * Currency the proceeds are held in.
+     */
+    OpenPitStringView currency;
+    /**
+     * Absolute amount or delta to apply to the held proceeds.
+     */
+    OpenPitParamAdjustmentAmount amount;
+};
+
+/**
  * Account-wide PnL adjustment payload.
  */
 struct OpenPitAccountAdjustmentAccountPnlOperation {
@@ -2957,6 +2981,26 @@ struct OpenPitPretradePoliciesSpotFundsPnlBoundsAccountBarrier {
 };
 
 /**
+ * Short-sale proceeds of one asset's open short in one currency.
+ */
+struct OpenPitShortProceedsOutcome {
+    /**
+     * Currency the proceeds are held in: the settlement asset of the sales that
+     * produced them.
+     */
+    OpenPitStringView currency;
+    /**
+     * Change of the held proceeds and their amount after the operation.
+     */
+    OpenPitOutcomeAmount amount;
+};
+
+struct OpenPitShortProceedsOutcomeOptional {
+    OpenPitShortProceedsOutcome value;
+    bool is_set;
+};
+
+/**
  * Raw outcome data produced by a policy for one asset.
  */
 struct OpenPitAccountOutcomeEntry {
@@ -2996,6 +3040,18 @@ struct OpenPitAccountOutcomeEntry {
      * means the average was not tracked or not emitted.
      */
     OpenPitParamPriceOptional average_entry_price;
+    /**
+     * Change of the short-sale proceeds held for this asset's open short in one
+     * currency; unset when the operation left them unchanged.
+     *
+     * Proceeds of the part of a sale that takes the position below zero are
+     * held apart from free funds and released to them, in proportion to the
+     * covered quantity, when a buy covers the short. When one operation changes
+     * the proceeds in several currencies, the first currency is reported on
+     * this entry and each further currency on an additional entry for the same
+     * asset that carries only this field.
+     */
+    OpenPitShortProceedsOutcomeOptional short_proceeds;
 };
 
 /**
@@ -3143,6 +3199,11 @@ struct OpenPitAccountAdjustmentBalanceOperation {
      * currency.
      */
     OpenPitPnlStateOptional realized_pnl;
+    /**
+     * Optional correction of the short-sale proceeds held for this asset slot's
+     * open short, in one currency.
+     */
+    OpenPitAccountAdjustmentShortProceeds short_proceeds;
 };
 
 /**
@@ -8361,14 +8422,16 @@ bool openpit_engine_configure_spot_funds_account_limit_mode(
  *   or 3 (ReviewWithoutHold). Unknown values are invalid.
  * - When `has_limit` is `true`, `limit` pins or replaces the inclusive
  *   non-negative long and short magnitude for this position. The checked
- *   position starts with recorded `available + held`, including a negative
- *   `held` residual. A long projection adds open positive `incoming`; a
- *   short projection subtracts open positive `held`. Only the side the order
- *   moves toward is checked, so a position-reducing order passes while that
- *   projection stays within the limit. `limit` must be a valid non-negative
- *   quantity. When `has_limit` is `false`, only this mode's limit is cleared
- *   and `limit` is ignored. Other modes' limits are unchanged by either
- *   call.
+ *   position starts with recorded `available + held`. A long projection adds
+ *   open `incoming`; a short projection subtracts open `held`. Fills and
+ *   releases never take either below zero; when an account adjustment leaves
+ *   the order side's one negative, that projection is undefined and every
+ *   configured limit reports `PositionLimitExceeded` in its own mode. Only
+ *   the side the order moves toward is checked, so a position-reducing order
+ *   passes while that projection stays within the limit. `limit` must be a
+ *   valid non-negative quantity. When `has_limit` is `false`, only this
+ *   mode's limit is cleared and `limit` is ignored. Other modes' limits are
+ *   unchanged by either call.
  * - A Reject breach rejects with `PositionLimitExceeded` at Order scope. A
  *   review breach adds a `PositionLimitExceeded` review mark with the
  *   limit's mode. A projection that cannot be computed exactly rejects with
@@ -8380,6 +8443,26 @@ bool openpit_engine_configure_spot_funds_account_limit_mode(
  * `Validation` error naming the invalid input.
  */
 bool openpit_engine_configure_spot_funds_position_limit(
+    OpenPitEngine * engine,
+    OpenPitStringView name,
+    OpenPitParamAccountId account_id,
+    OpenPitStringView asset,
+    OpenPitPretradeRuleMode mode,
+    OpenPitParamQuantity limit,
+    bool has_limit,
+    OpenPitConfigureError ** out_error
+);
+
+/**
+ * Pins or clears the inclusive short depth for a spot sale of this asset.
+ * Setting a depth permits selling beyond available inventory, subject to both
+ * the short and position bounds. Clearing the last depth restores the ordinary
+ * funds gate. A purchase never gets this credit.
+ *
+ * The engine lifetime, exclusive access, arguments, modes and error ownership
+ * follow `openpit_engine_configure_spot_funds_position_limit`.
+ */
+bool openpit_engine_configure_spot_funds_short_limit(
     OpenPitEngine * engine,
     OpenPitStringView name,
     OpenPitParamAccountId account_id,

@@ -76,6 +76,15 @@ export interface AccountAdjustmentBalanceOperationInit {
   asset?: string;
   averageEntryPrice?: Price | string | number | bigint;
   realizedPnl?: Pnl | string | number | bigint | PnlHaltReason;
+  shortProceeds?: AccountAdjustmentShortProceeds | AccountAdjustmentShortProceedsInit;
+}
+
+/**
+ * Plain-object form of {@link AccountAdjustmentShortProceeds}.
+ */
+export interface AccountAdjustmentShortProceedsInit {
+  currency: string;
+  amount: AdjustmentAmount;
 }
 
 /**
@@ -157,6 +166,13 @@ extern "C" {
     /// An `AccountAdjustmentBounds` wrapper or its plain-object form.
     #[wasm_bindgen(typescript_type = "AccountAdjustmentBounds | AccountAdjustmentBoundsInit")]
     pub type AccountAdjustmentBoundsLike;
+
+    /// An optional `AccountAdjustmentShortProceeds` wrapper or its
+    /// plain-object form.
+    #[wasm_bindgen(
+        typescript_type = "AccountAdjustmentShortProceeds | AccountAdjustmentShortProceedsInit | null | undefined"
+    )]
+    pub type OptionalAccountAdjustmentShortProceedsLike;
 
     /// The resolved operation variant returned by the `operation` getter.
     #[wasm_bindgen(
@@ -361,6 +377,7 @@ pub struct JsAccountAdjustmentBalanceOperation {
     asset: Option<Asset>,
     average_entry_price: Option<Price>,
     realized_pnl: Option<openpit::PnlState>,
+    short_proceeds: Option<JsAccountAdjustmentShortProceeds>,
 }
 
 #[wasm_bindgen(js_class = AccountAdjustmentBalanceOperation)]
@@ -439,6 +456,28 @@ impl JsAccountAdjustmentBalanceOperation {
         Ok(())
     }
 
+    /// The correction of the short-sale proceeds held for this asset's open
+    /// short, or `undefined` when this adjustment does not correct them.
+    #[wasm_bindgen(getter, js_name = shortProceeds)]
+    pub fn short_proceeds(&self) -> Option<JsAccountAdjustmentShortProceeds> {
+        self.short_proceeds.clone()
+    }
+
+    /// Sets or clears the short-sale proceeds correction.
+    ///
+    /// # Errors
+    ///
+    /// Throws `TypeError` for a wrong value type or `AssetError` for an empty
+    /// currency.
+    #[wasm_bindgen(setter, js_name = shortProceeds)]
+    pub fn set_short_proceeds(
+        &mut self,
+        value: OptionalAccountAdjustmentShortProceedsLike,
+    ) -> Result<(), JsValue> {
+        self.short_proceeds = coerce_short_proceeds(value.into())?;
+        Ok(())
+    }
+
     /// Returns a deep copy of this balance operation.
     #[wasm_bindgen(js_name = clone)]
     pub fn js_clone(&self) -> JsAccountAdjustmentBalanceOperation {
@@ -454,8 +493,91 @@ impl JsAccountAdjustmentBalanceOperation {
         operation
             .set_average_entry_price(read_field(value, "averageEntryPrice")?.unchecked_into())?;
         operation.set_realized_pnl(read_field(value, "realizedPnl")?.unchecked_into())?;
+        operation.set_short_proceeds(read_field(value, "shortProceeds")?.unchecked_into())?;
         Ok(operation)
     }
+}
+
+/// Correction of the short-sale proceeds held for an open short, in one
+/// currency.
+///
+/// The proceeds of the part of a sale that takes a position below zero are held
+/// apart from free funds until a buy covers the short. Only an asset with an
+/// open short may hold proceeds, and the resulting amount must not be negative;
+/// the engine rejects the adjustment otherwise.
+#[wasm_bindgen(js_name = AccountAdjustmentShortProceeds)]
+#[derive(Clone)]
+pub struct JsAccountAdjustmentShortProceeds {
+    currency: Asset,
+    amount: AdjustmentAmount,
+}
+
+#[wasm_bindgen(js_class = AccountAdjustmentShortProceeds)]
+impl JsAccountAdjustmentShortProceeds {
+    /// Constructs a correction of the proceeds held in `currency`.
+    ///
+    /// # Errors
+    ///
+    /// Throws `TypeError` when `currency` is not a string or `amount` is not
+    /// an `AdjustmentAmount`, or `AssetError` when `currency` is empty.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "AdjustmentAmount")] amount: JsValue,
+    ) -> Result<JsAccountAdjustmentShortProceeds, JsValue> {
+        Ok(Self {
+            currency: parse_asset(&crate::domain::require_string(&currency, "currency")?)?,
+            amount: resolve_adjustment_amount(amount)?,
+        })
+    }
+
+    /// The currency the proceeds are held in.
+    #[wasm_bindgen(getter, js_name = currency)]
+    pub fn currency(&self) -> String {
+        self.currency.to_string()
+    }
+
+    /// The absolute amount or delta to apply to the held proceeds.
+    #[wasm_bindgen(getter, js_name = amount)]
+    pub fn amount(&self) -> JsAdjustmentAmount {
+        JsAdjustmentAmount { inner: self.amount }
+    }
+
+    /// Returns a deep copy of this correction.
+    #[wasm_bindgen(js_name = clone)]
+    pub fn js_clone(&self) -> JsAccountAdjustmentShortProceeds {
+        self.clone()
+    }
+}
+
+/// Resolves an optional
+/// `AccountAdjustmentShortProceeds | AccountAdjustmentShortProceedsInit`.
+///
+/// # Errors
+///
+/// Throws `TypeError` for a malformed correction or an amount that is not an
+/// `AdjustmentAmount`, or `AssetError` for an empty currency.
+fn coerce_short_proceeds(
+    value: JsValue,
+) -> Result<Option<JsAccountAdjustmentShortProceeds>, JsValue> {
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    if let Some(wrapped) = extract_cloned_wrapper::<JsAccountAdjustmentShortProceeds>(&value)? {
+        return Ok(Some(wrapped));
+    }
+    if !is_plain_object(&value) {
+        return Err(invalid_field(
+            "shortProceeds must be an AccountAdjustmentShortProceeds or a plain object",
+        ));
+    }
+    reject_unknown_keys(&value, "shortProceeds", &["currency", "amount"])?;
+    let currency =
+        crate::domain::require_string(&read_field(&value, "currency")?, "shortProceeds.currency")?;
+    Ok(Some(JsAccountAdjustmentShortProceeds {
+        currency: parse_asset(&currency)?,
+        amount: resolve_adjustment_amount(read_field(&value, "amount")?)?,
+    }))
 }
 
 /// Account-wide PnL adjustment: authoritative value or explicit halt.
@@ -967,16 +1089,17 @@ impl JsAccountAdjustment {
 /// combined with any balance/position field, which is rejected as ambiguous.
 /// Otherwise a position-specific field selects the position-scoped form and
 /// any other literal selects the balance-scoped form. A position literal
-/// cannot declare `asset` or `realizedPnl`, even with an `undefined` value.
+/// cannot declare `asset`, `realizedPnl` or `shortProceeds`, even with an
+/// `undefined` value.
 ///
 /// # Errors
 ///
 /// Throws `TypeError` when the value is neither a wrapper nor a plain object,
 /// when the literal has an unknown own enumerable string key, when it
 /// combines `state` with a balance/position field, or when a position literal
-/// declares `asset` or `realizedPnl`. Throws `AssetError` when a literal asset
-/// string is empty and `TypeError`/`RangeError`/`ParamError` when another
-/// literal field is invalid.
+/// declares `asset`, `realizedPnl` or `shortProceeds`. Throws `AssetError`
+/// when a literal asset string is empty and `TypeError`/`RangeError`/
+/// `ParamError` when another literal field is invalid.
 fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
     if let Some(balance) = extract_cloned_wrapper::<JsAccountAdjustmentBalanceOperation>(&value)? {
         return Ok(AdjustmentOperation::Balance(balance));
@@ -996,6 +1119,7 @@ fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
             if has_own_field(&value, "asset")?
                 || has_own_field(&value, "averageEntryPrice")?
                 || has_own_field(&value, "realizedPnl")?
+                || has_own_field(&value, "shortProceeds")?
                 || has_own_position_field(&value)?
             {
                 return Err(invalid_field(
@@ -1006,9 +1130,13 @@ fn resolve_operation(value: JsValue) -> Result<AdjustmentOperation, JsValue> {
                 .map(AdjustmentOperation::AccountPnl);
         }
         return if has_position_field(&value)? {
-            if has_own_field(&value, "asset")? || has_own_field(&value, "realizedPnl")? {
+            if has_own_field(&value, "asset")?
+                || has_own_field(&value, "realizedPnl")?
+                || has_own_field(&value, "shortProceeds")?
+            {
                 return Err(invalid_field(
-                    "a position operation cannot combine position fields with asset or realizedPnl",
+                    "a position operation cannot combine position fields with asset, \
+                     realizedPnl or shortProceeds",
                 ));
             }
             JsAccountAdjustmentPositionOperation::from_object(&value)
@@ -1048,11 +1176,12 @@ fn has_own_position_field(value: &JsValue) -> Result<bool, JsValue> {
 }
 
 /// Keys accepted across all plain-object adjustment operation variants.
-const OPERATION_FIELDS: [&str; 9] = [
+const OPERATION_FIELDS: [&str; 10] = [
     "state",
     "asset",
     "averageEntryPrice",
     "realizedPnl",
+    "shortProceeds",
     "underlyingAsset",
     "settlementAsset",
     "collateralAsset",
@@ -1127,6 +1256,16 @@ impl JsAccountAdjustmentBalanceOperation {
     /// Returns the wrapped account-currency position PnL state.
     pub(crate) fn realized_pnl_inner(&self) -> Option<openpit::PnlState> {
         self.realized_pnl
+    }
+
+    /// Returns the wrapped short-sale proceeds correction.
+    pub(crate) fn short_proceeds_inner(&self) -> Option<openpit::AccountAdjustmentShortProceeds> {
+        self.short_proceeds
+            .as_ref()
+            .map(|proceeds| openpit::AccountAdjustmentShortProceeds {
+                currency: proceeds.currency.clone(),
+                amount: proceeds.amount,
+            })
     }
 }
 
@@ -1262,6 +1401,7 @@ impl JsAccountAdjustment {
                         asset: balance.asset_inner(),
                         average_entry_price: balance.average_entry_price_inner(),
                         realized_pnl: balance.realized_pnl_inner(),
+                        short_proceeds: balance.short_proceeds_inner(),
                     }),
                 )
             }

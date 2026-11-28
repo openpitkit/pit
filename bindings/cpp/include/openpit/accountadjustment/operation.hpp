@@ -32,17 +32,39 @@
 namespace openpit::accountadjustment {
 
 //------------------------------------------------------------------------------
+// ShortProceeds
+
+/// Correction of the short-sale proceeds held for an open short, in one
+/// currency.
+///
+/// The proceeds of the part of a sale that takes a position below zero are
+/// held apart from free funds until a buy covers the short. Only an asset with
+/// an open short may hold proceeds, and the resulting amount must not be
+/// negative; the engine rejects the adjustment otherwise.
+struct ShortProceeds {
+  /// Currency the proceeds are held in.
+  param::Asset currency;
+  /// Absolute amount or delta to apply to the held proceeds.
+  param::AdjustmentAmount amount;
+
+  ShortProceeds(param::Asset proceedsCurrency,
+                param::AdjustmentAmount proceedsAmount)
+      : currency(std::move(proceedsCurrency)), amount(proceedsAmount) {}
+};
+
+//------------------------------------------------------------------------------
 // BalanceOperation
 
 /// Balance-operation payload of an account adjustment.
 ///
 /// Its asset identifies the holdings slot whose balance, average entry price,
-/// and realized PnL are adjusted. Average entry price and realized PnL are
-/// denominated in the account currency.
+/// realized PnL and held short-sale proceeds are adjusted. Average entry price
+/// and realized PnL are denominated in the account currency.
 struct BalanceOperation {
   std::optional<param::Asset> asset;
   std::optional<PnlState> realizedPnl;
   std::optional<param::Price> averageEntryPrice;
+  std::optional<ShortProceeds> shortProceeds;
 
   BalanceOperation() = default;
 
@@ -65,10 +87,17 @@ struct BalanceOperation {
       out.realizedPnl =
           detail::PnlStateAccess::FromNative(raw.realized_pnl.value);
     }
+    if (const auto amount = param::detail::AdjustmentAmountAccess::FromNative(
+            raw.short_proceeds.amount)) {
+      out.shortProceeds.emplace(::openpit::detail::FromNative<param::Asset>(
+                                    raw.short_proceeds.currency),
+                                *amount);
+    }
     return out;
   }
 
-  // Borrows this object's asset bytes; valid only while it stays alive.
+  // Borrows this object's asset and currency bytes; valid only while it stays
+  // alive.
   [[nodiscard]] OpenPitAccountAdjustmentBalanceOperation Native() const {
     OpenPitAccountAdjustmentBalanceOperation raw{};
     if (asset) {
@@ -82,6 +111,12 @@ struct BalanceOperation {
     if (realizedPnl) {
       raw.realized_pnl.value = detail::PnlStateAccess::Native(*realizedPnl);
       raw.realized_pnl.is_set = true;
+    }
+    if (shortProceeds) {
+      raw.short_proceeds.currency =
+          ::openpit::detail::Native(shortProceeds->currency);
+      raw.short_proceeds.amount =
+          ::openpit::detail::Native(shortProceeds->amount);
     }
     return raw;
   }

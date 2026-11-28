@@ -257,6 +257,8 @@ struct OutcomeAmount;
 class PnlOutcome;
 struct PnlOutcomeAmount;
 struct PositionOperation;
+struct ShortProceeds;
+struct ShortProceedsOutcome;
 
 enum class PnlHaltReason : std::uint8_t;
 

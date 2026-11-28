@@ -2499,11 +2499,15 @@ describe("runtime custom policy", () => {
         settlementAsset: "USD",
         realizedPnl: "42",
       };
-    }).toThrow("cannot combine position fields with asset or realizedPnl");
+    }).toThrow(
+      "cannot combine position fields with asset, realizedPnl or shortProceeds",
+    );
 
     expect(() => {
       new AccountAdjustment().operation = { asset: "USD", leverage: 5 };
-    }).toThrow("cannot combine position fields with asset or realizedPnl");
+    }).toThrow(
+      "cannot combine position fields with asset, realizedPnl or shortProceeds",
+    );
   });
 
   it("accepts PolicyAccountAdjustmentResult from applyAccountAdjustment", () => {

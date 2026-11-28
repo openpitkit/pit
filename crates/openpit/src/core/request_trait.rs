@@ -230,6 +230,17 @@ pub trait HasAccountAdjustmentBalance {
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         Ok(None)
     }
+
+    /// Optional correction of the short-sale proceeds held for the selected
+    /// balance slot's open short, in one currency.
+    ///
+    /// Request shapes that do not carry a proceeds correction use the default
+    /// and remain valid balance adjustments.
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<crate::core::AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        Ok(None)
+    }
 }
 
 impl<Request> HasAccountAdjustmentBalance for Request
@@ -243,6 +254,12 @@ where
 
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         self.deref().balance_realized_pnl()
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<crate::core::AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.deref().balance_short_proceeds()
     }
 }
 

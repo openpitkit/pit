@@ -25,6 +25,30 @@ result = engine.apply_account_adjustment(
 assert result.ok
 ```
 
+## Short-sale proceeds correction
+
+Spot Funds holds the proceeds of the part of a sale beyond inventory apart from
+free funds until a buy covers the short. A balance operation on the shorted
+asset corrects them in one currency; the engine rejects a correction that would
+leave proceeds held without an open short or make them negative.
+
+```python
+adjustment = openpit.AccountAdjustment(
+    operation=openpit.AccountAdjustmentBalanceOperation(
+        asset="AAPL",
+        short_proceeds=openpit.AccountAdjustmentShortProceeds(
+            currency="USD",
+            amount=openpit.param.AdjustmentAmount.absolute(
+                openpit.param.PositionSize("1900"),
+            ),
+        ),
+    ),
+)
+```
+
+Each change of the held proceeds is reported in
+`AccountOutcomeEntry.short_proceeds`.
+
 ## Position adjustment
 
 ```python

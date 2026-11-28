@@ -50,6 +50,7 @@ export {
   AccountAdjustmentBalanceOperation,
   AccountAdjustmentPositionOperation,
   AccountAdjustmentBounds,
+  AccountAdjustmentShortProceeds,
 } from "../wasm/openpit_js.js";
 
 // Compatibility exports for callers that used the original model subpath.
@@ -74,5 +75,6 @@ export type {
   AccountAdjustmentBalanceOperationInit,
   AccountAdjustmentPositionOperationInit,
   AccountAdjustmentBoundsInit,
+  AccountAdjustmentShortProceedsInit,
 } from "../wasm/openpit_js.js";
 export type { TradeInit } from "../param/index.js";

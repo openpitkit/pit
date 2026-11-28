@@ -158,7 +158,13 @@ pub struct AccountAdjustmentAmount {
     /// Funds reserved in pending orders and not available for new
     /// commitments. Written to the `held` bucket, which is separate from
     /// `balance`. A manager-initiated adjustment may set `held` to any value,
-    /// including negative (indicating a venue-side shortfall).
+    /// including negative (indicating a venue-side shortfall). Execution
+    /// reports never take `held` below zero, so a negative value stays until a
+    /// later adjustment changes it; while it lasts, a configured position limit
+    /// cannot project the short side and reports every short-moving order as
+    /// `PositionLimitExceeded` in its own mode. Lowering `held` below the open
+    /// reservations while keeping it non-negative loosens that limit unseen;
+    /// the caller must not do it.
     ///
     /// This is not a component of `balance`: `balance` and `held` are tracked
     /// independently.
@@ -166,7 +172,10 @@ pub struct AccountAdjustmentAmount {
 
     /// Expected future inflow not yet settled into `balance`. Covers both
     /// working buy orders that would add to `balance` on fill and trades
-    /// awaiting incoming settlement (T+N).
+    /// awaiting incoming settlement (T+N). Like `held`, it may be set to any
+    /// value; a negative value makes a configured position limit report every
+    /// long-moving order as `PositionLimitExceeded` in its own mode until a
+    /// later adjustment changes it.
     pub incoming: Option<AdjustmentAmount>,
 }
 
@@ -199,6 +208,12 @@ where
 
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         self.inner.balance_realized_pnl()
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.inner.balance_short_proceeds()
     }
 }
 impl_request_has_field_passthrough!(
@@ -280,6 +295,12 @@ where
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         self.inner.balance_realized_pnl()
     }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.inner.balance_short_proceeds()
+    }
 }
 impl_request_has_field_passthrough!(
     WithAccountAdjustmentBalanceOperation,
@@ -321,7 +342,76 @@ where
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         Ok(Some(self.realized_pnl))
     }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.inner.balance_short_proceeds()
+    }
 }
+
+/// Short-sale proceeds correction for one currency of a balance slot's open
+/// short.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountAdjustmentShortProceeds {
+    /// Currency the proceeds are held in.
+    pub currency: Asset,
+    /// Absolute amount or delta to apply to the held proceeds. The result must
+    /// not be negative.
+    pub amount: AdjustmentAmount,
+}
+
+/// Adds a short-sale proceeds correction to a balance adjustment.
+///
+/// This wrapper preserves the wrapped balance fields and adds only the proceeds
+/// correction. It is the path to reconcile held proceeds with the venue or to
+/// restore them; see the Spot Funds policy for how they are held and released.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithAccountAdjustmentBalanceShortProceeds<InnerAdjustment> {
+    pub inner: InnerAdjustment,
+    pub short_proceeds: AccountAdjustmentShortProceeds,
+}
+
+impl<InnerAdjustment> HasAccountAdjustmentBalance
+    for WithAccountAdjustmentBalanceShortProceeds<InnerAdjustment>
+where
+    InnerAdjustment: HasAccountAdjustmentBalance,
+{
+    fn balance(&self) -> Result<Option<AdjustmentAmount>, RequestFieldAccessError> {
+        self.inner.balance()
+    }
+
+    fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
+        self.inner.balance_realized_pnl()
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        Ok(Some(self.short_proceeds.clone()))
+    }
+}
+
+impl_request_has_field_passthrough!(
+    WithAccountAdjustmentBalanceShortProceeds,
+    inner,
+    HasAccountAdjustmentPnlOperation, account_adjustment_pnl_operation, Option<PnlState>;
+    HasBalanceAsset, balance_asset, &Asset;
+    HasAccountAdjustmentBalanceAverageEntryPrice, balance_average_entry_price, Option<Price>;
+    HasAccountAdjustmentHeld, held, Option<AdjustmentAmount>;
+    HasAccountAdjustmentIncoming, incoming, Option<AdjustmentAmount>;
+    HasAccountAdjustmentBalanceUpperBound, balance_upper, Option<PositionSize>;
+    HasAccountAdjustmentBalanceLowerBound, balance_lower, Option<PositionSize>;
+    HasAccountAdjustmentHeldUpperBound, held_upper, Option<PositionSize>;
+    HasAccountAdjustmentHeldLowerBound, held_lower, Option<PositionSize>;
+    HasAccountAdjustmentIncomingUpperBound, incoming_upper, Option<PositionSize>;
+    HasAccountAdjustmentIncomingLowerBound, incoming_lower, Option<PositionSize>;
+    HasPositionInstrument, position_instrument, &Instrument;
+    HasCollateralAsset, collateral_asset, &Asset;
+    HasAverageEntryPrice, average_entry_price, Price;
+    HasPositionMode, position_mode, PositionMode;
+    HasAccountAdjustmentPositionLeverage, position_leverage, Option<Leverage>;
+);
 
 impl_request_has_field_passthrough!(
     WithAccountAdjustmentBalanceRealizedPnl,
@@ -412,6 +502,12 @@ where
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         self.inner.balance_realized_pnl()
     }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.inner.balance_short_proceeds()
+    }
 }
 impl_request_has_field_passthrough!(
     WithAccountAdjustmentPositionOperation,
@@ -487,6 +583,12 @@ where
 
     fn balance_realized_pnl(&self) -> Result<Option<PnlState>, RequestFieldAccessError> {
         self.inner.balance_realized_pnl()
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.inner.balance_short_proceeds()
     }
 }
 

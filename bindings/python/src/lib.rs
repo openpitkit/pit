@@ -63,9 +63,10 @@ use openpit::pretrade::{
 use openpit::storage::StorageBuilder;
 use openpit::AccountAdjustmentContext;
 use openpit::{
-    AccountAdjustmentOutcome, AccountOutcomeEntry, AccountPnlOutcome, Engine, EngineBuildError,
-    EngineBuilder, Instrument, Mutation, Mutations, OutcomeAmount, PnlHaltReason, PnlOutcome,
-    PnlOutcomeAmount, PnlState, PostTradeResult,
+    AccountAdjustmentOutcome, AccountAdjustmentShortProceeds, AccountOutcomeEntry,
+    AccountPnlOutcome, Engine, EngineBuildError, EngineBuilder, Instrument, Mutation, Mutations,
+    OutcomeAmount, PnlHaltReason, PnlOutcome, PnlOutcomeAmount, PnlState, PostTradeResult,
+    ShortProceedsOutcome,
 };
 use openpit::{AccountGroupError, Accounts, Configurator, PolicyGroupId, DEFAULT_POLICY_GROUP_ID};
 use openpit::{
@@ -1859,6 +1860,27 @@ impl PyConfigurator {
     /// when provided. ``account_limit_modes`` and ``account_group_limit_modes``
     /// pin or clear per-account and per-account-group limit-mode overrides via
     /// the named entities from ``openpit.pretrade.policies``.
+    /// ``short_limits`` takes the same entry type as ``position_limits`` and
+    /// bounds only short sales. Setting it allows sales beyond inventory
+    /// while the projected position stays at or above minus the depth; the
+    /// depth also applies in track-only mode and never authorizes spending
+    /// the quote asset. The proceeds of the part of a sale beyond inventory
+    /// are held apart from free funds until a buy covers the short; a cover
+    /// within the open short is never refused for funds, releases the held
+    /// proceeds in proportion to the covered quantity and settles the rest of
+    /// its cost in free funds, even below zero. While free funds in the
+    /// settlement currency are negative, a new short sale fails with
+    /// ``ShortSaleRestriction`` in the order's limit mode. Each change of the
+    /// held proceeds is reported in ``AccountOutcomeEntry.short_proceeds``,
+    /// and ``AccountAdjustmentBalanceOperation.short_proceeds`` corrects them.
+    /// The mode defaults to ``RuleMode.REJECT``; explicit
+    /// ``None`` as the limit clears only that mode. A repeated key raises
+    /// ``PolicyConfigureError`` without applying any changes. A Reject breach
+    /// rejects with ``PositionLimitExceeded`` at Order scope; a review breach
+    /// adds a ``PositionLimitExceeded`` review mark with the depth's mode.
+    /// Clearing the last entry restores ordinary funds checks for the asset.
+    /// A change applies from the next order.
+    ///
     /// ``position_limits`` pins, replaces, or clears a bound keyed by account,
     /// asset and rule mode. The mode defaults to ``RuleMode.REJECT``. Each
     /// entry requires a limit; explicit ``None`` clears only that mode.
@@ -1866,16 +1888,19 @@ impl PyConfigurator {
     /// attempted.
     /// A repeated key raises ``PolicyConfigureError`` without applying any
     /// changes. The checked position starts with recorded available plus held.
-    /// Long projections add open positive incoming; short projections subtract
-    /// open positive held. Only the side the order moves
-    /// toward is checked, so a reducing order passes while its projection
-    /// stays within the inclusive bound. A breach rejects the order with
+    /// Long projections add open incoming; short projections subtract open
+    /// held. Fills and releases never take either below zero; when an account
+    /// adjustment leaves the order side's one negative, that projection is
+    /// undefined and every configured limit reports ``PositionLimitExceeded``
+    /// in its own mode. Only the side the order moves toward is checked, so a
+    /// reducing order passes while its projection stays within the inclusive
+    /// bound. A breach rejects the order with
     /// ``PositionLimitExceeded`` at Order scope in Reject mode. A review
     /// breach adds a ``PositionLimitExceeded`` review mark with the limit's
     /// mode. An inexact projection rejects with ``ArithmeticOverflow`` at
     /// Order scope in every mode. Changes apply from the next order without
     /// re-evaluating open reservations.
-    #[pyo3(signature = (name, *, global_slippage_bps = None, pricing_source = None, overrides = vec![], global_limit_mode = None, account_limit_modes = vec![], account_group_limit_modes = vec![], position_limits = vec![]))]
+    #[pyo3(signature = (name, *, global_slippage_bps = None, pricing_source = None, overrides = vec![], global_limit_mode = None, account_limit_modes = vec![], account_group_limit_modes = vec![], position_limits = vec![], short_limits = vec![]))]
     #[allow(clippy::too_many_arguments)]
     fn spot_funds(
         &self,
@@ -1888,6 +1913,7 @@ impl PyConfigurator {
         account_limit_modes: Vec<Bound<'_, PyAny>>,
         account_group_limit_modes: Vec<Bound<'_, PyAny>>,
         position_limits: Vec<Bound<'_, PyAny>>,
+        short_limits: Vec<Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let parsed_pricing_source = pricing_source
             .as_ref()
@@ -1917,6 +1943,11 @@ impl PyConfigurator {
                 .map(parse_spot_funds_position_limit_entity)
                 .collect::<PyResult<_>>()?;
 
+        let parsed_short_limits: Vec<(AccountId, Asset, RuleMode, Option<Quantity>)> = short_limits
+            .iter()
+            .map(parse_spot_funds_position_limit_entity)
+            .collect::<PyResult<_>>()?;
+
         py.detach(|| {
             self.inner.spot_funds(name, |s| {
                 if let Some(bps) = global_slippage_bps {
@@ -1938,6 +1969,7 @@ impl PyConfigurator {
                     s.set_account_group_limit_mode(*account_group_id, *mode);
                 }
                 s.set_position_limits(parsed_position_limits)?;
+                s.set_short_limits(parsed_short_limits)?;
                 Ok::<_, openpit::pretrade::policies::SpotFundsConfigError>(())
             })
         })
@@ -2890,6 +2922,48 @@ impl PyAccountPnlOutcome {
 }
 
 #[pyclass(
+    name = "ShortProceedsOutcome",
+    module = "openpit.pretrade",
+    from_py_object,
+    frozen
+)]
+#[derive(Clone)]
+struct PyShortProceedsOutcome {
+    currency: Asset,
+    amount: PyOutcomeAmount,
+}
+
+#[pymethods]
+impl PyShortProceedsOutcome {
+    #[new]
+    #[pyo3(signature = (*, currency, amount))]
+    fn new(currency: &Bound<'_, PyAny>, amount: PyRef<'_, PyOutcomeAmount>) -> PyResult<Self> {
+        Ok(Self {
+            currency: parse_asset_input(currency)?,
+            amount: amount.clone(),
+        })
+    }
+
+    #[getter]
+    fn currency(&self) -> String {
+        self.currency.to_string()
+    }
+
+    #[getter]
+    fn amount(&self) -> PyOutcomeAmount {
+        self.amount.clone()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "ShortProceedsOutcome(currency={:?}, amount={})",
+            self.currency.to_string(),
+            self.amount.__repr__(),
+        )
+    }
+}
+
+#[pyclass(
     name = "AccountOutcomeEntry",
     module = "openpit.pretrade",
     from_py_object,
@@ -2903,12 +2977,14 @@ struct PyAccountOutcomeEntry {
     incoming: Option<PyOutcomeAmount>,
     realized_pnl: Option<PyPnlOutcome>,
     average_entry_price: Option<Price>,
+    short_proceeds: Option<PyShortProceedsOutcome>,
 }
 
 #[pymethods]
 impl PyAccountOutcomeEntry {
     #[new]
-    #[pyo3(signature = (*, asset, balance = None, held = None, incoming = None, realized_pnl = None, average_entry_price = None))]
+    #[pyo3(signature = (*, asset, balance = None, held = None, incoming = None, realized_pnl = None, average_entry_price = None, short_proceeds = None))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         asset: &Bound<'_, PyAny>,
         balance: Option<PyRef<'_, PyOutcomeAmount>>,
@@ -2916,6 +2992,7 @@ impl PyAccountOutcomeEntry {
         incoming: Option<PyRef<'_, PyOutcomeAmount>>,
         realized_pnl: Option<PyRef<'_, PyPnlOutcome>>,
         average_entry_price: Option<&Bound<'_, PyAny>>,
+        short_proceeds: Option<PyRef<'_, PyShortProceedsOutcome>>,
     ) -> PyResult<Self> {
         Ok(Self {
             asset: parse_asset_input(asset)?,
@@ -2924,6 +3001,7 @@ impl PyAccountOutcomeEntry {
             incoming: incoming.map(|value| value.clone()),
             realized_pnl: realized_pnl.map(|value| value.clone()),
             average_entry_price: average_entry_price.map(parse_price_input).transpose()?,
+            short_proceeds: short_proceeds.map(|value| value.clone()),
         })
     }
 
@@ -2957,15 +3035,21 @@ impl PyAccountOutcomeEntry {
         self.average_entry_price.map(|inner| PyPrice { inner })
     }
 
+    #[getter]
+    fn short_proceeds(&self) -> Option<PyShortProceedsOutcome> {
+        self.short_proceeds.clone()
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "AccountOutcomeEntry(asset={:?}, balance={:?}, held={:?}, incoming={:?}, realized_pnl={:?}, average_entry_price={:?})",
+            "AccountOutcomeEntry(asset={:?}, balance={:?}, held={:?}, incoming={:?}, realized_pnl={:?}, average_entry_price={:?}, short_proceeds={:?})",
             self.asset.to_string(),
             self.balance.as_ref().map(|v| v.__repr__()),
             self.held.as_ref().map(|v| v.__repr__()),
             self.incoming.as_ref().map(|v| v.__repr__()),
             self.realized_pnl.as_ref().map(|v| v.__repr__()),
             self.average_entry_price().map(|v| v.inner.to_string()),
+            self.short_proceeds.as_ref().map(|v| v.__repr__()),
         )
     }
 }
@@ -3749,6 +3833,7 @@ fn extract_python_account_adjustment(obj: &Bound<'_, PyAny>) -> PyResult<Account
                         asset: operation.asset.clone(),
                         average_entry_price: operation.average_entry_price,
                         realized_pnl: operation.realized_pnl,
+                        short_proceeds: operation.short_proceeds.clone(),
                     })
                 }
                 PyAccountAdjustmentOperation::Position(py_position_operation) => {
@@ -4027,6 +4112,31 @@ fn parse_pnl_outcome_amount(value: &Bound<'_, PyAny>) -> PyResult<PnlOutcomeAmou
     })
 }
 
+fn short_proceeds_outcome_from_python(value: &PyShortProceedsOutcome) -> ShortProceedsOutcome {
+    ShortProceedsOutcome {
+        currency: value.currency.clone(),
+        amount: OutcomeAmount {
+            delta: value.amount.delta,
+            absolute: value.amount.absolute,
+        },
+    }
+}
+
+fn parse_optional_short_proceeds_outcome(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<ShortProceedsOutcome>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    if let Ok(value) = value.extract::<PyRef<'_, PyShortProceedsOutcome>>() {
+        return Ok(Some(short_proceeds_outcome_from_python(&value)));
+    }
+    Ok(Some(ShortProceedsOutcome {
+        currency: parse_asset_input(&value.getattr("currency")?)?,
+        amount: parse_outcome_amount(&value.getattr("amount")?)?,
+    }))
+}
+
 fn parse_account_outcome_entry(value: &Bound<'_, PyAny>) -> PyResult<AccountOutcomeEntry> {
     if let Ok(value) = value.extract::<PyRef<'_, PyAccountOutcomeEntry>>() {
         return Ok(AccountOutcomeEntry {
@@ -4057,6 +4167,10 @@ fn parse_account_outcome_entry(value: &Bound<'_, PyAny>) -> PyResult<AccountOutc
                 })
                 .transpose()?,
             average_entry_price: value.average_entry_price,
+            short_proceeds: value
+                .short_proceeds
+                .as_ref()
+                .map(short_proceeds_outcome_from_python),
         });
     }
 
@@ -4072,6 +4186,7 @@ fn parse_account_outcome_entry(value: &Bound<'_, PyAny>) -> PyResult<AccountOutc
         } else {
             Some(parse_price_input(&avg)?)
         },
+        short_proceeds: parse_optional_short_proceeds_outcome(&value.getattr("short_proceeds")?)?,
     })
 }
 
@@ -4148,6 +4263,11 @@ fn parse_account_adjustment_outcome(
                     })
                     .transpose()?,
                 average_entry_price: value.entry.average_entry_price,
+                short_proceeds: value
+                    .entry
+                    .short_proceeds
+                    .as_ref()
+                    .map(short_proceeds_outcome_from_python),
             },
         });
     }
@@ -6356,6 +6476,19 @@ struct PyAccountAdjustmentBalanceOperation {
     asset: Option<Asset>,
     average_entry_price: Option<Price>,
     realized_pnl: Option<PnlState>,
+    short_proceeds: Option<AccountAdjustmentShortProceeds>,
+}
+
+#[pyclass(
+    name = "AccountAdjustmentShortProceeds",
+    module = "openpit.core",
+    subclass,
+    from_py_object,
+    frozen
+)]
+#[derive(Clone)]
+struct PyAccountAdjustmentShortProceeds {
+    inner: AccountAdjustmentShortProceeds,
 }
 
 #[pyclass(
@@ -7729,16 +7862,20 @@ impl PyAccountAdjustmentAmount {
 #[pymethods]
 impl PyAccountAdjustmentBalanceOperation {
     #[new]
-    #[pyo3(signature = (*, asset = None, average_entry_price = None, realized_pnl = None))]
+    #[pyo3(signature = (*, asset = None, average_entry_price = None, realized_pnl = None, short_proceeds = None))]
     fn new(
         asset: Option<&Bound<'_, PyAny>>,
         average_entry_price: Option<&Bound<'_, PyAny>>,
         realized_pnl: Option<&Bound<'_, PyAny>>,
+        short_proceeds: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         Ok(Self {
             asset: asset.map(parse_asset_input).transpose()?,
             average_entry_price: average_entry_price.map(parse_price_input).transpose()?,
             realized_pnl: realized_pnl.map(parse_pnl_state_input).transpose()?,
+            short_proceeds: short_proceeds
+                .map(parse_account_adjustment_short_proceeds_input)
+                .transpose()?,
         })
     }
 
@@ -7777,14 +7914,75 @@ impl PyAccountAdjustmentBalanceOperation {
         Ok(())
     }
 
+    #[getter]
+    fn short_proceeds(&self) -> Option<PyAccountAdjustmentShortProceeds> {
+        self.short_proceeds
+            .clone()
+            .map(|inner| PyAccountAdjustmentShortProceeds { inner })
+    }
+
+    #[setter]
+    fn set_short_proceeds(&mut self, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+        self.short_proceeds = value
+            .map(parse_account_adjustment_short_proceeds_input)
+            .transpose()?;
+        Ok(())
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "AccountAdjustmentBalanceOperation(asset={:?}, average_entry_price={:?}, realized_pnl={:?})",
+            "AccountAdjustmentBalanceOperation(asset={:?}, average_entry_price={:?}, realized_pnl={:?}, short_proceeds={:?})",
             self.asset(),
             self.average_entry_price().map(|v| v.inner.to_string()),
             self.realized_pnl.map(pnl_state_python_repr),
+            self.short_proceeds().map(|v| v.__repr__()),
         )
     }
+}
+
+#[pymethods]
+impl PyAccountAdjustmentShortProceeds {
+    #[new]
+    #[pyo3(signature = (*, currency, amount))]
+    fn new(currency: &Bound<'_, PyAny>, amount: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: AccountAdjustmentShortProceeds {
+                currency: parse_asset_input(currency)?,
+                amount: parse_adjustment_amount_input(amount)?,
+            },
+        })
+    }
+
+    #[getter]
+    fn currency(&self) -> String {
+        self.inner.currency.to_string()
+    }
+
+    #[getter]
+    fn amount(&self) -> PyAdjustmentAmount {
+        PyAdjustmentAmount {
+            inner: self.inner.amount,
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "AccountAdjustmentShortProceeds(currency={:?}, amount={})",
+            self.currency(),
+            self.amount().__repr__(),
+        )
+    }
+}
+
+fn parse_account_adjustment_short_proceeds_input(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<AccountAdjustmentShortProceeds> {
+    value
+        .extract::<PyRef<'_, PyAccountAdjustmentShortProceeds>>()
+        .map(|value| value.inner.clone())
+        .map_err(|_| {
+            PyTypeError::new_err("short_proceeds must be openpit.account_adjustment.ShortProceeds")
+        })
 }
 
 #[pymethods]
@@ -10188,6 +10386,13 @@ fn convert_outcome_entry(value: &AccountOutcomeEntry) -> PyAccountOutcomeEntry {
         incoming: value.incoming.as_ref().map(convert_outcome_amount),
         realized_pnl: value.realized_pnl.as_ref().map(convert_pnl_outcome),
         average_entry_price: value.average_entry_price,
+        short_proceeds: value
+            .short_proceeds
+            .as_ref()
+            .map(|proceeds| PyShortProceedsOutcome {
+                currency: proceeds.currency.clone(),
+                amount: convert_outcome_amount(&proceeds.amount),
+            }),
     }
 }
 
@@ -10302,6 +10507,7 @@ fn _openpit(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMarketDataBuilder>()?;
     module.add_class::<PyTradeAmount>()?;
     module.add_class::<PyAdjustmentAmount>()?;
+    module.add_class::<PyAccountAdjustmentShortProceeds>()?;
     module.add_class::<PyLeverage>()?;
     module.add_class::<PyEngine>()?; // "Engine"
     module.add_class::<PyAccounts>()?;
@@ -10319,6 +10525,7 @@ fn _openpit(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyPnlHaltReason>()?;
     module.add_class::<PyPnlOutcome>()?;
     module.add_class::<PyAccountPnlOutcome>()?;
+    module.add_class::<PyShortProceedsOutcome>()?;
     module.add_class::<PyAccountOutcomeEntry>()?;
     module.add_class::<PyAccountAdjustmentOutcome>()?;
     module.add_class::<PyEngineBuilder>()?;

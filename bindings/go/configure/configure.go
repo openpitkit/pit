@@ -39,9 +39,9 @@ import (
 //
 // The SpotFunds retune methods - SpotFunds, SpotFundsPnlBoundsKillSwitch,
 // SpotFundsPnlBoundsAxis, SpotFundsGlobalLimitMode, SpotFundsAccountLimitMode,
-// SpotFundsPositionLimit, and SpotFundsAccountGroupLimitMode - are exclusive
-// operations in every mode, including FullSync:
-// run each with no other call on the engine in flight, as
+// SpotFundsPositionLimit, SpotFundsShortLimit, and
+// SpotFundsAccountGroupLimitMode - are exclusive operations in every mode,
+// including FullSync: run each with no other call on the engine in flight, as
 // asyncengine.AsyncEngine.Exclusive does.
 type Configurator struct {
 	engine native.Engine
@@ -587,11 +587,13 @@ func (c Configurator) SpotFundsAccountLimitMode(
 
 // SpotFundsPositionLimit pins, replaces, or clears the inclusive long and short
 // position magnitude limit for one account, asset and mode in the named
-// SpotFunds policy. The checked position starts with recorded available + held,
-// including a negative held residual. A long projection adds open positive
-// incoming; a short projection subtracts open positive held. Only the side the
-// order moves toward is checked, so a position-reducing order passes while that
-// projection stays within the limit. A Reject breach rejects with
+// SpotFunds policy. The checked position starts with recorded available + held.
+// A long projection adds open incoming; a short projection subtracts open held.
+// Fills and releases never take either below zero; when an account adjustment
+// leaves the order side's one negative, that projection is undefined and every
+// configured limit reports PositionLimitExceeded in its own mode. Only the side
+// the order moves toward is checked, so a position-reducing order passes while
+// that projection stays within the limit. A Reject breach rejects with
 // PositionLimitExceeded at Order scope. A review breach adds a
 // PositionLimitExceeded review mark with the limit's mode. A projection that
 // cannot be computed exactly rejects with ArithmeticOverflow at Order scope in
@@ -611,12 +613,59 @@ func (c Configurator) SpotFundsPositionLimit(
 	mode reject.RuleMode,
 	limit optional.Option[param.Quantity],
 ) error {
+	return c.configurePositionLimit(name, accountID, asset, mode, limit, native.EngineConfigureSpotFundsPositionLimit)
+}
+
+// SpotFundsShortLimit pins, replaces, or clears the inclusive short depth for
+// one account, asset and mode in the named SpotFunds policy. A sale of that
+// asset may then go beyond inventory while its projected position stays at or
+// above minus the depth; the depth also applies in track-only mode, and a
+// position limit on the same asset still bounds both directions. A Reject
+// breach rejects with PositionLimitExceeded at Order scope. A review breach
+// adds a PositionLimitExceeded review mark with the depth's mode. A short
+// depth never authorizes spending the quote asset: the proceeds of the part of
+// a sale beyond inventory are held apart from free funds until a buy covers
+// the short. A cover within the open short is never refused for funds; it
+// releases the held proceeds in proportion to the covered quantity and
+// settles the rest of its cost in free funds, even below zero. While free
+// funds in the settlement currency are negative, a new short sale fails with
+// ShortSaleRestriction in the order's limit mode.
+// accountadjustment.AccountOutcomeEntry.ShortProceeds reports each change of
+// the held proceeds, and model.AccountAdjustmentBalanceOperation's
+// ShortProceeds corrects them. A change applies from the next order and does
+// not re-evaluate open reservations.
+//
+// optional.Some pins or replaces this mode's depth; optional.None clears only
+// this mode's depth. Other modes' depths are unchanged. With no depth left for
+// the asset, its sales follow the ordinary funds gate. The modes are
+// RuleModeReject, RuleModeReviewWithHold and RuleModeReviewWithoutHold.
+// Zero means Reject; unknown modes return an Error with ErrorKindValidation.
+//
+// Returns a *Error on a domain error.
+func (c Configurator) SpotFundsShortLimit(
+	name string,
+	accountID param.AccountID,
+	asset param.Asset,
+	mode reject.RuleMode,
+	limit optional.Option[param.Quantity],
+) error {
+	return c.configurePositionLimit(name, accountID, asset, mode, limit, native.EngineConfigureSpotFundsShortLimit)
+}
+
+func (c Configurator) configurePositionLimit(
+	name string,
+	accountID param.AccountID,
+	asset param.Asset,
+	mode reject.RuleMode,
+	limit optional.Option[param.Quantity],
+	configure func(native.Engine, string, native.ParamAccountID, string, native.PretradeRuleMode, native.ParamQuantity, bool) (native.ConfigureError, error),
+) error {
 	var nativeLimit native.ParamQuantity
 	value, hasLimit := limit.Get()
 	if hasLimit {
 		nativeLimit = value.Handle()
 	}
-	configErr, err := native.EngineConfigureSpotFundsPositionLimit(
+	configErr, err := configure(
 		c.engine,
 		name,
 		accountID.Handle(),

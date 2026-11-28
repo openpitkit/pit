@@ -134,6 +134,7 @@ class AdjustmentAmountAccess final {
   }
 
   friend struct ::openpit::accountadjustment::Amount;
+  friend struct ::openpit::accountadjustment::BalanceOperation;
 };
 
 }  // namespace detail

@@ -47,6 +47,9 @@ from .account_adjustment import (
 from .account_adjustment import (
     PositionOperation as AccountAdjustmentPositionOperation,
 )
+from .account_adjustment import (
+    ShortProceeds as AccountAdjustmentShortProceeds,
+)
 from .param import (
     AccountId,
     Asset,
@@ -404,6 +407,7 @@ __all__ = [
     "AccountAdjustmentBalanceOperation",
     "AccountAdjustmentBounds",
     "AccountAdjustmentPositionOperation",
+    "AccountAdjustmentShortProceeds",
     "ExecutionReport",
     "ExecutionReportFillDetails",
     "ExecutionReportOperation",

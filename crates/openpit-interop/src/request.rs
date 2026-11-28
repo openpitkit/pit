@@ -319,6 +319,12 @@ impl HasAccountAdjustmentBalance for AccountAdjustment {
     fn balance_realized_pnl(&self) -> Result<Option<openpit::PnlState>, RequestFieldAccessError> {
         self.operation.balance_realized_pnl()
     }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<openpit::AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.operation.balance_short_proceeds()
+    }
 }
 
 impl HasAccountAdjustmentHeld for AccountAdjustment {
@@ -622,6 +628,12 @@ impl<Request: HasAccountAdjustmentBalance, Payload> HasAccountAdjustmentBalance
 
     fn balance_realized_pnl(&self) -> Result<Option<openpit::PnlState>, RequestFieldAccessError> {
         self.request.balance_realized_pnl()
+    }
+
+    fn balance_short_proceeds(
+        &self,
+    ) -> Result<Option<openpit::AccountAdjustmentShortProceeds>, RequestFieldAccessError> {
+        self.request.balance_short_proceeds()
     }
 }
 

@@ -56,6 +56,11 @@ use super::error::{AdjustmentOverflowError, HoldError};
 /// arithmetic directly without non-negative guards - negative `amount`
 /// inverts the direction - and only fail on decimal-range overflow.
 ///
+/// `held` and `incoming` describe open orders. The spot-funds execution path
+/// passes a fill or release only the part of `held` and `incoming` that their
+/// positive value covers, so execution never drives either negative; a
+/// negative value comes only from an account adjustment.
+///
 /// Operations return a new `Holdings` (immutable update). This makes
 /// rollback straightforward for the caller: capture the old value, write
 /// the new value synchronously, and push a rollback `Mutation` that
@@ -391,13 +396,9 @@ impl Holdings {
     /// - [`HoldError::ArithmeticOverflow`] if the underlying decimal
     ///   addition or subtraction overflows the value range.
     pub fn try_hold(&self, amount: PositionSize) -> Result<Self, HoldError> {
-        let spendable = if self.held < PositionSize::ZERO {
-            self.available
-                .checked_add(self.held)
-                .map_err(|_| HoldError::ArithmeticOverflow)?
-        } else {
-            self.available
-        };
+        let spendable = self
+            .spendable()
+            .map_err(|_| HoldError::ArithmeticOverflow)?;
         if amount > spendable {
             return Err(HoldError::InsufficientAvailable {
                 available: spendable,
@@ -420,6 +421,20 @@ impl Holdings {
             incoming: self.incoming,
             realized_pnl: self.realized_pnl,
         })
+    }
+
+    /// The amount a hold may take: `available + min(held, 0)`.
+    ///
+    /// A negative `held` (set by a manager-initiated adjustment) is owed back,
+    /// so it reduces what can be spent below `available`.
+    pub(crate) fn spendable(&self) -> Result<PositionSize, AdjustmentOverflowError> {
+        if self.held < PositionSize::ZERO {
+            self.available
+                .checked_add(self.held)
+                .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)
+        } else {
+            Ok(self.available)
+        }
     }
 
     /// Moves `amount` from `available` to `held` without the solvency gate.
@@ -456,7 +471,9 @@ impl Holdings {
     ///
     /// Negative `amount` inverts the direction. The result may have
     /// negative `held` or negative `available` when the caller asks for
-    /// it; that is intentional. The only failure is decimal-range overflow.
+    /// it; that is intentional, and a caller that must keep `held`
+    /// non-negative passes at most its positive part. The only failure is
+    /// decimal-range overflow.
     ///
     /// # Errors
     ///
@@ -483,14 +500,12 @@ impl Holdings {
     /// Subtracts `amount` from `held` without enforcing the
     /// non-negative invariant.
     ///
-    /// Use this when the venue execution report is authoritative and
-    /// the engine must record the fact even when the actual fill
-    /// exceeds the reserved `held`. The resulting `held` may be
-    /// negative; the engine accepts this as evidence of divergence
-    /// between the reservation estimate and the venue truth.
-    ///
-    /// `amount` may carry any sign; the routine performs a plain
-    /// `held - amount` and returns the result.
+    /// Use this for the reserved part of a fill outflow. The routine
+    /// performs a plain `held - amount` and returns the result: `amount`
+    /// may carry any sign and a larger `amount` leaves `held` negative. A
+    /// caller that must keep `held` non-negative passes at most its positive
+    /// part and takes the rest of the outflow from `available` through
+    /// [`Holdings::apply_fill_inflow`].
     ///
     /// # Errors
     ///
@@ -570,13 +585,12 @@ impl Holdings {
     /// Subtracts `amount` from `incoming`, draining the projected inflow as a
     /// fill consumes it or a cancel releases the unfilled remainder.
     ///
-    /// `amount` may carry any sign and the result may go negative when the
-    /// venue fill diverges from the reservation estimate (mirroring how
-    /// [`Holdings::apply_fill_outflow`] allows a negative `held`); the engine
-    /// accepts this as informational divergence. `available` and `held` are
-    /// untouched, so this never feeds the available credit and never changes
-    /// spendable capacity. The execution path maps an overflow to an account
-    /// block.
+    /// The routine performs a plain `incoming - amount`: `amount` may carry
+    /// any sign and a larger `amount` leaves `incoming` negative. A caller
+    /// that must keep `incoming` non-negative passes at most its positive
+    /// part. `available` and `held` are untouched, so this never feeds the
+    /// available credit and never changes spendable capacity. The execution
+    /// path maps an overflow to an account block.
     ///
     /// # Errors
     ///

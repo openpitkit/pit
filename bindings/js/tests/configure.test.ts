@@ -38,7 +38,14 @@ import {
   Price,
   TradeAmount,
 } from "@openpit/engine/param";
-import { type OrderInit } from "@openpit/engine/model";
+import {
+  AccountAdjustmentShortProceeds,
+  type OrderInit,
+} from "@openpit/engine/model";
+import {
+  OutcomeAmount,
+  ShortProceedsOutcome,
+} from "@openpit/engine/accountadjustment";
 import { Lock, PnlHaltReason } from "@openpit/engine/pretrade";
 import { RuleMode } from "@openpit/engine/reject";
 import {
@@ -1756,6 +1763,127 @@ describe("runtime configurator", () => {
     expect(engine.executePreTradeDryRun(makeOrder()).isPass).toBe(false);
     configure.spotFunds(name, { [field]: [{ ...identity, mode }] });
     expect(engine.executePreTradeDryRun(makeOrder()).isPass).toBe(true);
+  });
+
+  it("applies short depth to sales and restores the funds gate on clear", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const configure = (limit: string | null) =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, {
+        shortLimits: [{ accountId: ACCOUNT, asset: "AAPL", limit }],
+      });
+    const sale: OrderInit = {
+      operation: { ...makeOrder("1").operation, side: "SELL" },
+    };
+    configure("1");
+    const within = engine.executePreTrade(sale);
+    expect(within.ok).toBe(true);
+    within.reservation?.rollback();
+    configure("0");
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe(
+      "PositionLimitExceeded",
+    );
+    configure(null);
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe(
+      "InsufficientFunds",
+    );
+  });
+
+  it("holds short-sale proceeds and corrects them by adjustment", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const sold = applySpotFundsFill(engine, ACCOUNT, "SELL");
+    const held = sold.accountAdjustments.filter(
+      (outcome) => outcome.entry.shortProceeds !== undefined,
+    );
+    expect(held).toHaveLength(1);
+    expect(held[0]?.entry.asset).toBe("AAPL");
+    expect(held[0]?.entry.shortProceeds?.currency).toBe("USD");
+    expect(held[0]?.entry.shortProceeds?.amount.delta.toString()).toBe("100");
+    expect(held[0]?.entry.shortProceeds?.amount.absolute.toString()).toBe(
+      "100",
+    );
+    expect(
+      sold.accountAdjustments.some(
+        (outcome) =>
+          outcome.entry.asset === "USD" && outcome.entry.balance !== undefined,
+      ),
+    ).toBe(false);
+
+    const correct = (asset: string, amount: AdjustmentAmount) =>
+      engine.applyAccountAdjustment(ACCOUNT, [
+        {
+          operation: {
+            asset,
+            shortProceeds: new AccountAdjustmentShortProceeds("USD", amount),
+          },
+        },
+      ]);
+    const corrected = correct("AAPL", AdjustmentAmount.delta("5"));
+    expect(corrected.ok).toBe(true);
+    expect(
+      corrected.outcomes[0]?.entry.shortProceeds?.amount.absolute.toString(),
+    ).toBe("105");
+    const flat = correct("MSFT", AdjustmentAmount.absolute("1"));
+    expect(flat.ok).toBe(false);
+    expect(flat.rejects[0]?.code).toBe("InvalidFieldValue");
+    expect(() =>
+      engine.applyAccountAdjustment(ACCOUNT, [
+        {
+          operation: {
+            asset: "AAPL",
+            shortProceeds: {
+              currency: "USD",
+              amount: "5" as unknown as AdjustmentAmount,
+            },
+          },
+        },
+      ]),
+    ).toThrow(TypeError);
+  });
+
+  it("rejects a non-string short-sale proceeds currency", () => {
+    expect(
+      () =>
+        new AccountAdjustmentShortProceeds(
+          5 as unknown as string,
+          AdjustmentAmount.absolute("1"),
+        ),
+    ).toThrow(TypeError);
+    expect(
+      () =>
+        new ShortProceedsOutcome(
+          5 as unknown as string,
+          new OutcomeAmount("1", "1"),
+        ),
+    ).toThrow(TypeError);
+  });
+
+  it("rejects a duplicate short limit atomically", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    engine.configure().spotFunds(SpotFundsBuilder.NAME, {
+      shortLimits: [{ accountId: ACCOUNT, asset: "AAPL", limit: "1" }],
+    });
+    const patch = {
+      shortLimits: [
+        { accountId: ACCOUNT, asset: "AAPL", limit: "100" },
+        { accountId: ACCOUNT, asset: "AAPL", limit: null },
+      ],
+    };
+    expect(() =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, patch),
+    ).toThrow(PolicyConfigureError);
+    expect(() =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, patch),
+    ).toThrow(/duplicate short limit for asset AAPL, mode Reject$/);
+    const sale = (quantity: string): OrderInit => ({
+      operation: { ...makeOrder(quantity).operation, side: "SELL" },
+    });
+    expect(
+      engine.executePreTradeDryRun(sale("1")).isPass,
+      "the duplicate batch preserves the short limit",
+    ).toBe(true);
+    expect(engine.executePreTrade(sale("2")).rejects[0]?.code).toBe(
+      "PositionLimitExceeded",
+    );
   });
 
   it("reconfigures a spot-funds position limit for the next order", () => {

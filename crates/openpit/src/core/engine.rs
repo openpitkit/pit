@@ -1818,6 +1818,7 @@ mod tests {
             incoming: None,
             realized_pnl: None,
             average_entry_price: None,
+            short_proceeds: None,
         });
         result
             .lock_prices
@@ -6873,6 +6874,7 @@ mod tests {
                 incoming: None,
                 realized_pnl: None,
                 average_entry_price: None,
+                short_proceeds: None,
             });
             result
                 .lock_prices

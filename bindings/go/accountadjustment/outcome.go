@@ -122,6 +122,47 @@ func newNativeParamPriceOptional(
 	return native.NewParamPriceOptionalSet(price.Handle())
 }
 
+// ShortProceedsOutcome is the short-sale proceeds of one asset's open short in
+// one currency.
+type ShortProceedsOutcome struct {
+	// Currency the proceeds are held in: the settlement asset of the sales
+	// that produced them.
+	Currency param.Asset
+	// Amount is the change of the held proceeds and their amount after the
+	// operation.
+	Amount OutcomeAmount
+}
+
+// NewShortProceedsOutcomeOptionFromHandle creates an optional
+// ShortProceedsOutcome from a native optional handle.
+func NewShortProceedsOutcomeOptionFromHandle(
+	handle native.ShortProceedsOutcomeOptional,
+) optional.Option[ShortProceedsOutcome] {
+	if !native.ShortProceedsOutcomeOptionalIsSet(handle) {
+		return optional.None[ShortProceedsOutcome]()
+	}
+	outcome := native.ShortProceedsOutcomeOptionalGet(handle)
+	return optional.Some(ShortProceedsOutcome{
+		Currency: param.NewAssetFromHandle(
+			native.ShortProceedsOutcomeGetCurrency(outcome),
+		).Or(param.Asset{}),
+		Amount: NewOutcomeAmountFromHandle(native.ShortProceedsOutcomeGetAmount(outcome)),
+	})
+}
+
+func newNativeShortProceedsOutcomeOptional(
+	value optional.Option[ShortProceedsOutcome],
+) native.ShortProceedsOutcomeOptional {
+	outcome, ok := value.Get()
+	if !ok {
+		return native.NewShortProceedsOutcomeOptionalUnset()
+	}
+	return native.NewShortProceedsOutcomeOptionalSet(native.NewShortProceedsOutcome(
+		native.NewStringView(outcome.Currency.Handle()),
+		outcome.Amount.NewHandle(),
+	))
+}
+
 // AccountOutcomeEntry is the raw outcome data produced by a policy for one
 // asset.
 type AccountOutcomeEntry struct {
@@ -147,6 +188,15 @@ type AccountOutcomeEntry struct {
 	// price after the operation. None means it was not tracked or not emitted;
 	// missing inputs may also prevent the operation from emitting an average.
 	AverageEntryPrice optional.Option[param.Price]
+	// ShortProceeds is the change of the short-sale proceeds held for this
+	// asset's open short in one currency; None when the operation left them
+	// unchanged. Proceeds of the part of a sale that takes the position below
+	// zero are held apart from free funds and released to them, in proportion
+	// to the covered quantity, when a buy covers the short. When one operation
+	// changes the proceeds in several currencies, the first currency is
+	// reported on this entry and each further currency on an additional entry
+	// for the same asset that carries only this field.
+	ShortProceeds optional.Option[ShortProceedsOutcome]
 }
 
 // NewAccountOutcomeEntryFromHandle creates an AccountOutcomeEntry from a native
@@ -171,13 +221,17 @@ func NewAccountOutcomeEntryFromHandle(handle native.AccountOutcomeEntry) Account
 		AverageEntryPrice: param.NewPriceOptionFromHandle(
 			native.AccountOutcomeEntryGetAverageEntryPrice(handle),
 		),
+		ShortProceeds: NewShortProceedsOutcomeOptionFromHandle(
+			native.AccountOutcomeEntryGetShortProceeds(handle),
+		),
 	}
 }
 
 // NewHandle returns a native handle for this account outcome entry.
 //
-// The returned handle borrows the asset string bytes from this entry's Asset;
-// the entry must stay alive while the handle is in use.
+// The returned handle borrows the asset string bytes from this entry's Asset
+// and short-sale proceeds Currency; the entry must stay alive while the handle
+// is in use.
 func (e AccountOutcomeEntry) NewHandle() native.AccountOutcomeEntry {
 	return native.NewAccountOutcomeEntry(
 		native.NewStringView(e.Asset.Handle()),
@@ -186,6 +240,7 @@ func (e AccountOutcomeEntry) NewHandle() native.AccountOutcomeEntry {
 		newNativeOutcomeAmountOptional(e.Incoming),
 		newNativePnlOutcomeOptional(e.RealizedPnl),
 		newNativeParamPriceOptional(e.AverageEntryPrice),
+		newNativeShortProceedsOutcomeOptional(e.ShortProceeds),
 	)
 }
 

@@ -76,6 +76,7 @@ export type {
   PolicyPnlOutcome,
   PolicyPnlOutcomeAmount,
   PolicyAccountOutcomeEntry,
+  PolicyShortProceedsOutcome,
   LockEntry,
   RateLimitConfigureOptions,
   PnlBoundsKillswitchConfigureOptions,

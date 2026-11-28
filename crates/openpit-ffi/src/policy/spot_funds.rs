@@ -1429,13 +1429,16 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_account_limit_mode(
 ///   3 (ReviewWithoutHold). Unknown values are invalid.
 /// - When `has_limit` is `true`, `limit` pins or replaces the inclusive
 ///   non-negative long and short magnitude for this position. The checked
-///   position starts with recorded `available + held`, including a negative
-///   `held` residual. A long projection adds open positive `incoming`; a short
-///   projection subtracts open positive `held`. Only the side the order moves
-///   toward is checked, so a position-reducing order passes while that
-///   projection stays within the limit. `limit` must be a valid non-negative
-///   quantity. When `has_limit` is `false`, only this mode's limit is cleared
-///   and `limit` is ignored. Other modes' limits are unchanged by either call.
+///   position starts with recorded `available + held`. A long projection adds
+///   open `incoming`; a short projection subtracts open `held`. Fills and
+///   releases never take either below zero; when an account adjustment leaves
+///   the order side's one negative, that projection is undefined and every
+///   configured limit reports `PositionLimitExceeded` in its own mode. Only the
+///   side the order moves toward is checked, so a position-reducing order
+///   passes while that projection stays within the limit. `limit` must be a
+///   valid non-negative quantity. When `has_limit` is `false`, only this
+///   mode's limit is cleared and `limit` is ignored. Other modes' limits are
+///   unchanged by either call.
 /// - A Reject breach rejects with `PositionLimitExceeded` at Order scope.
 ///   A review breach adds a `PositionLimitExceeded` review mark with the
 ///   limit's mode. A projection that cannot be computed exactly rejects with
@@ -1457,11 +1460,80 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_position_limit(
     has_limit: bool,
     out_error: *mut *mut OpenPitConfigureError,
 ) -> bool {
+    unsafe {
+        configure_position_limit(
+            engine,
+            name,
+            account_id,
+            asset,
+            mode,
+            limit,
+            has_limit,
+            out_error,
+            PositionAxis::Both,
+        )
+    }
+}
+
+/// Pins or clears the inclusive short depth for a spot sale of this asset.
+/// Setting a depth permits selling beyond available inventory, subject to
+/// both the short and position bounds. Clearing the last depth restores the
+/// ordinary funds gate. A purchase never gets this credit.
+///
+/// The engine lifetime, exclusive access, arguments, modes and error ownership
+/// follow `openpit_engine_configure_spot_funds_position_limit`.
+#[no_mangle]
+pub unsafe extern "C" fn openpit_engine_configure_spot_funds_short_limit(
+    engine: *mut crate::engine::OpenPitEngine,
+    name: OpenPitStringView,
+    account_id: OpenPitParamAccountId,
+    asset: OpenPitStringView,
+    mode: OpenPitPretradeRuleMode,
+    limit: OpenPitParamQuantity,
+    has_limit: bool,
+    out_error: *mut *mut OpenPitConfigureError,
+) -> bool {
+    unsafe {
+        configure_position_limit(
+            engine,
+            name,
+            account_id,
+            asset,
+            mode,
+            limit,
+            has_limit,
+            out_error,
+            PositionAxis::Short,
+        )
+    }
+}
+
+enum PositionAxis {
+    Both,
+    Short,
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn configure_position_limit(
+    engine: *mut crate::engine::OpenPitEngine,
+    name: OpenPitStringView,
+    account_id: OpenPitParamAccountId,
+    asset: OpenPitStringView,
+    mode: OpenPitPretradeRuleMode,
+    limit: OpenPitParamQuantity,
+    has_limit: bool,
+    out_error: *mut *mut OpenPitConfigureError,
+    axis: PositionAxis,
+) -> bool {
+    let field = match axis {
+        PositionAxis::Both => "position_limit",
+        PositionAxis::Short => "short_limit",
+    };
     let name = match unsafe { configure_spot_funds_name(engine, name, out_error) } {
         Some(name) => name,
         None => return false,
     };
-    let asset = match parse_configure_asset(asset, "position_limit", 0, "asset") {
+    let asset = match parse_configure_asset(asset, field, 0, "asset") {
         Ok(asset) => asset,
         Err(err) => {
             write_configure_error(out_error, err);
@@ -1473,9 +1545,7 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_position_limit(
         None => {
             write_configure_error(
                 out_error,
-                OpenPitConfigureError::validation(format!(
-                    "position_limit mode is invalid: {mode}"
-                )),
+                OpenPitConfigureError::validation(format!("{field} mode is invalid: {mode}")),
             );
             return false;
         }
@@ -1486,9 +1556,7 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_position_limit(
             Err(err) => {
                 write_configure_error(
                     out_error,
-                    OpenPitConfigureError::validation(format!(
-                        "position_limit limit is invalid: {err}"
-                    )),
+                    OpenPitConfigureError::validation(format!("{field} limit is invalid: {err}")),
                 );
                 return false;
             }
@@ -1500,7 +1568,10 @@ pub unsafe extern "C" fn openpit_engine_configure_spot_funds_position_limit(
     let result = unsafe { &*engine }.configurator().spot_funds(
         &name,
         |settings| -> Result<(), SpotFundsConfigError> {
-            settings.set_position_limit(account_id, asset, mode, limit);
+            match axis {
+                PositionAxis::Both => settings.set_position_limit(account_id, asset, mode, limit),
+                PositionAxis::Short => settings.set_short_limit(account_id, asset, mode, limit),
+            }
             Ok(())
         },
     );
@@ -4921,6 +4992,29 @@ mod tests {
                     )
                 });
                 expected.set_position_limit(
+                    AccountId::from_u64(42),
+                    openpit::param::Asset::new("AAPL").unwrap(),
+                    mode,
+                    has_limit.then_some(quantity),
+                );
+                assert_eq!(
+                    position_limit_settings_snapshot(engine),
+                    format!("{expected:?}"),
+                    "mode {mode:?}, has_limit {has_limit}: only the selected mode changes"
+                );
+                assert!(unsafe {
+                    openpit_engine_configure_spot_funds_short_limit(
+                        engine,
+                        OpenPitStringView::from_utf8("SpotFundsPolicy"),
+                        42,
+                        OpenPitStringView::from_utf8("AAPL"),
+                        wire,
+                        OpenPitParamQuantity(quantity.to_decimal().into()),
+                        has_limit,
+                        std::ptr::null_mut(),
+                    )
+                });
+                expected.set_short_limit(
                     AccountId::from_u64(42),
                     openpit::param::Asset::new("AAPL").unwrap(),
                     mode,

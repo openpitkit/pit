@@ -71,6 +71,16 @@ where
         {
             return Err(AccountRetirementRefusal::NonZeroState);
         }
+        // Held proceeds are removed when they reach zero, so any stored entry
+        // of the account is nonzero state.
+        if self
+            .short_proceeds
+            .keys()
+            .into_iter()
+            .any(|(account, _)| account == account_id)
+        {
+            return Err(AccountRetirementRefusal::NonZeroState);
+        }
 
         if self
             .settings
