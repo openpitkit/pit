@@ -518,6 +518,40 @@ func EngineConfigureSpotFundsPositionLimit(
 	return nil, nil //nolint:nilnil // both nil signals success
 }
 
+// EngineConfigureSpotFundsShortLimit pins or clears the short depth by
+// account, asset and mode. The limit is ignored when hasLimit is false.
+// On success returns nil, nil.
+// An invalid mode returns a Go error. On a native failure, the caller owns the
+// returned ConfigureError and must release it with DestroyConfigureError.
+func EngineConfigureSpotFundsShortLimit(
+	engine Engine,
+	name string,
+	accountID ParamAccountID,
+	asset string,
+	mode PretradeRuleMode,
+	limit ParamQuantity,
+	hasLimit bool,
+) (ConfigureError, error) {
+	cMode, ok := checkedRuleModeToC(mode)
+	if !ok {
+		return nil, fmt.Errorf("short_limit has invalid mode %d", mode)
+	}
+	var outError ConfigureError
+	if !C.openpit_engine_configure_spot_funds_short_limit(
+		engine,
+		importString(name),
+		accountID,
+		importString(asset),
+		cMode,
+		limit,
+		C.bool(hasLimit),
+		&outError, //nolint:gocritic // CGo out-parameter requires address-of operator
+	) {
+		return outError, nil
+	}
+	return nil, nil //nolint:nilnil // both nil signals success
+}
+
 // EngineConfigureSpotFundsAccountGroupLimitMode pins or clears the spot-funds
 // limit mode for one account group of the named spot-funds policy at runtime.
 //

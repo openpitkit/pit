@@ -1758,6 +1758,25 @@ describe("runtime configurator", () => {
     expect(engine.executePreTradeDryRun(makeOrder()).isPass).toBe(true);
   });
 
+  it("applies short depth to sales and restores the funds gate on clear", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const configure = (limit: string | null) =>
+      engine.configure().spotFunds(SpotFundsBuilder.NAME, {
+        shortLimits: [{ accountId: ACCOUNT, asset: "AAPL", limit }],
+      });
+    const sale: OrderInit = {
+      operation: { ...makeOrder("1").operation, side: "SELL" },
+    };
+    configure("1");
+    const within = engine.executePreTrade(sale);
+    expect(within.ok).toBe(true);
+    within.reservation?.rollback();
+    configure("0");
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe("PositionLimitExceeded");
+    configure(null);
+    expect(engine.executePreTrade(sale).rejects[0]?.code).toBe("InsufficientFunds");
+  });
+
   it("reconfigures a spot-funds position limit for the next order", () => {
     const engine = Engine.builder().builtin(buildSpotFunds()).build();
     const adjustment = engine.applyAccountAdjustment(ACCOUNT, [

@@ -3155,6 +3155,40 @@ func TestSpotFundsConfiguratorAccountLimitModeRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSpotFundsShortLimit(t *testing.T) {
+	engine, err := openpit.NewEngineBuilder().NoSync().Builtin(policies.BuildSpotFunds()).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Stop()
+	account := param.NewAccountIDFromUint64(77002)
+	configure := func(limit optional.Option[param.Quantity]) {
+		t.Helper()
+		if err := engine.Configure().SpotFundsShortLimit(policies.SpotFundsPolicyName, account, mustAsset(t, "AAPL"), reject.RuleModeReject, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sell := spotFundsLifecycleOrder(t, account)
+	operation := sell.EnsureOperationView()
+	operation.SetSide(param.SideSell)
+	configure(optional.Some(mustQuantity(t, "1")))
+	reservation, rejects, err := engine.ExecutePreTrade(sell)
+	if err != nil || reservation == nil || len(rejects) != 0 {
+		t.Fatalf("boundary: %v, %v", rejects, err)
+	}
+	reservation.RollbackAndClose()
+	configure(optional.Some(mustQuantity(t, "0")))
+	reservation, rejects, err = engine.ExecutePreTrade(sell)
+	if err != nil || reservation != nil || len(rejects) != 1 || rejects[0].Code != reject.CodePositionLimitExceeded {
+		t.Fatalf("depth zero: %v, %v", rejects, err)
+	}
+	configure(optional.None[param.Quantity]())
+	reservation, rejects, err = engine.ExecutePreTrade(sell)
+	if err != nil || reservation != nil || len(rejects) != 1 || rejects[0].Code != reject.CodeInsufficientFunds {
+		t.Fatalf("cleared: %v, %v", rejects, err)
+	}
+}
+
 func TestSpotFundsConfiguratorPositionLimitRoundTrip(t *testing.T) {
 	engine, err := openpit.NewEngineBuilder().NoSync().
 		Builtin(policies.BuildSpotFunds()).

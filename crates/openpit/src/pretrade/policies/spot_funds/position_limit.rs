@@ -30,11 +30,13 @@ use super::pre_trade::ReservationStep;
 use super::rejects::{arithmetic_overflow_reject, collect_review_mark};
 use super::SPOT_FUNDS_POLICY_NAME;
 
+pub(super) type Limits = [Option<(RuleMode, Quantity)>; 3];
+
 #[derive(Clone, Copy)]
 pub(super) enum Check {
     FirstStepTransition,
     Position {
-        limits: [Option<(RuleMode, Quantity)>; 3],
+        limits: Limits,
         earlier_held: PositionSize,
         earlier_incoming: PositionSize,
     },
@@ -50,11 +52,12 @@ pub(super) fn plan(
     settings: &SpotFundsSettings,
     account_id: AccountId,
     steps: &[ReservationStep; 2],
+    short: Limits,
 ) -> [Option<Check>; 2] {
     if steps[0].asset != steps[1].asset {
         return [
-            check_for(settings, account_id, &steps[0], None),
-            check_for(settings, account_id, &steps[1], None),
+            check_for(settings, account_id, &steps[0], None, short),
+            check_for(settings, account_id, &steps[1], None, [None; 3]),
         ];
     }
 
@@ -68,10 +71,16 @@ pub(super) fn plan(
     // otherwise.
     match (first_touches, second_touches) {
         (false, false) => [None, None],
-        (true, false) => [check_for(settings, account_id, &steps[0], None), None],
-        (false, true) => [None, check_for(settings, account_id, &steps[1], None)],
+        (true, false) => [
+            check_for(settings, account_id, &steps[0], None, short),
+            None,
+        ],
+        (false, true) => [
+            None,
+            check_for(settings, account_id, &steps[1], None, [None; 3]),
+        ],
         (true, true) => {
-            let final_check = check_for(settings, account_id, &steps[1], Some(&steps[0]));
+            let final_check = check_for(settings, account_id, &steps[1], Some(&steps[0]), short);
             let first_check = final_check.and_then(|_| {
                 match aggregate_net(
                     steps[1].held,
@@ -171,8 +180,25 @@ fn check_for(
     account_id: AccountId,
     step: &ReservationStep,
     earlier: Option<&ReservationStep>,
+    short: Limits,
 ) -> Option<Check> {
-    let limits = settings.position_limit_for(account_id, &step.asset);
+    let mut limits = settings.position_limit_for(account_id, &step.asset);
+    if short.iter().any(Option::is_some) {
+        let net = aggregate_net(
+            step.held,
+            step.incoming,
+            earlier.map_or(PositionSize::ZERO, |s| s.held),
+            earlier.map_or(PositionSize::ZERO, |s| s.incoming),
+        );
+        // An inexact projection must still enter verify and fail closed.
+        if !matches!(net, Ok(value) if value >= PositionSize::ZERO) {
+            for (bound, candidate) in limits.iter_mut().zip(short) {
+                if let Some((mode, depth)) = candidate {
+                    *bound = Some((mode, bound.map_or(depth, |(_, limit)| limit.min(depth))));
+                }
+            }
+        }
+    }
     limits.iter().any(Option::is_some).then(|| Check::Position {
         limits,
         earlier_held: earlier.map_or(PositionSize::ZERO, |step| step.held),

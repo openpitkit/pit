@@ -8723,6 +8723,26 @@ bool openpit_engine_configure_spot_funds_position_limit(
 );
 
 /**
+ * Pins or clears the inclusive short depth for a spot sale of this asset.
+ * Setting a depth permits selling beyond available inventory, subject to both
+ * the short and position bounds. Clearing the last depth restores the ordinary
+ * funds gate. A purchase never gets this credit.
+ *
+ * The engine lifetime, exclusive access, arguments, modes and error ownership
+ * follow `openpit_engine_configure_spot_funds_position_limit`.
+ */
+bool openpit_engine_configure_spot_funds_short_limit(
+    OpenPitEngine * engine,
+    OpenPitStringView name,
+    OpenPitParamAccountId account_id,
+    OpenPitStringView asset,
+    OpenPitPretradeRuleMode mode,
+    OpenPitParamQuantity limit,
+    bool has_limit,
+    OpenPitConfigureError ** out_error
+);
+
+/**
  * Pins or clears the spot-funds limit mode for one account group on the policy
  * registered under `name`.
  *

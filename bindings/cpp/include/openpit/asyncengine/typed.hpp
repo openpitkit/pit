@@ -73,7 +73,7 @@
 // (including default/global currency), and the SpotFunds retune (the
 // `Configurator` methods `SpotFunds`, `SpotFundsPnlBoundsKillSwitch`,
 // `SpotFundsGlobalLimitMode`, `SpotFundsAccountLimitMode`,
-// `SpotFundsPositionLimit`, and `SpotFundsAccountGroupLimitMode`) are
+// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and `SpotFundsAccountGroupLimitMode`) are
 // caller-exclusive in every mode, including FullSync. No other engine call may
 // be in flight for the entire operation. They have no queue of their own: run
 // them through the driver that `Exclusive` hands its callback, while every lane

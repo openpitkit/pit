@@ -39,7 +39,7 @@ import (
 //
 // The SpotFunds retune methods - SpotFunds, SpotFundsPnlBoundsKillSwitch,
 // SpotFundsPnlBoundsAxis, SpotFundsGlobalLimitMode, SpotFundsAccountLimitMode,
-// SpotFundsPositionLimit, and SpotFundsAccountGroupLimitMode - are exclusive
+// SpotFundsPositionLimit, SpotFundsShortLimit, and SpotFundsAccountGroupLimitMode - are exclusive
 // operations in every mode, including FullSync:
 // run each with no other call on the engine in flight, as
 // asyncengine.AsyncEngine.Exclusive does.
@@ -611,12 +611,37 @@ func (c Configurator) SpotFundsPositionLimit(
 	mode reject.RuleMode,
 	limit optional.Option[param.Quantity],
 ) error {
+	return c.configurePositionLimit(name, accountID, asset, mode, limit, native.EngineConfigureSpotFundsPositionLimit)
+}
+
+// SpotFundsShortLimit sets the inclusive short depth of an account asset.
+// A depth permits sales beyond inventory subject to the position limit.
+// optional.None clears this mode. With no short depth set, sales follow the
+// ordinary funds gate. Purchases never receive short-sale credit.
+func (c Configurator) SpotFundsShortLimit(
+	name string,
+	accountID param.AccountID,
+	asset param.Asset,
+	mode reject.RuleMode,
+	limit optional.Option[param.Quantity],
+) error {
+	return c.configurePositionLimit(name, accountID, asset, mode, limit, native.EngineConfigureSpotFundsShortLimit)
+}
+
+func (c Configurator) configurePositionLimit(
+	name string,
+	accountID param.AccountID,
+	asset param.Asset,
+	mode reject.RuleMode,
+	limit optional.Option[param.Quantity],
+	configure func(native.Engine, string, native.ParamAccountID, string, native.PretradeRuleMode, native.ParamQuantity, bool) (native.ConfigureError, error),
+) error {
 	var nativeLimit native.ParamQuantity
 	value, hasLimit := limit.Get()
 	if hasLimit {
 		nativeLimit = value.Handle()
 	}
-	configErr, err := native.EngineConfigureSpotFundsPositionLimit(
+	configErr, err := configure(
 		c.engine,
 		name,
 		accountID.Handle(),

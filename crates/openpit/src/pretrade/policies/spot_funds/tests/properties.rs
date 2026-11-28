@@ -1488,6 +1488,71 @@ proptest! {
         }
     }
 
+    #[test]
+    fn short_limit_bounds_every_open_sale(
+        depth in 0i64..=20,
+        initial in 0i64..=10,
+        operations in prop::collection::vec((0u8..6, 1i64..=12, any::<Index>()), 1..=MAX_OPS),
+    ) {
+        let acc = account(ACCOUNTS[0]);
+        let mut configured = settings(0);
+        configured.set_short_limit(acc, asset("AAPL"), RuleMode::Reject, Some(qty(&depth.to_string())));
+        let builder = engine_builder();
+        let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+        let mut owned = initial;
+        let mut open = Vec::<i64>::new();
+        seed(&policy, acc, asset("AAPL"), &initial.to_string());
+        for (op, amount, index) in operations {
+            match op {
+                0..=2 => {
+                    let request = make_order(acc, instr("AAPL", "USD"), Side::Sell,
+                        TradeAmount::Quantity(qty(&amount.to_string())), Some(px("1")));
+                    let permitted = owned - open.iter().sum::<i64>() - amount >= -depth;
+                    prop_assert_eq!(dry_run_check(&policy, &request).is_ok(), permitted);
+                    let mut mutations = Mutations::new();
+                    let verdict = pre_trade_check(&policy, &request, &mut mutations);
+                    prop_assert_eq!(verdict.is_ok(), permitted);
+                    if let Err(err) = &verdict {
+                        prop_assert_eq!(err[0].code, RejectCode::PositionLimitExceeded);
+                    }
+                    if permitted && op != 0 {
+                        let _ = mutations.commit_all();
+                        open.push(amount);
+                    } else {
+                        prop_assert!(!mutations.rollback_all().callback_failed());
+                    }
+                }
+                3 => {
+                    // A cash adjustment must not restore any depth in the stock.
+                    seed(&policy, acc, asset("USD"), &amount.to_string());
+                }
+                _ if open.is_empty() => {}
+                _ => {
+                    let i = index.index(open.len());
+                    let cancel = op == 4;
+                    let fill = if cancel { 0 } else { amount.min(open[i]) };
+                    let final_report = cancel || fill == open[i];
+                    let report = make_report(acc, instr("AAPL", "USD"), Side::Sell,
+                        (!cancel).then(|| Trade { price: px("1"), quantity: qty(&fill.to_string()) }),
+                        if cancel { qty(&open[i].to_string()) } else { Quantity::ZERO },
+                        final_report, Some(pre_trade_lock(px("1"))));
+                    prop_assert!(report_blocks(&policy, &report).is_empty());
+                    owned -= fill;
+                    if final_report {
+                        open.swap_remove(i);
+                    } else {
+                        open[i] -= fill;
+                    }
+                }
+            }
+            let held = open.iter().sum::<i64>();
+            let actual = holdings_of(&policy, acc, &asset("AAPL")).unwrap_or_else(Holdings::zero);
+            prop_assert_eq!(actual.held(), ps(&held.to_string()));
+            prop_assert_eq!(actual.available(), ps(&(owned - held).to_string()));
+            prop_assert!(owned - held >= -depth);
+        }
+    }
+
     // Over arbitrary sequences the dry run equals the real check, the
     // verdict equals the model's, and holdings equal the model.
     #[test]

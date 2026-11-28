@@ -188,6 +188,10 @@ export interface SpotFundsConfigureOptions {
    * reservations.
    */
   positionLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
+  /** A short depth permits sales beyond inventory, subject to both bounds.
+   * Set a limit to null to clear that mode. Clearing all modes restores
+   * the ordinary funds check on sales. */
+  shortLimits?: Iterable<SpotFundsPositionLimitEntry> | null;
 }
 
 /**
@@ -596,6 +600,7 @@ impl JsConfigurator {
                 "accountLimitModes",
                 "accountGroupLimitModes",
                 "positionLimits",
+                "shortLimits",
             ],
         )?;
         let global_slippage_bps = optional_u16_field(&options, "globalSlippageBps")?;
@@ -617,8 +622,12 @@ impl JsConfigurator {
             "accountGroupId",
             resolve_account_group_id,
         )?;
-        let position_limits =
-            optional_position_limit_entries(read_field(&options, "positionLimits")?)?;
+        let position_limits = optional_position_limit_entries(
+            read_field(&options, "positionLimits")?,
+            "positionLimits",
+        )?;
+        let short_limits =
+            optional_position_limit_entries(read_field(&options, "shortLimits")?, "shortLimits")?;
 
         self.inner
             .spot_funds(name, |settings| {
@@ -649,6 +658,9 @@ impl JsConfigurator {
                 }
                 if let Some(entries) = position_limits {
                     settings.set_position_limits(entries)?;
+                }
+                if let Some(entries) = short_limits {
+                    settings.set_short_limits(entries)?;
                 }
                 Ok::<(), SpotFundsConfigError>(())
             })
@@ -945,17 +957,18 @@ type PositionLimitEntry = (
 
 fn optional_position_limit_entries(
     value: JsValue,
+    field: &str,
 ) -> Result<Option<Vec<PositionLimitEntry>>, JsValue> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
     }
-    let iterator = js_sys::try_iter(&value)?.ok_or_else(|| iterable_error("positionLimits"))?;
+    let iterator = js_sys::try_iter(&value)?.ok_or_else(|| iterable_error(field))?;
     let mut entries = Vec::new();
     for item in iterator {
         let item = item?;
         require_object(
             &item,
-            "positionLimits entry",
+            &format!("{field} entry"),
             &["accountId", "asset", "mode", "limit"],
         )?;
         let mode = parse_rule_mode(&read_field(&item, "mode")?, "mode")?;

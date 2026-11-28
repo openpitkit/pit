@@ -1847,6 +1847,10 @@ impl PyConfigurator {
     /// when provided. ``account_limit_modes`` and ``account_group_limit_modes``
     /// pin or clear per-account and per-account-group limit-mode overrides via
     /// the named entities from ``openpit.pretrade.policies``.
+    /// ``short_limits`` takes the same entry type as ``position_limits`` and
+    /// bounds only short sales. Setting it allows sales beyond inventory.
+    /// Clearing the last entry restores ordinary funds checks for the asset.
+    ///
     /// ``position_limits`` pins, replaces, or clears a bound keyed by account,
     /// asset and rule mode. The mode defaults to ``RuleMode.REJECT``. Each
     /// entry requires a limit; explicit ``None`` clears only that mode.
@@ -1863,7 +1867,7 @@ impl PyConfigurator {
     /// mode. An inexact projection rejects with ``ArithmeticOverflow`` at
     /// Order scope in every mode. Changes apply from the next order without
     /// re-evaluating open reservations.
-    #[pyo3(signature = (name, *, global_slippage_bps = None, pricing_source = None, overrides = vec![], global_limit_mode = None, account_limit_modes = vec![], account_group_limit_modes = vec![], position_limits = vec![]))]
+    #[pyo3(signature = (name, *, global_slippage_bps = None, pricing_source = None, overrides = vec![], global_limit_mode = None, account_limit_modes = vec![], account_group_limit_modes = vec![], position_limits = vec![], short_limits = vec![]))]
     #[allow(clippy::too_many_arguments)]
     fn spot_funds(
         &self,
@@ -1876,6 +1880,7 @@ impl PyConfigurator {
         account_limit_modes: Vec<Bound<'_, PyAny>>,
         account_group_limit_modes: Vec<Bound<'_, PyAny>>,
         position_limits: Vec<Bound<'_, PyAny>>,
+        short_limits: Vec<Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let parsed_pricing_source = pricing_source
             .as_ref()
@@ -1905,6 +1910,11 @@ impl PyConfigurator {
                 .map(parse_spot_funds_position_limit_entity)
                 .collect::<PyResult<_>>()?;
 
+        let parsed_short_limits: Vec<(AccountId, Asset, RuleMode, Option<Quantity>)> = short_limits
+            .iter()
+            .map(parse_spot_funds_position_limit_entity)
+            .collect::<PyResult<_>>()?;
+
         py.detach(|| {
             self.inner.spot_funds(name, |s| {
                 if let Some(bps) = global_slippage_bps {
@@ -1926,6 +1936,7 @@ impl PyConfigurator {
                     s.set_account_group_limit_mode(*account_group_id, *mode);
                 }
                 s.set_position_limits(parsed_position_limits)?;
+                s.set_short_limits(parsed_short_limits)?;
                 Ok::<_, openpit::pretrade::policies::SpotFundsConfigError>(())
             })
         })

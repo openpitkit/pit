@@ -3025,6 +3025,7 @@ class Configurator:
             pretrade.policies.SpotFundsLimitModeAccountGroupEntry
         ] = ...,
         position_limits: list[pretrade.policies.SpotFundsPositionLimitEntry] = ...,
+        short_limits: list[pretrade.policies.SpotFundsPositionLimitEntry] = ...,
     ) -> None:
         """Retune a registered spot-funds policy at runtime.
 
@@ -3053,6 +3054,11 @@ class Configurator:
         :class:`~openpit.pretrade.policies.SpotFundsLimitModeAccountGroupEntry`
         entries; each pins the entry's ``mode`` for that scope, or clears the
         pin (deferring to the next cascade tier) when ``mode`` is ``None``.
+
+        *short_limits* uses the same keys as *position_limits*. A value
+        authorizes sales beyond inventory within the short depth. Use
+        ``None`` as the limit to clear that mode. With no remaining short
+        limit the ordinary funds check applies again.
 
         *position_limits* contains
         :class:`~openpit.pretrade.policies.SpotFundsPositionLimitEntry`

@@ -479,8 +479,8 @@ where
         // account-centric cascade (account -> account group -> global). From a
         // short `ReviewWithoutHold` leg on, nothing is written: that leg and
         // every later one go through `reserve_asset_dry_run`.
-        let (limit_mode, position_limits) =
-            self.reservation_controls(settings, request.account_id, &account_group, ctx, &steps)?;
+        let (modes, position_limits) =
+            self.reservation_controls(settings, &request, &account_group, ctx, &steps)?;
 
         let mut outcome =
             PolicyPreTradeResult::with_capacity(2, legs.lock_price.is_some() as usize);
@@ -492,7 +492,9 @@ where
         // order is shared with the dry-run twin so emission order cannot drift.
         let mut pure_path = false;
         let mut previous = None;
-        for (step, position_limit) in steps.into_iter().zip(position_limits) {
+        for ((step, position_limit), limit_mode) in
+            steps.into_iter().zip(position_limits).zip(modes)
+        {
             if !pure_path {
                 if let Some(current) = self.reserve_asset(
                     request.account_id,
@@ -595,8 +597,8 @@ where
         // Resolve the funds limit mode once, exactly as the mutating path does,
         // so a track-only dry-run mirrors a track-only reservation byte for
         // byte.
-        let (limit_mode, position_limits) =
-            self.reservation_controls(settings, request.account_id, &account_group, ctx, &steps)?;
+        let (modes, position_limits) =
+            self.reservation_controls(settings, &request, &account_group, ctx, &steps)?;
 
         let mut outcome =
             PolicyPreTradeResult::with_capacity(2, legs.lock_price.is_some() as usize);
@@ -660,7 +662,7 @@ where
             &first.asset,
             first.held,
             first.incoming,
-            limit_mode,
+            modes[0],
             first_position_limit,
             first_current,
             &mut outcome,
@@ -676,7 +678,7 @@ where
             &second.asset,
             second.held,
             second.incoming,
-            limit_mode,
+            modes[1],
             second_position_limit,
             second_current,
             &mut outcome,
@@ -704,21 +706,22 @@ where
     fn reservation_controls(
         &self,
         settings: &SpotFundsSettings,
-        account_id: AccountId,
+        request: &OrderRequestView<'_>,
         account_info: &impl AccountInfo,
         ctx: &PreTradeContext<<Sync as SyncMode>::StorageLockingPolicyFactory>,
         steps: &[ReservationStep; 2],
     ) -> Result<
         (
-            SpotFundsLimitMode,
+            [SpotFundsLimitMode; 2],
             [Option<super::position_limit::Check>; 2],
         ),
         Rejects,
     > {
         if ctx.is_drop_copy() {
-            return Ok((SpotFundsLimitMode::TrackOnly, [None, None]));
+            return Ok(([SpotFundsLimitMode::TrackOnly; 2], [None, None]));
         }
 
+        let account_id = request.account_id;
         let mode = settings.limit_mode_for(account_id, account_info);
         let mode = match mode {
             SpotFundsLimitMode::ReviewWithHold | SpotFundsLimitMode::ReviewWithoutHold => {
@@ -732,9 +735,19 @@ where
             }
             SpotFundsLimitMode::Enforce | SpotFundsLimitMode::TrackOnly => mode,
         };
+        let mut modes = [mode; 2];
+        let mut short = [None; 3];
+        if request.side == Side::Sell {
+            short = settings.short_limit_for(account_id, &steps[0].asset);
+            if short.iter().any(Option::is_some) {
+                // A short grant replaces only the underlying funds gate.
+                // The settlement leg can still need cash at a negative price.
+                modes[0] = SpotFundsLimitMode::TrackOnly;
+            }
+        }
         Ok((
-            mode,
-            super::position_limit::plan(settings, account_id, steps),
+            modes,
+            super::position_limit::plan(settings, account_id, steps, short),
         ))
     }
 

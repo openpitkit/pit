@@ -2364,6 +2364,41 @@ def test_spot_funds_configuration_uses_named_entities() -> None:
 
 
 @pytest.mark.unit
+def test_spot_funds_short_limit_reconfigures_sales() -> None:
+    policies = openpit.pretrade.policies
+    account_id = openpit.param.AccountId.from_int(99224416)
+    engine = (
+        openpit.Engine.builder().no_sync().builtin(policies.build_spot_funds()).build()
+    )
+
+    def configure(limit: str | None) -> None:
+        engine.configure().spot_funds(
+            policies.SpotFundsBuilder.NAME,
+            short_limits=[
+                policies.SpotFundsPositionLimitEntry(
+                    account_id,
+                    openpit.param.Asset("AAPL"),
+                    None if limit is None else openpit.param.Quantity(limit),
+                )
+            ],
+        )
+
+    sale = conftest.make_order(side=openpit.param.Side.SELL, account_id=account_id)
+    configure("1")
+    within = engine.execute_pre_trade(order=sale)
+    assert within.ok and within.reservation is not None
+    within.reservation.rollback()
+    configure("0")
+    rejected = engine.execute_pre_trade(order=sale)
+    assert (
+        rejected.rejects[0].code == openpit.pretrade.RejectCode.POSITION_LIMIT_EXCEEDED
+    )
+    configure(None)
+    cleared = engine.execute_pre_trade(order=sale)
+    assert cleared.rejects[0].code == openpit.pretrade.RejectCode.INSUFFICIENT_FUNDS
+
+
+@pytest.mark.unit
 def test_spot_funds_position_limit_reconfigures_next_order() -> None:
     policies = openpit.pretrade.policies
     account_id = openpit.param.AccountId.from_int(99224416)

@@ -447,6 +447,7 @@ pub struct SpotFundsSettings {
     instrument_overrides: HashMap<InstrumentId, WithSlippage>,
     limit_modes: AccountScoped<SpotFundsLimitMode>,
     position_limits: HashMap<(AccountId, Asset, RuleMode), Quantity>,
+    short_limits: HashMap<(AccountId, Asset, RuleMode), Quantity>,
     pnl_barriers: SpotFundsPnlBarrierSet,
     pnl_account_unrealized_barriers: SpotFundsPnlBarrierSet,
     pnl_account_total_barriers: SpotFundsPnlBarrierSet,
@@ -465,6 +466,7 @@ impl SpotFundsSettings {
             || self
                 .position_limits
                 .keys()
+                .chain(self.short_limits.keys())
                 .any(|(account, _, _)| *account == account_id)
             || self.pnl_barriers.references_account(account_id)
             || SpotFundsPnlBoundsAxis::ALL
@@ -540,6 +542,7 @@ impl SpotFundsSettings {
             instrument_overrides,
             limit_modes: AccountScoped::new(SpotFundsLimitMode::Enforce),
             position_limits: HashMap::new(),
+            short_limits: HashMap::new(),
             pnl_barriers: SpotFundsPnlBarrierSet::default(),
             pnl_account_unrealized_barriers: SpotFundsPnlBarrierSet::default(),
             pnl_account_total_barriers: SpotFundsPnlBarrierSet::default(),
@@ -645,6 +648,22 @@ impl SpotFundsSettings {
         pnl_bounds::set_or_clear(&mut self.position_limits, (account_id, asset, mode), limit);
     }
 
+    /// Sets the permitted short depth for a sale of this underlying asset.
+    ///
+    /// The inclusive limit counts outstanding sales. It also applies in
+    /// track-only mode. A position limit still bounds both directions.
+    /// Clearing the last short limit restores ordinary funds checks for
+    /// sales. This setting never authorizes spending the quote asset.
+    pub fn set_short_limit(
+        &mut self,
+        account_id: AccountId,
+        asset: Asset,
+        mode: RuleMode,
+        limit: Option<Quantity>,
+    ) {
+        pnl_bounds::set_or_clear(&mut self.short_limits, (account_id, asset, mode), limit);
+    }
+
     /// Upserts or clears position limits by (account, asset, mode), atomically.
     ///
     /// `Some(limit)` sets that key; `None` clears it. Unlisted keys, including
@@ -663,6 +682,26 @@ impl SpotFundsSettings {
         &mut self,
         limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
     ) -> Result<(), SpotFundsConfigError> {
+        Self::update_position_limits(&mut self.position_limits, limits)
+    }
+
+    /// Updates short depths atomically, retaining unlisted keys.
+    ///
+    /// # Errors
+    ///
+    /// Duplicate account, asset and mode keys return
+    /// [`SpotFundsConfigError::DuplicatePositionLimit`] without applying any change.
+    pub fn set_short_limits(
+        &mut self,
+        limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
+    ) -> Result<(), SpotFundsConfigError> {
+        Self::update_position_limits(&mut self.short_limits, limits)
+    }
+
+    fn update_position_limits(
+        target: &mut HashMap<(AccountId, Asset, RuleMode), Quantity>,
+        limits: impl IntoIterator<Item = (AccountId, Asset, RuleMode, Option<Quantity>)>,
+    ) -> Result<(), SpotFundsConfigError> {
         let mut updates = HashMap::new();
         for (account_id, asset, mode, limit) in limits {
             if updates
@@ -677,7 +716,7 @@ impl SpotFundsSettings {
             }
         }
         for (key, limit) in updates {
-            pnl_bounds::set_or_clear(&mut self.position_limits, key, limit);
+            pnl_bounds::set_or_clear(target, key, limit);
         }
         Ok(())
     }
@@ -939,6 +978,18 @@ impl SpotFundsSettings {
         account_info: &impl AccountInfo,
     ) -> SpotFundsLimitMode {
         *self.limit_modes.most_specific(account_id, account_info)
+    }
+
+    pub(super) fn short_limit_for(
+        &self,
+        account_id: AccountId,
+        asset: &Asset,
+    ) -> [Option<(RuleMode, Quantity)>; 3] {
+        RuleMode::ALL.map(|mode| {
+            self.short_limits
+                .get(&(account_id, asset.clone(), mode))
+                .map(|&limit| (mode, limit))
+        })
     }
 
     pub(super) fn position_limit_for(

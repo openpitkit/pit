@@ -27,7 +27,7 @@ namespace openpit {
 //
 // The SpotFunds retune methods - `SpotFunds`, `SpotFundsPnlBoundsKillSwitch`,
 // `SpotFundsGlobalLimitMode`, `SpotFundsAccountLimitMode`,
-// `SpotFundsPositionLimit`, and `SpotFundsAccountGroupLimitMode` - are
+// `SpotFundsPositionLimit`, `SpotFundsShortLimit`, and `SpotFundsAccountGroupLimitMode` - are
 // exclusive operations in every mode, including `SyncPolicy::Full`: run each
 // with no other engine call in flight, as `asyncengine::AsyncEngine::Exclusive`
 // does.
@@ -506,6 +506,27 @@ class Configurator {
             limit.has_value(), &error)) {
       ::openpit::detail::ThrowFromConfigureError(
           error, "openpit_engine_configure_spot_funds_position_limit failed");
+    }
+  }
+
+  /// Sets the maximum short depth for sales of this account asset.
+  /// Sales may exceed inventory within both configured bounds. Supply
+  /// std::nullopt to clear this mode. Clearing all short depths restores
+  /// the ordinary funds gate. Purchases never receive short-sale credit.
+  void SpotFundsShortLimit(
+      std::string_view name, ::openpit::param::AccountId accountId,
+      const ::openpit::param::Asset& asset, ::openpit::reject::RuleMode mode,
+      std::optional<::openpit::param::Quantity> limit) const {
+    OpenPitConfigureError* error = nullptr;
+    if (!openpit_engine_configure_spot_funds_short_limit(
+            m_engine, ::openpit::detail::MakeStringView(name),
+            ::openpit::detail::Native(accountId),
+            ::openpit::detail::Native(asset),
+            static_cast<OpenPitPretradeRuleMode>(mode),
+            limit ? ::openpit::detail::Native(*limit) : OpenPitParamQuantity{},
+            limit.has_value(), &error)) {
+      ::openpit::detail::ThrowFromConfigureError(
+          error, "openpit_engine_configure_spot_funds_short_limit failed");
     }
   }
 
