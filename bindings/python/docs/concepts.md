@@ -48,11 +48,16 @@ such a first review, rerun with `confirmed=True` only. A review of an
 already-held rerun changes no Spot Funds hold: whatever its marks, the hold the
 first review kept stays. On approval, rerun with `confirmed=True` and
 `already_held=True` again; if the order ends without a committed approval rerun,
-release that hold with a final cancel report carrying the remaining reserved
-quantity and the first run's Spot Funds lock prices. For ordinary orders, commit
+release that hold with a final cancel report carrying the open reservation
+amount and the first run's Spot Funds lock prices. For ordinary orders, commit
 after successful submission or roll back when submission fails.
 
 ## Post-trade feedback
+
+Set `reserved_amount_before` on every Spot Funds report. Use the order's
+original `TradeAmount` kind and subtract only earlier fills, flooring at zero.
+Subtract quantities for unit orders and absolute execution notionals for money
+orders. A cancel without a fill carries the full unspent amount.
 
 After execution, pass `openpit.ExecutionReport` objects to
 `engine.apply_execution_report(report=...)`. Policies use reports to update

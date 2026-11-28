@@ -30,11 +30,11 @@ use crate::define_optional;
 use crate::instrument::{import_instrument, OpenPitInstrument};
 use crate::param::{
     export_monetary_amount, export_position_effect, export_position_side, export_side,
-    import_monetary_amount, import_position_effect, import_position_side, import_side,
-    OpenPitParamAccountIdOptional, OpenPitParamFee, OpenPitParamFeeOptional,
-    OpenPitParamMonetaryAmountOptional, OpenPitParamPnl, OpenPitParamPnlOptional,
-    OpenPitParamPositionEffect, OpenPitParamPositionSide, OpenPitParamPrice, OpenPitParamQuantity,
-    OpenPitParamQuantityOptional, OpenPitParamSide,
+    export_trade_amount, import_monetary_amount, import_position_effect, import_position_side,
+    import_side, import_trade_amount, OpenPitParamAccountIdOptional, OpenPitParamFee,
+    OpenPitParamFeeOptional, OpenPitParamMonetaryAmountOptional, OpenPitParamPnl,
+    OpenPitParamPnlOptional, OpenPitParamPositionEffect, OpenPitParamPositionSide,
+    OpenPitParamPrice, OpenPitParamQuantity, OpenPitParamSide, OpenPitParamTradeAmount,
 };
 
 #[repr(C)]
@@ -77,44 +77,15 @@ pub struct OpenPitExecutionReportFill {
     pub last_trade: OpenPitExecutionReportTradeOptional,
     /// Optional fill fee amount and currency.
     pub fee: OpenPitParamMonetaryAmountOptional,
-    /// Caller-calculated remainder of the order's pre-trade reservation.
-    ///
-    /// The engine releases this remainder when the order's final execution
-    /// report arrives. It is not the venue-reported remaining order quantity
-    /// (FIX `LeavesQty`): never copy venue leaves into it, since a money-sized
-    /// order's venue leaves may be a money amount.
-    ///
-    /// It is always a quantity of the instrument's underlying (base) asset,
-    /// even for an order sized by volume (money), never a settlement or money
-    /// amount.
-    ///
-    /// For an order sized by volume (money), the reserved quantity is what the
-    /// engine sized during pre-trade: volume divided by the absolute lock
-    /// price, using the engine's decimal division (zero for a drop-copy order
-    /// recorded at a zero price). Do not re-derive it from unspent volume at
-    /// fill prices.
-    ///
-    /// On every execution report, pass max(0, reserved quantity - sum of all
-    /// fill quantities recorded for the order so far, including this report's
-    /// fill).
-    ///
-    /// - On a non-final report, such as a partial fill, pass the remainder
-    ///   after this fill. The engine releases nothing.
-    /// - On a final report cancelling a partially filled order, pass the same
-    ///   remainder. The engine releases exactly that part of the reservation,
-    ///   valued at the lock price, using the same side and price-sign rules as
-    ///   when reserving.
-    /// - On a final report of an order the venue reports fully filled, pass the
-    ///   remainder too. It is zero only once the recorded fills reach or exceed
-    ///   the reserved quantity; an order sized by volume can be fully filled
-    ///   while its recorded fills stay below the reserved quantity, and the
-    ///   final report must carry that remainder for the engine to release it.
-    ///
-    /// For example, a buy sized at 1000 USD by volume with lock price 100
-    /// reserves 10 units. A partial fill of 6 passes 4 and releases nothing; a
-    /// later cancel passes 4 and releases the rest of the reservation (400 USD
-    /// at the lock price).
-    pub remaining_reserved_quantity: OpenPitParamQuantityOptional,
+    /// Reservation immediately before this report, in the order's own kind.
+    /// Use QUANTITY with max(0, ordered units - earlier fill quantities)
+    /// or VOLUME with max(0, budget - sum of |price * quantity| for earlier
+    /// fills). Exclude this fill. NOT_SET denotes absence, unlike typed zero.
+    /// Pass the amount on every report, including final reports and the full
+    /// open remainder on a cancel, reject or fee-only report without a fill.
+    /// The engine trusts it. Overstating it at finalization can release
+    /// another order's funds here. Understating it can leave funds held.
+    pub reserved_amount_before: OpenPitParamTradeAmount,
     /// Pre-trade lock attached to the order.
     ///
     /// Optional field: null means the lock is absent (maps to `None`), not
@@ -136,7 +107,7 @@ impl Default for OpenPitExecutionReportFill {
         Self {
             last_trade: OpenPitExecutionReportTradeOptional::default(),
             fee: OpenPitParamMonetaryAmountOptional::default(),
-            remaining_reserved_quantity: OpenPitParamQuantityOptional::default(),
+            reserved_amount_before: OpenPitParamTradeAmount::default(),
             lock: std::ptr::null(),
             is_final: OpenPitExecutionReportIsFinalOptional::default(),
         }
@@ -262,11 +233,7 @@ fn import_fill(
         return Ok(ExecutionReportFillAccess::Absent);
     }
 
-    let remaining_reserved_quantity = if value.value.remaining_reserved_quantity.is_set {
-        Some(value.value.remaining_reserved_quantity.value.to_param()?)
-    } else {
-        None
-    };
+    let reserved_amount_before = import_trade_amount(value.value.reserved_amount_before)?;
 
     let lock = if value.value.lock.is_null() {
         None
@@ -282,7 +249,7 @@ fn import_fill(
             } else {
                 None
             },
-            remaining_reserved_quantity,
+            reserved_amount_before,
             lock,
             is_final: if value.value.is_final.is_set {
                 Some(value.value.is_final.value)
@@ -398,15 +365,7 @@ fn export_fill(value: &ExecutionReportFillAccess) -> OpenPitExecutionReportFillO
                         value: export_monetary_amount(fee),
                     },
                 ),
-                remaining_reserved_quantity: match fill.remaining_reserved_quantity {
-                    Some(remaining_reserved_quantity) => OpenPitParamQuantityOptional {
-                        is_set: true,
-                        value: OpenPitParamQuantity(
-                            remaining_reserved_quantity.to_decimal().into(),
-                        ),
-                    },
-                    None => OpenPitParamQuantityOptional::default(),
-                },
+                reserved_amount_before: export_trade_amount(fill.reserved_amount_before),
                 lock: match &fill.lock {
                     Some(lock) => {
                         crate::pre_trade_lock::OpenPitPretradePreTradeLock::from_inner(lock.clone())
@@ -504,13 +463,12 @@ mod tests {
     use crate::param::{
         OpenPitParamAccountIdOptional, OpenPitParamFee, OpenPitParamFeeOptional,
         OpenPitParamMonetaryAmount, OpenPitParamMonetaryAmountOptional, OpenPitParamPnl,
-        OpenPitParamPnlOptional, OpenPitParamPrice, OpenPitParamQuantity,
-        OpenPitParamQuantityOptional,
+        OpenPitParamPnlOptional, OpenPitParamPrice, OpenPitParamQuantity, OpenPitParamTradeAmount,
     };
     use crate::OpenPitStringView;
     use openpit::param::{
         AccountId, Asset, Fee, MonetaryAmount, Pnl, PositionEffect, PositionSide, Price, Quantity,
-        Side, Trade,
+        Side, Trade, TradeAmount, Volume,
     };
     use openpit::pretrade::PreTradeLock;
     use openpit::Instrument;
@@ -572,9 +530,9 @@ mod tests {
                             amount: Fee::from_str("0.25").expect("fee amount must be valid"),
                             currency: Asset::new("USD").expect("asset code must be valid"),
                         }),
-                        remaining_reserved_quantity: Some(
-                            Quantity::from_str("1").expect("quantity must be valid"),
-                        ),
+                        reserved_amount_before: Some(TradeAmount::Quantity(
+                            Quantity::from_str("4").expect("quantity must be valid"),
+                        )),
                         lock: Some(PreTradeLock::from_entries([(
                             openpit::DEFAULT_POLICY_GROUP_ID,
                             Price::from_str("101").expect("price must be valid"),
@@ -651,7 +609,46 @@ mod tests {
     }
 
     #[test]
-    fn import_execution_report_preserves_unset_remaining_reserved_quantity() {
+    fn reserved_amount_before_round_trips_kind_and_zero() {
+        for amount in [
+            None,
+            Some(TradeAmount::Quantity(Quantity::ZERO)),
+            Some(TradeAmount::Volume(Volume::ZERO)),
+            Some(TradeAmount::Quantity(Quantity::from_str("3").unwrap())),
+            Some(TradeAmount::Volume(Volume::from_str("7.5").unwrap())),
+        ] {
+            let fill =
+                ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
+                    last_trade: None,
+                    fee: None,
+                    reserved_amount_before: amount,
+                    lock: None,
+                    is_final: None,
+                }));
+            assert_eq!(super::import_fill(super::export_fill(&fill)).unwrap(), fill);
+        }
+    }
+
+    #[test]
+    fn invalid_reserved_amount_before_kind_fails_import() {
+        let fill = OpenPitExecutionReportFillOptional {
+            is_set: true,
+            value: OpenPitExecutionReportFill {
+                reserved_amount_before: OpenPitParamTradeAmount {
+                    kind: 99,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        };
+        assert_eq!(
+            super::import_fill(fill).unwrap_err(),
+            "invalid trade amount kind 99"
+        );
+    }
+
+    #[test]
+    fn import_execution_report_preserves_unset_reserved_amount_before() {
         let report = OpenPitExecutionReport {
             operation: OpenPitExecutionReportOperationOptional::default(),
             financial_impact: OpenPitFinancialImpactOptional::default(),
@@ -660,7 +657,7 @@ mod tests {
                 value: OpenPitExecutionReportFill {
                     last_trade: OpenPitExecutionReportTradeOptional::default(),
                     fee: OpenPitParamMonetaryAmountOptional::default(),
-                    remaining_reserved_quantity: OpenPitParamQuantityOptional::default(),
+                    reserved_amount_before: OpenPitParamTradeAmount::default(),
                     lock: std::ptr::null(),
                     is_final: OpenPitExecutionReportIsFinalOptional::default(),
                 },
@@ -671,7 +668,7 @@ mod tests {
 
         let imported = import_execution_report(&report).expect("import");
         if let ExecutionReportFillAccess::Populated(fill) = &imported.request.fill {
-            assert!(fill.remaining_reserved_quantity.is_none());
+            assert!(fill.reserved_amount_before.is_none());
         } else {
             panic!("fill must be present");
         }
@@ -688,15 +685,9 @@ mod tests {
                 value: OpenPitExecutionReportFill {
                     last_trade: OpenPitExecutionReportTradeOptional::default(),
                     fee: OpenPitParamMonetaryAmountOptional::default(),
-                    remaining_reserved_quantity: OpenPitParamQuantityOptional {
-                        is_set: true,
-                        value: OpenPitParamQuantity(
-                            Quantity::from_str("1")
-                                .expect("quantity")
-                                .to_decimal()
-                                .into(),
-                        ),
-                    },
+                    reserved_amount_before: crate::param::export_trade_amount(Some(
+                        TradeAmount::Quantity(Quantity::from_str("1").expect("quantity")),
+                    )),
                     lock: std::ptr::null(),
                     is_final: OpenPitExecutionReportIsFinalOptional::default(),
                 },
@@ -724,7 +715,7 @@ mod tests {
                 value: OpenPitExecutionReportFill {
                     last_trade: OpenPitExecutionReportTradeOptional::default(),
                     fee: OpenPitParamMonetaryAmountOptional::default(),
-                    remaining_reserved_quantity: OpenPitParamQuantityOptional::default(),
+                    reserved_amount_before: OpenPitParamTradeAmount::default(),
                     lock: std::ptr::null(),
                     is_final: OpenPitExecutionReportIsFinalOptional::default(),
                 },
@@ -837,15 +828,9 @@ mod tests {
                             },
                         },
                     },
-                    remaining_reserved_quantity: OpenPitParamQuantityOptional {
-                        is_set: true,
-                        value: OpenPitParamQuantity(
-                            Quantity::from_str("1")
-                                .expect("quantity")
-                                .to_decimal()
-                                .into(),
-                        ),
-                    },
+                    reserved_amount_before: crate::param::export_trade_amount(Some(
+                        TradeAmount::Quantity(Quantity::from_str("3").expect("quantity")),
+                    )),
                     lock: crate::pre_trade_lock::OpenPitPretradePreTradeLock::from_inner(
                         PreTradeLock::from_entries([(
                             openpit::PolicyGroupId::new(7),

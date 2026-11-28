@@ -17,7 +17,7 @@
 
 use crate::param::{
     AccountId, AdjustmentAmount, Asset, Fee, Leverage, MonetaryAmount, Pnl, PositionEffect,
-    PositionMode, PositionSide, PositionSize, Price, Quantity, Side, Trade, TradeAmount,
+    PositionMode, PositionSide, PositionSize, Price, Side, Trade, TradeAmount,
 };
 use crate::pretrade::PreTradeLock;
 
@@ -121,45 +121,23 @@ has_request_field_trait!(HasPnl, pnl -> Pnl);
 has_request_field_trait!(HasFee, fee -> Fee);
 
 has_request_field_trait!(
-    /// Caller-calculated remainder of the order's pre-trade reservation.
+    /// Unconsumed reservation immediately before this execution report.
     ///
-    /// The engine releases this remainder when the order's final execution
-    /// report arrives. It is not the venue-reported remaining order quantity
-    /// (FIX `LeavesQty`): never copy venue leaves into it, since a money-sized
-    /// order's venue leaves may be a money amount.
+    /// Pass the original order's amount kind on every report, including
+    /// partial and final fills. Count only earlier fills, excluding this one.
     ///
-    /// It is always a quantity of the instrument's underlying (base) asset,
-    /// even for an order sized by volume (money), never a settlement or money
-    /// amount.
+    /// - For a quantity order of Q units, pass
+    ///   `Quantity(max(0, Q - sum(earlier fill quantities)))`.
+    /// - For a volume order of V settlement units, pass
+    ///   `Volume(max(0, V - sum(abs(price * quantity))))` using each earlier
+    ///   fill's actual price. The unspent budget stays reserved until final.
     ///
-    /// For an order sized with `TradeAmount::Volume` (money), the reserved
-    /// quantity is what the engine sized during pre-trade: volume divided by
-    /// the absolute lock price, using the engine's decimal division (zero for a
-    /// drop-copy order recorded at a zero price). Do not re-derive it from
-    /// unspent volume at fill prices.
-    ///
-    /// On every execution report, pass max(0, reserved quantity - sum of all
-    /// fill quantities recorded for the order so far, including this report's
-    /// fill).
-    ///
-    /// - On a non-final report, such as a partial fill, pass the remainder
-    ///   after this fill. The engine releases nothing.
-    /// - On a final report cancelling a partially filled order, pass the same
-    ///   remainder. The engine releases exactly that part of the reservation,
-    ///   valued at the lock price, using the same side and price-sign rules as
-    ///   when reserving.
-    /// - On a final report of an order the venue reports fully filled, pass the
-    ///   remainder too. It is zero only once the recorded fills reach or exceed
-    ///   the reserved quantity; an order sized by volume can be fully filled
-    ///   while its recorded fills stay below the reserved quantity, and the
-    ///   final report must carry that remainder for the engine to release it.
-    ///
-    /// For example, a buy sized at 1000 USD by volume with lock price 100
-    /// reserves 10 units. A partial fill of 6 passes 4 and releases nothing; a
-    /// later cancel passes 4 and releases the rest of the reservation (400 USD
-    /// at the lock price).
-    HasRemainingReservedQuantity,
-    remaining_reserved_quantity -> Quantity
+    /// A cancel, reject or fee-only report without a fill carries the whole
+    /// open remainder. The engine trusts this value. Overstating it on a
+    /// final report can release another order's reservation in the same slot.
+    /// Understating it can leave this order's funds held.
+    HasReservedAmountBefore,
+    reserved_amount_before -> TradeAmount
 );
 
 has_request_field_trait!(

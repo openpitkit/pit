@@ -1250,8 +1250,8 @@ pub extern "C" fn openpit_pretrade_pre_trade_reservation_rollback(
 ///   `confirmed` set to `OPENPIT_TRI_BOOL_TRUE` and `already_held` set to
 ///   `OPENPIT_TRI_BOOL_TRUE` again; if the order ends without a committed
 ///   approval rerun, release that hold with a final cancel report via
-///   `openpit_engine_apply_execution_report`, carrying the remaining reserved
-///   quantity and the first run's Spot Funds lock prices, as described below.
+///   `openpit_engine_apply_execution_report`, carrying the open reservation
+///   amount and the first run's Spot Funds lock prices, as described below.
 /// - After committing an already-held rerun, use its lock for execution reports
 ///   and append only the first run's Spot Funds group prices. Read each group's
 ///   prices with `openpit_pretrade_pre_trade_lock_prices_of` and
@@ -1260,8 +1260,8 @@ pub extern "C" fn openpit_pretrade_pre_trade_reservation_rollback(
 ///   Funds is the only policy that locks prices, use the first lock directly.
 /// - Until the rerun is committed, use the first run's lock. If an order with a
 ///   committed Spot Funds hold ends without a committed rerun, send a final
-///   cancel report with the first run's lock and the remaining reserved
-///   quantity via `openpit_engine_apply_execution_report` to release that hold.
+///   cancel report with the first run's lock and the open reservation
+///   amount via `openpit_engine_apply_execution_report` to release that hold.
 ///
 /// Lifetime contract:
 /// - the returned list is detached from the reservation state.
@@ -5615,8 +5615,7 @@ mod tests {
                     last_trade:
                         crate::execution_report::OpenPitExecutionReportTradeOptional::default(),
                     fee: crate::param::OpenPitParamMonetaryAmountOptional::default(),
-                    remaining_reserved_quantity:
-                        crate::param::OpenPitParamQuantityOptional::default(),
+                    reserved_amount_before: crate::param::OpenPitParamTradeAmount::default(),
                     lock: input_lock,
                     is_final:
                         crate::execution_report::OpenPitExecutionReportIsFinalOptional::default(),

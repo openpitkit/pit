@@ -374,7 +374,7 @@ function toExecutionReport(order: DemoOrder, lock: Lock): ExecutionReportInit {
         price: order.price,
         quantity: order.quantity.toString(),
       },
-      remainingReservedQuantity: "0",
+      reservedAmountBefore: TradeAmount.quantity(order.quantity.toString()),
       lock,
     },
   };

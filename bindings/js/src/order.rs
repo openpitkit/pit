@@ -224,17 +224,14 @@ impl JsTradeAmount {
 }
 
 impl JsTradeAmount {
+    pub(crate) fn from_inner(inner: TradeAmount) -> Self {
+        Self { inner }
+    }
+
     /// Returns the wrapped core [`TradeAmount`].
     pub fn inner(&self) -> TradeAmount {
         self.inner
     }
-}
-
-/// Resolves a `TradeAmount` setter argument.
-fn resolve_trade_amount(value: JsValue) -> Result<TradeAmount, JsValue> {
-    extract_cloned_wrapper::<JsTradeAmount>(&value)?
-        .map(|wrapped| wrapped.inner())
-        .ok_or_else(|| invalid_field("tradeAmount must be a TradeAmount"))
 }
 
 /// Order operation group: instrument, account, side, amount, and price.
@@ -342,7 +339,7 @@ impl JsOrderOperation {
     /// The trade amount, or `undefined`.
     #[wasm_bindgen(getter, js_name = tradeAmount)]
     pub fn trade_amount(&self) -> Option<JsTradeAmount> {
-        self.trade_amount.map(|inner| JsTradeAmount { inner })
+        self.trade_amount.map(JsTradeAmount::from_inner)
     }
 
     /// Sets the trade amount.
@@ -352,12 +349,7 @@ impl JsOrderOperation {
     /// Throws `TypeError` when a present value is not a `TradeAmount`.
     #[wasm_bindgen(setter, js_name = tradeAmount)]
     pub fn set_trade_amount(&mut self, value: TradeAmountLike) -> Result<(), JsValue> {
-        let value: JsValue = value.into();
-        self.trade_amount = if value.is_undefined() || value.is_null() {
-            None
-        } else {
-            Some(resolve_trade_amount(value)?)
-        };
+        self.trade_amount = crate::resolve_optional_trade_amount(value, "tradeAmount")?;
         Ok(())
     }
 

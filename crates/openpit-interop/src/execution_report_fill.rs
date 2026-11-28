@@ -17,11 +17,11 @@
 
 //! Runtime wrapper for the execution-report fill group.
 
-use openpit::param::{MonetaryAmount, Quantity, Trade};
+use openpit::param::{MonetaryAmount, Trade, TradeAmount};
 use openpit::pretrade::PreTradeLock;
 use openpit::{
     HasExecutionReportFillFee, HasExecutionReportIsFinal, HasExecutionReportLastTrade,
-    HasPreTradeLock, HasRemainingReservedQuantity, RequestFieldAccessError,
+    HasPreTradeLock, HasReservedAmountBefore, RequestFieldAccessError,
 };
 
 /// Populated execution-report fill group.
@@ -31,11 +31,8 @@ pub struct PopulatedExecutionReportFill {
     pub last_trade: Option<Trade>,
     /// Fee charged or rebated for this fill.
     pub fee: Option<MonetaryAmount>,
-    /// Caller-calculated reservation remainder released by the engine on
-    /// finalization.
-    ///
-    /// This is not a venue-reported remaining order quantity.
-    pub remaining_reserved_quantity: Option<Quantity>,
+    /// Unconsumed amount before this report, in the original order unit.
+    pub reserved_amount_before: Option<TradeAmount>,
     /// Order lock payload, if provided.
     pub lock: Option<PreTradeLock>,
     /// Whether this report closes the order's report stream.
@@ -62,10 +59,10 @@ impl HasExecutionReportFillFee for PopulatedExecutionReportFill {
     }
 }
 
-impl HasRemainingReservedQuantity for PopulatedExecutionReportFill {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
-        self.remaining_reserved_quantity
-            .ok_or_else(|| RequestFieldAccessError::new("fill.remaining_reserved_quantity"))
+impl HasReservedAmountBefore for PopulatedExecutionReportFill {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        self.reserved_amount_before
+            .ok_or_else(|| RequestFieldAccessError::new("fill.reserved_amount_before"))
     }
 }
 
@@ -116,13 +113,11 @@ impl HasExecutionReportFillFee for ExecutionReportFillAccess {
     }
 }
 
-impl HasRemainingReservedQuantity for ExecutionReportFillAccess {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
+impl HasReservedAmountBefore for ExecutionReportFillAccess {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
         match self {
-            Self::Populated(f) => f.remaining_reserved_quantity(),
-            Self::Absent => Err(RequestFieldAccessError::new(
-                "fill.remaining_reserved_quantity",
-            )),
+            Self::Populated(f) => f.reserved_amount_before(),
+            Self::Absent => Err(RequestFieldAccessError::new("fill.reserved_amount_before")),
         }
     }
 }
@@ -145,14 +140,14 @@ mod tests {
         let access = ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: Some(Quantity::ZERO),
+            reserved_amount_before: Some(TradeAmount::Quantity(openpit::param::Quantity::ZERO)),
             lock: Some(PreTradeLock::new()),
             is_final: Some(true),
         }));
         assert_eq!(access.last_trade().unwrap(), None);
         assert_eq!(
-            access.remaining_reserved_quantity().unwrap(),
-            Quantity::ZERO
+            access.reserved_amount_before().unwrap(),
+            TradeAmount::Quantity(openpit::param::Quantity::ZERO)
         );
         assert_eq!(access.lock().unwrap(), PreTradeLock::new());
         assert!(access.is_final().unwrap());
@@ -163,7 +158,7 @@ mod tests {
         let access = ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: Some(Quantity::ZERO),
+            reserved_amount_before: Some(TradeAmount::Quantity(openpit::param::Quantity::ZERO)),
             lock: Some(PreTradeLock::new()),
             is_final: None,
         }));
@@ -171,15 +166,15 @@ mod tests {
     }
 
     #[test]
-    fn populated_without_remaining_reserved_quantity_returns_err() {
+    fn populated_without_reserved_amount_before_returns_err() {
         let access = ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: None,
+            reserved_amount_before: None,
             lock: Some(PreTradeLock::new()),
             is_final: Some(true),
         }));
-        assert!(access.remaining_reserved_quantity().is_err());
+        assert!(access.reserved_amount_before().is_err());
     }
 
     #[test]
@@ -187,7 +182,7 @@ mod tests {
         let access = ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: Some(Quantity::ZERO),
+            reserved_amount_before: Some(TradeAmount::Quantity(openpit::param::Quantity::ZERO)),
             lock: None,
             is_final: Some(true),
         }));
@@ -220,9 +215,9 @@ mod tests {
     }
 
     #[test]
-    fn absent_remaining_reserved_quantity_returns_err() {
+    fn absent_reserved_amount_before_returns_err() {
         assert!(ExecutionReportFillAccess::Absent
-            .remaining_reserved_quantity()
+            .reserved_amount_before()
             .is_err());
     }
 

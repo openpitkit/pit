@@ -31,7 +31,7 @@ use openpit::{
     HasExecutionReportLastTrade, HasExecutionReportPositionEffect, HasExecutionReportPositionSide,
     HasFee, HasInstrument, HasOrderCollateralAsset, HasOrderLeverage, HasOrderPositionSide,
     HasOrderPrice, HasPnl, HasPositionInstrument, HasPositionMode, HasPreTradeLock, HasReduceOnly,
-    HasRemainingReservedQuantity, HasSide, HasTradeAmount, Instrument, RequestFieldAccessError,
+    HasReservedAmountBefore, HasSide, HasTradeAmount, Instrument, RequestFieldAccessError,
 };
 
 use crate::{
@@ -222,11 +222,9 @@ impl HasExecutionReportPositionSide for ExecutionReport {
     }
 }
 
-impl HasRemainingReservedQuantity for ExecutionReport {
-    fn remaining_reserved_quantity(
-        &self,
-    ) -> Result<openpit::param::Quantity, RequestFieldAccessError> {
-        self.fill.remaining_reserved_quantity()
+impl HasReservedAmountBefore for ExecutionReport {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        self.fill.reserved_amount_before()
     }
 }
 
@@ -501,13 +499,11 @@ impl<Request: HasFee, Payload> HasFee for RequestWithPayload<Request, Payload> {
     }
 }
 
-impl<Request: HasRemainingReservedQuantity, Payload> HasRemainingReservedQuantity
+impl<Request: HasReservedAmountBefore, Payload> HasReservedAmountBefore
     for RequestWithPayload<Request, Payload>
 {
-    fn remaining_reserved_quantity(
-        &self,
-    ) -> Result<openpit::param::Quantity, RequestFieldAccessError> {
-        self.request.remaining_reserved_quantity()
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        self.request.reserved_amount_before()
     }
 }
 

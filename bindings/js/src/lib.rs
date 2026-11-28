@@ -113,6 +113,25 @@ pub use policy::spot_funds::{
 
 use wasm_bindgen::prelude::*;
 
+fn resolve_optional_trade_amount(
+    value: order::TradeAmountLike,
+    field: &str,
+) -> Result<Option<openpit::param::TradeAmount>, JsValue> {
+    let value: JsValue = value.into();
+    if value.is_undefined() || value.is_null() {
+        return Ok(None);
+    }
+    domain::extract_cloned_wrapper::<JsTradeAmount>(&value)?
+        .map(|amount| Some(amount.inner()))
+        .ok_or_else(|| {
+            error::make_error(
+                ErrorKind::Type,
+                &format!("{field} must be a TradeAmount"),
+                None,
+            )
+        })
+}
+
 /// WASM module entry point invoked by the generated glue on instantiation.
 ///
 /// Installs the module-global panic boundary so a native Rust/WASM panic

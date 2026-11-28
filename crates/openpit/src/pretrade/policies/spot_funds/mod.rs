@@ -29,7 +29,7 @@ use crate::core::{
     HasAccountAdjustmentIncomingLowerBound, HasAccountAdjustmentIncomingUpperBound,
     HasAccountAdjustmentPnlOperation, HasAccountId, HasBalanceAsset, HasExecutionReportFillFee,
     HasExecutionReportIsFinal, HasExecutionReportLastTrade, HasInstrument, HasOrderPrice,
-    HasPreTradeLock, HasRemainingReservedQuantity, HasSide, HasTradeAmount,
+    HasPreTradeLock, HasReservedAmountBefore, HasSide, HasTradeAmount,
 };
 use crate::marketdata::MarketDataSync;
 use crate::param::{AccountGroupId, AccountId, Asset, Pnl};
@@ -866,7 +866,7 @@ where
         + HasSide
         + HasExecutionReportLastTrade
         + HasExecutionReportFillFee
-        + HasRemainingReservedQuantity
+        + HasReservedAmountBefore
         + HasExecutionReportIsFinal
         + HasPreTradeLock,
     AccountAdjustment: HasBalanceAsset

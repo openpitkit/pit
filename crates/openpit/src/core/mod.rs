@@ -89,7 +89,7 @@ pub use request_trait::{
     HasExecutionReportLastTrade, HasExecutionReportPositionEffect, HasExecutionReportPositionSide,
     HasFee, HasInstrument, HasOrderCollateralAsset, HasOrderLeverage, HasOrderPositionSide,
     HasOrderPrice, HasPnl, HasPositionInstrument, HasPositionMode, HasPreTradeLock, HasReduceOnly,
-    HasRemainingReservedQuantity, HasSide, HasTradeAmount, RequestFieldAccessError,
+    HasReservedAmountBefore, HasSide, HasTradeAmount, RequestFieldAccessError,
 };
 pub use sync_mode::{
     AccountSync, AccountSyncHandle, AccountSyncHandleWeak, FullSync, LocalSync, SyncMode,

@@ -218,10 +218,6 @@ func buildFillReport(
 			"pnl %q: %w", row.Pnl, err,
 		)
 	}
-	remainingReservedQty, err := param.NewQuantityFromString("0")
-	if err != nil {
-		return model.ExecutionReport{}, err
-	}
 	// The fill carries the pre-trade lock that ties it back to the reservation
 	// the matching ORDER committed: one entry under the spot funds policy's
 	// default group at the lock/reservation price. The bytes round-trip with
@@ -237,9 +233,9 @@ func buildFillReport(
 			LastTrade: optional.Some(
 				model.NewExecutionReportTrade(price, qty),
 			),
-			RemainingReservedQuantity: optional.Some(remainingReservedQty),
-			Lock:                      lock.Bytes(),
-			IsFinal:                   optional.BoolSome(true),
+			ReservedAmountBefore: optional.Some(param.NewQuantityTradeAmount(qty)),
+			Lock:                 lock.Bytes(),
+			IsFinal:              optional.BoolSome(true),
 		},
 	)
 	if err != nil {

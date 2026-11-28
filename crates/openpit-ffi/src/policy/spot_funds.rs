@@ -3126,7 +3126,10 @@ mod tests {
                         .to_decimal()
                         .into(),
                 );
-                report.fill.value.remaining_reserved_quantity.is_set = true;
+                report.fill.value.reserved_amount_before =
+                    crate::param::export_trade_amount(Some(openpit::param::TradeAmount::Quantity(
+                        openpit::param::Quantity::from_str("2").unwrap(),
+                    )));
                 report.fill.value.is_final.is_set = true;
                 let lock = crate::pre_trade_lock::OpenPitPretradePreTradeLock::from_inner(
                     openpit::pretrade::PreTradeLock::from_entries([(
@@ -4275,13 +4278,7 @@ mod tests {
                 report.operation.value.instrument = order.operation.value.instrument;
                 report.operation.value.side = order.operation.value.side;
                 report.fill.is_set = true;
-                report.fill.value.remaining_reserved_quantity.is_set = true;
-                report.fill.value.remaining_reserved_quantity.value = OpenPitParamQuantity(
-                    openpit::param::Quantity::from_str("11")
-                        .unwrap()
-                        .to_decimal()
-                        .into(),
-                );
+                report.fill.value.reserved_amount_before = order.operation.value.trade_amount;
                 report.fill.value.is_final.is_set = true;
                 report.fill.value.is_final.value = true;
                 report.fill.value.lock = if cancel_with_first_lock {

@@ -95,8 +95,6 @@ BuildReport(const generator::Event &ev,
       ::openpit::param::Price::FromString(ev.price.ToString());
   const ::openpit::param::Quantity qty =
       ::openpit::param::Quantity::FromString(ev.quantity.ToString());
-  const ::openpit::param::Quantity remainingReservedQuantity =
-      ::openpit::param::Quantity::FromString("0");
   const ::openpit::param::Fee fee = ::openpit::param::Fee::FromString("0");
   const ::openpit::param::Pnl pnl = ::openpit::param::Pnl::FromString("0");
 
@@ -114,7 +112,7 @@ BuildReport(const generator::Event &ev,
 
   ::openpit::model::Fill fill;
   fill.lastTrade = ::openpit::model::Trade(price, qty);
-  fill.remainingReservedQuantity = remainingReservedQuantity;
+  fill.reservedAmountBefore = ::openpit::model::TradeAmount::OfQuantity(qty);
   fill.isFinal = true;
   report.fill = std::move(fill);
 

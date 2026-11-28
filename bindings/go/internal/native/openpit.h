@@ -2427,43 +2427,16 @@ struct OpenPitExecutionReportFill {
      */
     OpenPitParamMonetaryAmountOptional fee;
     /**
-     * Caller-calculated remainder of the order's pre-trade reservation.
-     *
-     * The engine releases this remainder when the order's final execution
-     * report arrives. It is not the venue-reported remaining order quantity
-     * (FIX `LeavesQty`): never copy venue leaves into it, since a money-sized
-     * order's venue leaves may be a money amount.
-     *
-     * It is always a quantity of the instrument's underlying (base) asset, even
-     * for an order sized by volume (money), never a settlement or money amount.
-     *
-     * For an order sized by volume (money), the reserved quantity is what the
-     * engine sized during pre-trade: volume divided by the absolute lock price,
-     * using the engine's decimal division (zero for a drop-copy order recorded
-     * at a zero price). Do not re-derive it from unspent volume at fill prices.
-     *
-     * On every execution report, pass max(0, reserved quantity - sum of all
-     * fill quantities recorded for the order so far, including this report's
-     * fill).
-     *
-     * - On a non-final report, such as a partial fill, pass the remainder after
-     *   this fill. The engine releases nothing.
-     * - On a final report cancelling a partially filled order, pass the same
-     *   remainder. The engine releases exactly that part of the reservation,
-     *   valued at the lock price, using the same side and price-sign rules as
-     *   when reserving.
-     * - On a final report of an order the venue reports fully filled, pass the
-     *   remainder too. It is zero only once the recorded fills reach or exceed
-     *   the reserved quantity; an order sized by volume can be fully filled
-     *   while its recorded fills stay below the reserved quantity, and the
-     *   final report must carry that remainder for the engine to release it.
-     *
-     * For example, a buy sized at 1000 USD by volume with lock price 100
-     * reserves 10 units. A partial fill of 6 passes 4 and releases nothing; a
-     * later cancel passes 4 and releases the rest of the reservation (400 USD
-     * at the lock price).
+     * Reservation immediately before this report, in the order's own kind. Use
+     * QUANTITY with max(0, ordered units - earlier fill quantities) or VOLUME
+     * with max(0, budget - sum of |price * quantity| for earlier fills).
+     * Exclude this fill. NOT_SET denotes absence, unlike typed zero. Pass the
+     * amount on every report, including final reports and the full open
+     * remainder on a cancel, reject or fee-only report without a fill. The
+     * engine trusts it. Overstating it at finalization can release another
+     * order's funds here. Understating it can leave funds held.
      */
-    OpenPitParamQuantityOptional remaining_reserved_quantity;
+    OpenPitParamTradeAmount reserved_amount_before;
     /**
      * Pre-trade lock attached to the order.
      *
@@ -5825,8 +5798,8 @@ void openpit_pretrade_pre_trade_reservation_rollback(
  *   `confirmed` set to `OPENPIT_TRI_BOOL_TRUE` and `already_held` set to
  *   `OPENPIT_TRI_BOOL_TRUE` again; if the order ends without a committed
  *   approval rerun, release that hold with a final cancel report via
- *   `openpit_engine_apply_execution_report`, carrying the remaining reserved
- *   quantity and the first run's Spot Funds lock prices, as described below.
+ *   `openpit_engine_apply_execution_report`, carrying the open reservation
+ *   amount and the first run's Spot Funds lock prices, as described below.
  * - After committing an already-held rerun, use its lock for execution
  *   reports and append only the first run's Spot Funds group prices. Read
  *   each group's prices with `openpit_pretrade_pre_trade_lock_prices_of` and
@@ -5835,9 +5808,8 @@ void openpit_pretrade_pre_trade_reservation_rollback(
  *   Funds is the only policy that locks prices, use the first lock directly.
  * - Until the rerun is committed, use the first run's lock. If an order with
  *   a committed Spot Funds hold ends without a committed rerun, send a final
- *   cancel report with the first run's lock and the remaining reserved
- *   quantity via `openpit_engine_apply_execution_report` to release that
- *   hold.
+ *   cancel report with the first run's lock and the open reservation amount
+ *   via `openpit_engine_apply_execution_report` to release that hold.
  *
  * Lifetime contract:
  * - the returned list is detached from the reservation state.

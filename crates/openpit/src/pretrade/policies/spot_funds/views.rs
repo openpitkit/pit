@@ -21,7 +21,7 @@
 use crate::core::instrument::Instrument;
 use crate::core::{PnlOutcome, PnlState};
 use crate::param::{
-    AccountId, AdjustmentAmount, Asset, MonetaryAmount, PositionSize, Price, Quantity, Side, Trade,
+    AccountId, AdjustmentAmount, Asset, MonetaryAmount, PositionSize, Price, Side, Trade,
     TradeAmount,
 };
 use crate::pretrade::holdings::Holdings;
@@ -78,7 +78,7 @@ pub(super) struct ExecutionRequestView<'i> {
     pub(super) side: Side,
     pub(super) last_trade: Option<Trade>,
     pub(super) fee: Option<MonetaryAmount>,
-    pub(super) remaining_reserved_quantity: Quantity,
+    pub(super) reserved_amount_before: TradeAmount,
     pub(super) is_final: bool,
     pub(super) lock: PreTradeLock,
 }

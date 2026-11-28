@@ -807,7 +807,7 @@ fn review_with_hold_final_cancel_releases_both_legs() {
         order.inner.instrument.clone(),
         Side::Buy,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,

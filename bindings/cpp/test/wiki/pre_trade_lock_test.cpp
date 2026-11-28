@@ -105,7 +105,8 @@ TEST(PreTradeLockWiki, PersistAndRestoreLockRoundTrip) {
   fill.lastTrade =
       openpit::model::Trade(openpit::param::Price::FromString("200"),
                             openpit::param::Quantity::FromString("10"));
-  fill.remainingReservedQuantity = openpit::param::Quantity::FromString("0");
+  fill.reservedAmountBefore = openpit::model::TradeAmount::OfQuantity(
+      openpit::param::Quantity::FromString("10"));
   fill.isFinal = true;
   fill.lock = std::move(restored);
 

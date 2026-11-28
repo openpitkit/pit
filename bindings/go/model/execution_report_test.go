@@ -30,19 +30,19 @@ import (
 )
 
 type executionReportFixture struct {
-	instrument                param.Instrument
-	accountID                 param.AccountID
-	side                      param.Side
-	pnl                       param.Pnl
-	fee                       param.Fee
-	feeCurrency               param.Asset
-	tradePrice                param.Price
-	tradeQuantity             param.Quantity
-	secondQuantity            param.Quantity
-	remainingReservedQuantity param.Quantity
-	lockPrice                 param.Price
-	positionEffect            param.PositionEffect
-	positionSide              param.PositionSide
+	instrument           param.Instrument
+	accountID            param.AccountID
+	side                 param.Side
+	pnl                  param.Pnl
+	fee                  param.Fee
+	feeCurrency          param.Asset
+	tradePrice           param.Price
+	tradeQuantity        param.Quantity
+	secondQuantity       param.Quantity
+	reservedAmountBefore param.TradeAmount
+	lockPrice            param.Price
+	positionEffect       param.PositionEffect
+	positionSide         param.PositionSide
 }
 
 func TestExecutionReportLifecycle(t *testing.T) {
@@ -201,10 +201,10 @@ func TestExecutionReportFillFieldRoundTrip(t *testing.T) {
 	fill.UnsetFee()
 	assertMonetaryAmountOptionUnset(t, fill.Fee())
 
-	fill.SetRemainingReservedQuantity(fixture.remainingReservedQuantity)
-	assertQuantityOptionEqual(t, fill.RemainingReservedQuantity(), fixture.remainingReservedQuantity)
-	fill.UnsetRemainingReservedQuantity()
-	assertQuantityOptionUnset(t, fill.RemainingReservedQuantity())
+	fill.SetReservedAmountBefore(fixture.reservedAmountBefore)
+	assertTradeAmountOptionEqual(t, fill.ReservedAmountBefore(), fixture.reservedAmountBefore)
+	fill.UnsetReservedAmountBefore()
+	assertTradeAmountOptionUnset(t, fill.ReservedAmountBefore())
 
 	lock := newFixtureLock(t, fixture.lockPrice)
 	if err := fill.SetLock(lock); err != nil {
@@ -230,11 +230,11 @@ func TestExecutionReportFillFieldRoundTrip(t *testing.T) {
 	assertOptionalBoolUnset(t, fill.IsFinal())
 
 	values := ExecutionReportFillValues{
-		LastTrade:                 optional.Some(lastTrade),
-		Fee:                       optional.Some(fillFee),
-		RemainingReservedQuantity: optional.Some(fixture.remainingReservedQuantity),
-		Lock:                      newFixtureLock(t, fixture.lockPrice),
-		IsFinal:                   optional.BoolSome(true),
+		LastTrade:            optional.Some(lastTrade),
+		Fee:                  optional.Some(fillFee),
+		ReservedAmountBefore: optional.Some(fixture.reservedAmountBefore),
+		Lock:                 newFixtureLock(t, fixture.lockPrice),
+		IsFinal:              optional.BoolSome(true),
 	}
 	if err := fill.SetValues(values); err != nil {
 		t.Fatalf("SetValues() error = %v", err)
@@ -525,11 +525,11 @@ func TestExecutionReportFillViewSetLockInvalidBytesKeepsReport(t *testing.T) {
 	assertExecutionReportFillValuesEqual(
 		t,
 		ExecutionReportFillValues{
-			LastTrade:                 view.LastTrade(),
-			Fee:                       view.Fee(),
-			RemainingReservedQuantity: view.RemainingReservedQuantity(),
-			Lock:                      view.Lock(),
-			IsFinal:                   view.IsFinal(),
+			LastTrade:            view.LastTrade(),
+			Fee:                  view.Fee(),
+			ReservedAmountBefore: view.ReservedAmountBefore(),
+			Lock:                 view.Lock(),
+			IsFinal:              view.IsFinal(),
 		},
 		want,
 	)
@@ -586,9 +586,9 @@ func TestNewExecutionReportFillFromValuesInvalidLockFails(t *testing.T) {
 		LastTrade: optional.Some(
 			NewExecutionReportTrade(fixture.tradePrice, fixture.tradeQuantity),
 		),
-		RemainingReservedQuantity: optional.Some(fixture.remainingReservedQuantity),
-		Lock:                      invalidFixtureLock(),
-		IsFinal:                   optional.BoolSome(true),
+		ReservedAmountBefore: optional.Some(fixture.reservedAmountBefore),
+		Lock:                 invalidFixtureLock(),
+		IsFinal:              optional.BoolSome(true),
 	})
 	if err == nil {
 		t.Fatal("NewExecutionReportFillFromValues(invalid lock) error = nil, want non-nil")
@@ -762,7 +762,7 @@ func newExecutionReportFixture(t *testing.T) executionReportFixture {
 		t.Fatalf("NewQuantityFromString() error = %v", err)
 	}
 
-	remainingReservedQuantity, err := param.NewQuantityFromString("3")
+	before, err := param.NewQuantityFromString("10")
 	if err != nil {
 		t.Fatalf("NewQuantityFromString() error = %v", err)
 	}
@@ -775,19 +775,19 @@ func newExecutionReportFixture(t *testing.T) executionReportFixture {
 	return executionReportFixture{
 		// Keep same asset on both legs to avoid depending on current
 		// NewInstrumentFromHandle settlement-leg mapping behavior.
-		instrument:                param.NewInstrument(mustModelAsset(t, "USD"), mustModelAsset(t, "USD")),
-		accountID:                 param.NewAccountIDFromUint64(42),
-		side:                      param.SideBuy,
-		pnl:                       pnl,
-		fee:                       fee,
-		feeCurrency:               mustModelAsset(t, "USD"),
-		tradePrice:                tradePrice,
-		tradeQuantity:             tradeQuantity,
-		secondQuantity:            secondQuantity,
-		remainingReservedQuantity: remainingReservedQuantity,
-		lockPrice:                 lockPrice,
-		positionEffect:            param.PositionEffectOpen,
-		positionSide:              param.PositionSideLong,
+		instrument:           param.NewInstrument(mustModelAsset(t, "USD"), mustModelAsset(t, "USD")),
+		accountID:            param.NewAccountIDFromUint64(42),
+		side:                 param.SideBuy,
+		pnl:                  pnl,
+		fee:                  fee,
+		feeCurrency:          mustModelAsset(t, "USD"),
+		tradePrice:           tradePrice,
+		tradeQuantity:        tradeQuantity,
+		secondQuantity:       secondQuantity,
+		reservedAmountBefore: param.NewQuantityTradeAmount(before),
+		lockPrice:            lockPrice,
+		positionEffect:       param.PositionEffectOpen,
+		positionSide:         param.PositionSideLong,
 	}
 }
 
@@ -813,10 +813,10 @@ func executionReportValuesFromFixture(t *testing.T, fixture executionReportFixtu
 			LastTrade: optional.Some(
 				NewExecutionReportTrade(fixture.tradePrice, fixture.tradeQuantity),
 			),
-			Fee:                       optional.Some(param.NewMonetaryAmount(fixture.fee, fixture.feeCurrency)),
-			RemainingReservedQuantity: optional.Some(fixture.remainingReservedQuantity),
-			Lock:                      newFixtureLock(t, fixture.lockPrice),
-			IsFinal:                   optional.BoolSome(true),
+			Fee:                  optional.Some(param.NewMonetaryAmount(fixture.fee, fixture.feeCurrency)),
+			ReservedAmountBefore: optional.Some(fixture.reservedAmountBefore),
+			Lock:                 newFixtureLock(t, fixture.lockPrice),
+			IsFinal:              optional.BoolSome(true),
 		},
 	)
 	if err != nil {
@@ -915,7 +915,7 @@ func assertExecutionReportFillUnset(t *testing.T, fill ExecutionReportFill) {
 	t.Helper()
 	assertExecutionReportTradeOptionUnset(t, fill.LastTrade())
 	assertMonetaryAmountOptionUnset(t, fill.Fee())
-	assertQuantityOptionUnset(t, fill.RemainingReservedQuantity())
+	assertTradeAmountOptionUnset(t, fill.ReservedAmountBefore())
 	if fill.Lock() != nil {
 		t.Fatal("fill.Lock() = non-nil, want nil")
 	}
@@ -930,7 +930,7 @@ func assertExecutionReportFillValuesEqual(
 	t.Helper()
 	assertExecutionReportTradeOptionValuesEqual(t, got.LastTrade, want.LastTrade)
 	assertMonetaryAmountOptionValuesEqual(t, got.Fee, want.Fee)
-	assertQuantityOptionValuesEqual(t, got.RemainingReservedQuantity, want.RemainingReservedQuantity)
+	assertTradeAmountOptionValuesEqual(t, got.ReservedAmountBefore, want.ReservedAmountBefore)
 	if (got.Lock == nil) != (want.Lock == nil) {
 		t.Fatalf("Lock presence mismatch: got nil=%v, want nil=%v", got.Lock == nil, want.Lock == nil)
 	}
@@ -1099,33 +1099,6 @@ func assertMonetaryAmountOptionValuesEqual(
 			}
 		},
 	)
-}
-
-func assertQuantityOptionEqual(
-	t *testing.T,
-	got optional.Option[param.Quantity],
-	want param.Quantity,
-) {
-	t.Helper()
-	assertQuantityOptionValuesEqual(t, got, optional.Some(want))
-}
-
-func assertQuantityOptionUnset(t *testing.T, got optional.Option[param.Quantity]) {
-	t.Helper()
-	assertQuantityOptionValuesEqual(t, got, optional.None[param.Quantity]())
-}
-
-func assertQuantityOptionValuesEqual(
-	t *testing.T,
-	got optional.Option[param.Quantity],
-	want optional.Option[param.Quantity],
-) {
-	t.Helper()
-	assertOptionBy(t, "Quantity", got, want, func(gotValue param.Quantity, wantValue param.Quantity) {
-		if !gotValue.Equal(wantValue) {
-			t.Fatalf("Quantity = %s, want %s", gotValue.String(), wantValue.String())
-		}
-	})
 }
 
 func assertPositionEffectOptionEqual(

@@ -610,7 +610,7 @@ fn open_buy_counts_until_its_final_cancel() {
         instrument,
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -650,7 +650,7 @@ fn filled_position_still_counts_after_incoming_is_drained() {
             price: px("1"),
             quantity: qty("10"),
         }),
-        Quantity::ZERO,
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -698,7 +698,7 @@ fn partial_fill_then_final_cancel_keeps_fill_and_releases_incoming() {
             price: px("1"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -715,7 +715,7 @@ fn partial_fill_then_final_cancel_keeps_fill_and_releases_incoming() {
         instrument,
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -803,7 +803,7 @@ fn short_limit_only_grants_credit_on_the_sold_asset() {
                 instr("AAPL", "USD"),
                 Side::Sell,
                 None,
-                qty(boundary),
+                TradeAmount::Quantity(qty(boundary)),
                 true,
                 Some(PreTradeLock::from_entries([(
                     DEFAULT_POLICY_GROUP_ID,
@@ -1375,7 +1375,13 @@ fn adjust_slot(
     let _ = mutations.commit_all();
 }
 
-fn aapl_fill(account_id: AccountId, side: Side, quantity: &str, price: &str) -> TestReport {
+fn aapl_fill(
+    account_id: AccountId,
+    side: Side,
+    quantity: &str,
+    price: &str,
+    reserved_amount_before: &str,
+) -> TestReport {
     make_report(
         account_id,
         instr("AAPL", "USD"),
@@ -1384,7 +1390,7 @@ fn aapl_fill(account_id: AccountId, side: Side, quantity: &str, price: &str) -> 
             price: px(price),
             quantity: qty(quantity),
         }),
-        Quantity::ZERO,
+        TradeAmount::Quantity(qty(reserved_amount_before)),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -1418,7 +1424,7 @@ fn unreserved_sell_fill_moves_available_and_still_counts() {
         );
         // A sell the engine never reserved: the fill takes the sold quantity
         // from available and leaves held at zero, never negative.
-        let report = aapl_fill(account_id, Side::Sell, "10", "1");
+        let report = aapl_fill(account_id, Side::Sell, "10", "1", "0");
         assert!(report_blocks(&policy, &report).is_empty());
         assert_balance(&policy, account_id, "AAPL", "-10", "0");
 
@@ -1461,7 +1467,7 @@ fn over_fill_drains_held_to_zero_and_leaves_later_orders_checkable() {
 
     // The venue fills 11 against a reservation of 10: the reservation is
     // consumed whole and the extra unit leaves available.
-    let report = aapl_fill(account_id, Side::Sell, "11", "1");
+    let report = aapl_fill(account_id, Side::Sell, "11", "1", "10");
     assert!(report_blocks(&policy, &report).is_empty());
     assert_balance(&policy, account_id, "AAPL", "-11", "0");
 
@@ -1619,8 +1625,8 @@ fn enforce_funds_gate_spends_an_adjusted_negative_held_without_the_guard() {
 
     // The operator's residual was absorbed by the first reservation, so the
     // fills end one unit short; the slot itself ends clean.
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "4", "1")).is_empty());
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "1", "1")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "4", "1", "4")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "1", "1", "1")).is_empty());
     assert_balance(&policy, account_id, "AAPL", "-1", "0");
 }
 
@@ -1647,7 +1653,7 @@ fn over_fill_against_other_open_sales_is_the_documented_window() {
 
     // The second sale fills 11: one unit comes out of the first sale's share
     // of held, so the open sales are under-counted by one until it closes.
-    let report = aapl_fill(account_id, Side::Sell, "11", "1");
+    let report = aapl_fill(account_id, Side::Sell, "11", "1", "10");
     assert!(report_blocks(&policy, &report).is_empty());
     assert_balance(&policy, account_id, "AAPL", "1", "9");
 
@@ -1659,8 +1665,8 @@ fn over_fill_against_other_open_sales_is_the_documented_window() {
     )
     .expect("10 - 9 - 11 = -10 is at the depth");
     let _ = mutations.commit_all();
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "10", "1")).is_empty());
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "10", "1", "10")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1", "11")).is_empty());
     // Only the caller's per-fill reserved portion would close this window.
     assert_balance(&policy, account_id, "AAPL", "-11", "0");
 }
@@ -1698,7 +1704,7 @@ fn rollback_after_another_orders_over_fill_keeps_reservations_non_negative() {
     )
     .expect("sale A stays within the depth");
     assert_balance(&policy, account_id, "AAPL", "1", "20");
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1", "10")).is_empty());
     assert_balance(&policy, account_id, "AAPL", "1", "9");
 
     // A's rollback takes back only the 9 still held: the slot ends clean and
@@ -1733,7 +1739,11 @@ fn rollback_after_another_orders_over_fill_keeps_reservations_non_negative() {
         &mut pending,
     )
     .expect("buy A is funded");
-    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Buy, "11", "100")).is_empty());
+    assert!(report_blocks(
+        &policy,
+        &aapl_fill(account_id, Side::Buy, "11", "100", "10")
+    )
+    .is_empty());
     let _ = pending.rollback_all();
     assert_balance(&policy, account_id, "USD", "1900", "0");
     assert_balance(&policy, account_id, "AAPL", "11", "0");

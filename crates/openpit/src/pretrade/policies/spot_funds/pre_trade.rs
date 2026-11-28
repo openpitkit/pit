@@ -28,7 +28,7 @@ use crate::pretrade::RuleMode;
 
 use super::market_data::SpotFundsPriceError;
 use super::{SpotFundsLimitMode, SpotFundsSettings};
-use crate::param::{AccountId, Asset, PositionSize, Price, Quantity, Side, TradeAmount};
+use crate::param::{AccountId, Asset, PositionSize, Price, Side, TradeAmount};
 use crate::pretrade::holdings::{HoldError, Holdings};
 use crate::pretrade::policy::missing_required_field_reject;
 use crate::pretrade::{
@@ -260,7 +260,9 @@ where
     /// copy records what the venue already did and sizes an empty leg instead:
     /// no base inflow projection for a buy, zero quantity for a sell.
     ///
-    /// - `Buy`:  underlying owed `0`; settlement owed `max(0, p*q)`.
+    /// - `Buy`: underlying owed `0`, settlement owed `max(0, p*q)` for a
+    ///   quantity order or the exact budget for a positive-price volume buy.
+    ///   A non-positive lock holds no settlement for a volume buy.
     /// - `Sell`: underlying owed `q`; settlement owed `max(0, -p*q)`.
     ///
     /// In parallel with the `held` outflow legs the order projects the
@@ -282,130 +284,35 @@ where
         ctx: &PreTradeContext<<Sync as SyncMode>::StorageLockingPolicyFactory>,
         settings: &SpotFundsSettings,
     ) -> Result<ReservationLegs, Reject> {
-        match request.side {
-            Side::Buy => {
-                let buy_price = match request.price {
-                    Some(p) => p,
-                    None => self.compute_buy_with_md(
-                        settings,
-                        request.instrument,
-                        request.account_id,
-                        account_info,
-                    )?,
-                };
-                let (settlement_notional, base_incoming) = match request.trade_amount {
-                    TradeAmount::Quantity(q) => {
-                        let notional = buy_price
-                            .calculate_position_size(q)
-                            .map_err(|_| order_value_calculation_failed_reject(Self::NAME, ""))?;
-                        (notional, q.to_position_size())
-                    }
-                    TradeAmount::Volume(v) => {
-                        // A Volume buy spends `v` of settlement, carrying the
-                        // price sign: positive price pays `v`, negative price
-                        // receives it. The acquired base quantity is `v / |p|`,
-                        // undefined at a zero price: admission rejects such an
-                        // order, while drop copy may not refuse a historical
-                        // event, so its base inflow projection stays empty.
-                        let base_incoming = if buy_price.is_zero() {
-                            if ctx.is_drop_copy() {
-                                PositionSize::ZERO
-                            } else {
-                                return Err(order_value_calculation_failed_reject(
-                                    Self::NAME,
-                                    "price or volume could not be used to evaluate order quantity",
-                                ));
-                            }
-                        } else {
-                            let quantity = v.calculate_quantity(buy_price).map_err(|_| {
-                                order_value_calculation_failed_reject(
-                                    Self::NAME,
-                                    "price or volume could not be used to evaluate order quantity",
-                                )
-                            })?;
-                            quantity.to_position_size()
-                        };
-                        (signed_volume(v, buy_price), base_incoming)
-                    }
-                };
-                Ok(ReservationLegs {
-                    underlying: PositionSize::ZERO,
-                    settlement: non_negative(settlement_notional),
-                    base_incoming,
-                    settlement_incoming: PositionSize::ZERO,
-                    // Buys always persist the lock price so a missing lock on a
-                    // later fill/cancel is treated as a reconciliation error.
-                    lock_price: Some(buy_price),
-                })
-            }
-            Side::Sell => {
-                // Every accepted sell must resolve a price: a Quantity sell
-                // uses its order price or the market-data bundle, rejecting as
-                // unpriceable when neither is present (exactly like the buy
-                // path); a Volume sell needs a price to size the quantity. This
-                // guarantees a recorded lock price the settlement leg can
-                // reconcile against later, and a missing lock on a later
-                // fill/cancel is then a reconciliation error, not a valid
-                // order.
-                let sell_price = match request.price {
-                    Some(p) => p,
-                    None => self.compute_sell_with_md(
-                        settings,
-                        request.instrument,
-                        request.account_id,
-                        account_info,
-                    )?,
-                };
-                let quantity = match request.trade_amount {
-                    TradeAmount::Quantity(q) => q,
-                    // Sizing a Volume sell needs `v / |p|`, undefined at a zero
-                    // price: admission rejects such an order, while drop copy
-                    // may not refuse a historical event, so the sell sizes
-                    // nothing and still records the resolved price as its lock.
-                    TradeAmount::Volume(v) => {
-                        if sell_price.is_zero() {
-                            if ctx.is_drop_copy() {
-                                Quantity::ZERO
-                            } else {
-                                return Err(order_value_calculation_failed_reject(
-                                    Self::NAME,
-                                    "price or volume could not be used to evaluate order quantity",
-                                ));
-                            }
-                        } else {
-                            v.calculate_quantity(sell_price).map_err(|_| {
-                                order_value_calculation_failed_reject(
-                                    Self::NAME,
-                                    "price or volume could not be used to evaluate order quantity",
-                                )
-                            })?
-                        }
-                    }
-                };
-                let notional = sell_price
-                    .calculate_position_size(quantity)
-                    .map_err(|_| order_value_calculation_failed_reject(Self::NAME, ""))?;
-                // Settlement owed = max(0, -p*q): positive only when the sell
-                // price is negative (paying to dispose of the asset). The
-                // mirror projection settlement incoming = max(0, p*q) is the
-                // expected proceeds, positive only for a non-negative price.
-                // The two are mutually exclusive by the price sign.
-                let settlement_owed = non_negative(neg(notional));
-                let settlement_incoming = non_negative(notional);
-                Ok(ReservationLegs {
-                    underlying: quantity.to_position_size(),
-                    settlement: settlement_owed,
-                    base_incoming: PositionSize::ZERO,
-                    settlement_incoming,
-                    // Every accepted sell records its resolved price so the
-                    // fill/cancel path can reconcile the settlement leg. A sell
-                    // execution report arriving without this lock is a
-                    // reconciliation error and blocks the account, symmetric to
-                    // a buy.
-                    lock_price: Some(sell_price),
-                })
-            }
+        let price = match request.price {
+            Some(price) => price,
+            None => match request.side {
+                Side::Buy => self.compute_buy_with_md(
+                    settings,
+                    request.instrument,
+                    request.account_id,
+                    account_info,
+                )?,
+                Side::Sell => self.compute_sell_with_md(
+                    settings,
+                    request.instrument,
+                    request.account_id,
+                    account_info,
+                )?,
+            },
+        };
+        // Only historical events may record a volume at a zero lock.
+        if matches!(request.trade_amount, TradeAmount::Volume(_))
+            && price.is_zero()
+            && !ctx.is_drop_copy()
+        {
+            return Err(order_value_calculation_failed_reject(
+                Self::NAME,
+                QUANTITY_ERROR,
+            ));
         }
+        ReservationLegs::at_price(request.side, request.trade_amount, price)
+            .map_err(|detail| order_value_calculation_failed_reject(Self::NAME, detail))
     }
 
     pub(super) fn perform_pre_trade_check_impl<Order>(
@@ -1186,6 +1093,44 @@ pub(super) struct ReservationLegs {
     pub(super) base_incoming: PositionSize,
     pub(super) settlement_incoming: PositionSize,
     pub(super) lock_price: Option<Price>,
+}
+
+const QUANTITY_ERROR: &str = "price or volume could not be used to evaluate order quantity";
+
+impl ReservationLegs {
+    /// Size both assets at the resolved lock. A zero lock on a volume
+    /// order projects no quantity, as required for drop copy.
+    pub(super) fn at_price(
+        side: Side,
+        amount: TradeAmount,
+        price: Price,
+    ) -> Result<Self, &'static str> {
+        let quantity = match amount {
+            TradeAmount::Quantity(q) => q,
+            TradeAmount::Volume(v) => v.calculate_quantity(price).map_err(|_| QUANTITY_ERROR)?,
+        };
+        let notional = match (side, amount) {
+            (Side::Buy, TradeAmount::Volume(v)) => signed_volume(v, price),
+            _ => price.calculate_position_size(quantity).map_err(|_| "")?,
+        };
+        let units = quantity.to_position_size();
+        Ok(match side {
+            Side::Buy => Self {
+                underlying: PositionSize::ZERO,
+                settlement: non_negative(notional),
+                base_incoming: units,
+                settlement_incoming: PositionSize::ZERO,
+                lock_price: Some(price),
+            },
+            Side::Sell => Self {
+                underlying: units,
+                settlement: non_negative(neg(notional)),
+                base_incoming: PositionSize::ZERO,
+                settlement_incoming: non_negative(notional),
+                lock_price: Some(price),
+            },
+        })
+    }
 }
 
 /// One asset leg to reserve: its `held` outflow and `incoming` inflow amounts.

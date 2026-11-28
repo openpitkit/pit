@@ -156,7 +156,7 @@ export function buildFillReport(
     fill: {
       lock,
       lastTrade: { price: priceStr, quantity: row.qty },
-      remainingReservedQuantity: "0",
+      reservedAmountBefore: TradeAmount.quantity(row.qty),
       isFinal: true,
     },
   };

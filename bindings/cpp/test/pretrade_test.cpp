@@ -1982,7 +1982,8 @@ openpit::model::ExecutionReport SpotFundsCancelReport(
   auto report = SpotFundsReport(account);
   auto& fill = report.fill.emplace();
   fill.lock = std::move(lock);
-  fill.remainingReservedQuantity = remaining;
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(remaining);
   fill.isFinal = true;
   return report;
 }
@@ -2026,6 +2027,32 @@ void SeedSpotFundsLifecycleAccount(const openpit::Engine& engine,
       accountId, openpit::model::Side::Sell,
       openpit::model::TradeAmount::OfQuantity(Quantity::FromString("2")),
       Price::FromString("150"));
+}
+
+TEST(BuiltinPolicy, VolumeFillKeepsUnspentBudgetHeld) {
+  const auto account = openpit::param::AccountId::FromUint64(83023);
+  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+  builder.Add(policies::SpotFundsPolicy{});
+  const auto engine = builder.Build();
+  SeedSpotFundsLifecycleAccount(engine, account);
+  auto order = SpotFundsLifecycleOrder(account);
+  const auto budget = openpit::model::TradeAmount::OfVolume(
+      openpit::param::Volume::FromString("1000"));
+  order.operation->tradeAmount = budget;
+  auto result = engine.ExecutePreTrade(order);
+  ASSERT_TRUE(result.Passed());
+  auto report = SpotFundsReport(account);
+  auto& fill = report.fill.emplace();
+  fill.lock = result.reservation->Lock();
+  result.reservation->Commit();
+  fill.lastTrade =
+      openpit::model::Trade(Price::FromString("80"), Quantity::FromString("5"));
+  fill.reservedAmountBefore = budget;
+  fill.isFinal = false;
+  ASSERT_TRUE(engine.ApplyExecutionReport(report).accountBlocks.empty());
+  const auto cash = AdjustSpotFundsBalances(engine, account, "USD", "0");
+  EXPECT_EQ(cash.held.value().absolute.ToString(), "600");
+  EXPECT_EQ(cash.balance.value().absolute.ToString(), "0");
 }
 
 TEST(EngineConfigure, SpotFundsShortLimitRoundTrip) {
@@ -2072,7 +2099,8 @@ ApplySpotFundsLifecycleFill(const openpit::Engine& engine,
   fill.lock = std::move(lock);
   fill.lastTrade = openpit::model::Trade(Price::FromString("100"),
                                          Quantity::FromString("1"));
-  fill.remainingReservedQuantity = Quantity::FromString("0");
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("1"));
   fill.isFinal = true;
 
   auto report = SpotFundsReport(accountId);
@@ -3286,7 +3314,8 @@ TEST(BuiltinPolicy, SpotFundsAbsentFillLockBlocksAccount) {
   EXPECT_FALSE(fill.lock.has_value());
   fill.lastTrade = openpit::model::Trade(Price::FromString("150"),
                                          Quantity::FromString("2"));
-  fill.remainingReservedQuantity = Quantity::FromString("0");
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("2"));
   fill.isFinal = true;
 
   openpit::model::ExecutionReport report;
@@ -3311,7 +3340,8 @@ TEST(BuiltinPolicy, SpotFundsEmptyFillLockBlocksAccount) {
   EXPECT_TRUE(fill.lock->IsEmpty());
   fill.lastTrade = openpit::model::Trade(Price::FromString("150"),
                                          Quantity::FromString("2"));
-  fill.remainingReservedQuantity = Quantity::FromString("0");
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("2"));
   fill.isFinal = true;
 
   openpit::model::ExecutionReport report;
@@ -3807,7 +3837,8 @@ TEST(BuiltinPolicy, SpotFundsPnlHaltBlocksAndNumericSetRearms) {
   // would omit the account line instead.
   fill.fee = openpit::param::MonetaryAmount(
       openpit::param::Fee::FromString("0.25"), openpit::param::Asset("USD"));
-  fill.remainingReservedQuantity = Quantity::FromString("0");
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("1"));
   fill.isFinal = true;
   fill.lock = std::move(lock);
   openpit::model::ExecutionReport report;
@@ -3892,7 +3923,8 @@ TEST(BuiltinPolicy, SpotFundsPnlBoundsRuntimeBarrierRechecksChangedCurrency) {
   fill.lastTrade = openpit::model::Trade(Price::FromString("100"),
                                          Quantity::FromString("1"));
   fill.fee = fee;
-  fill.remainingReservedQuantity = Quantity::FromString("0");
+  fill.reservedAmountBefore =
+      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("1"));
   fill.isFinal = true;
   openpit::model::ExecutionReport report;
   report.operation = std::move(operation);

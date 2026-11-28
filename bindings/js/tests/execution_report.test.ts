@@ -53,6 +53,20 @@ describe("MonetaryAmount", () => {
   });
 });
 
+describe("ExecutionReportFillDetails reservation", () => {
+  it("distinguishes both typed zeros from absence on clone", () => {
+    const fill = new ExecutionReportFillDetails(new Lock([]));
+    expect(fill.reservedAmountBefore).toBeUndefined();
+    fill.reservedAmountBefore = TradeAmount.volume("0");
+    const copy = fill.clone();
+    fill.reservedAmountBefore = TradeAmount.quantity("0");
+    expect(copy.reservedAmountBefore?.asVolume?.toString()).toBe("0");
+    expect(fill.reservedAmountBefore?.asQuantity?.toString()).toBe("0");
+    fill.reservedAmountBefore = undefined;
+    expect(fill.reservedAmountBefore).toBeUndefined();
+  });
+});
+
 describe("ExecutionReportFillDetails fee", () => {
   it("sets, reads, clones, and clears a typed monetary amount", () => {
     const fill = new ExecutionReportFillDetails(new Lock([]));
@@ -136,13 +150,26 @@ describe("execution-report required fields", () => {
     },
   );
 
+  it("blocks a missing reservation amount before reading the lock", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const result = engine.applyExecutionReport({
+      operation,
+      fill: { isFinal: true },
+    });
+    expect(result.accountBlocks).toHaveLength(1);
+    expect(result.accountBlocks[0]!.code).toBe("MissingRequiredField");
+    expect(result.accountBlocks[0]!.details).toBe(
+      "failed to access field 'fill.reserved_amount_before'",
+    );
+  });
+
   it("lets the core report a missing fill lock instead of throwing ParamError", () => {
     const engine = Engine.builder().builtin(buildSpotFunds()).build();
 
     const result = engine.applyExecutionReport({
       operation,
       fill: {
-        remainingReservedQuantity: "0",
+        reservedAmountBefore: TradeAmount.quantity("0"),
         isFinal: true,
       },
     });

@@ -385,6 +385,31 @@ describe("dry-run surface", () => {
   });
 });
 
+it("keeps the unspent volume held on a partial fill", () => {
+  const engine = makeSpotFundsEngine();
+  const tradeAmount = TradeAmount.volume("1000");
+  const operation = { ...makeOrder().operation!, tradeAmount };
+  const result = engine.executePreTrade({ operation });
+  expect(result.ok).toBe(true);
+  const lock = result.reservation!.lock();
+  result.reservation!.commit();
+  const post = engine.applyExecutionReport({
+    operation,
+    fill: {
+      reservedAmountBefore: tradeAmount,
+      isFinal: false,
+      lock,
+      lastTrade: { price: "80", quantity: "5" },
+    },
+  });
+  expect(post.accountBlocks).toEqual([]);
+  expect(holdings(engine, ACCOUNT, "USD")).toEqual({
+    balance: "99000",
+    held: "600",
+    incoming: "0",
+  });
+});
+
 describe("Spot Funds review with an existing hold", () => {
   it("passes without reserving funds again", () => {
     const engine = makeSpotFundsEngine();
@@ -431,7 +456,11 @@ describe("Spot Funds review with an existing hold", () => {
 
     const cancel = engine.applyExecutionReport({
       operation: order.operation!,
-      fill: { remainingReservedQuantity: "12", isFinal: true, lock },
+      fill: {
+        reservedAmountBefore: TradeAmount.quantity("12"),
+        isFinal: true,
+        lock,
+      },
     });
     expect(cancel.accountBlocks).toEqual([]);
     expect(holdings(engine, ACCOUNT, "USD")).toEqual({
@@ -532,7 +561,11 @@ describe("Spot Funds review with an existing hold", () => {
       expect(holdings(engine, ACCOUNT, "USD")).toEqual(before);
       engine.applyExecutionReport({
         operation: order.operation!,
-        fill: { remainingReservedQuantity: "6", isFinal: true, lock },
+        fill: {
+          reservedAmountBefore: TradeAmount.quantity("6"),
+          isFinal: true,
+          lock,
+        },
       });
       expect(holdings(engine, ACCOUNT, "USD")).toEqual({
         balance: cause === "funds" ? "50000" : "100000",
@@ -567,7 +600,11 @@ describe("Spot Funds review with an existing hold", () => {
     });
     const cancel = engine.applyExecutionReport({
       operation: order.operation!,
-      fill: { remainingReservedQuantity: "12", isFinal: true, lock },
+      fill: {
+        reservedAmountBefore: TradeAmount.quantity("12"),
+        isFinal: true,
+        lock,
+      },
     });
     expect(cancel.accountBlocks).toHaveLength(1);
     expect(cancel.accountBlocks[0]!.code).toBe(RejectCode.MissingRequiredField);

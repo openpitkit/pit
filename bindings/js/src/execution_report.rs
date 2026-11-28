@@ -27,20 +27,21 @@
 //! policies consuming the report.
 
 use openpit::param::{
-    AccountId, Asset, Fee, MonetaryAmount, Pnl, PositionEffect, PositionSide, Quantity, Side, Trade,
+    AccountId, Asset, Fee, MonetaryAmount, Pnl, PositionEffect, PositionSide, Side, Trade,
+    TradeAmount,
 };
 use wasm_bindgen::convert::TryFromJsValue;
 use wasm_bindgen::prelude::*;
 
 use crate::domain::{
     clone_wrapper_value, extract_cloned_wrapper, is_plain_object, parse_asset, read_field,
-    read_optional_bool, resolve_fee, resolve_optional_account_id, resolve_optional_quantity,
-    resolve_pnl, resolve_price, resolve_quantity, FeeLike, OptionalAccountIdLike,
-    OptionalPositionEffectLike, OptionalPositionSideLike, OptionalQuantityLike, OptionalSideLike,
-    PnlLike, PriceLike, QuantityLike,
+    read_optional_bool, resolve_fee, resolve_optional_account_id, resolve_pnl, resolve_price,
+    resolve_quantity, FeeLike, OptionalAccountIdLike, OptionalPositionEffectLike,
+    OptionalPositionSideLike, OptionalSideLike, PnlLike, PriceLike, QuantityLike,
 };
 use crate::error::{make_error, ErrorKind};
 use crate::lock::JsLock;
+use crate::order::{JsTradeAmount, TradeAmountLike};
 use crate::param::enums::{
     resolve_optional_position_effect, resolve_optional_position_side, resolve_optional_side,
 };
@@ -81,43 +82,16 @@ export interface ExecutionReportFillDetailsInit {
   fee?: MonetaryAmount | MonetaryAmountInit;
   lastTrade?: Trade | TradeInit;
   /**
-   * Caller-calculated remainder of the order's pre-trade reservation.
-   *
-   * The engine releases this remainder when the order's final execution report
-   * arrives. It is not the venue-reported remaining order quantity (FIX
-   * `LeavesQty`): never copy venue leaves into it, since a money-sized order's
-   * venue leaves may be a money amount.
-   *
-   * It is always a quantity of the instrument's underlying (base) asset, even
-   * for an order sized by volume (money), never a settlement or money amount.
-   *
-   * For an order sized with `TradeAmount.volume(...)` (money), the reserved
-   * quantity is what the engine sized during pre-trade: volume divided by the
-   * absolute lock price, using the engine's decimal division (zero for a
-   * drop-copy order recorded at a zero price). Do not re-derive it from unspent
-   * volume at fill prices.
-   *
-   * On every execution report, pass max(0, reserved quantity - sum of all fill
-   * quantities recorded for the order so far, including this report's fill).
-   *
-   * - On a non-final report, such as a partial fill, pass the remainder after
-   *   this fill. The engine releases nothing.
-   * - On a final report cancelling a partially filled order, pass the same
-   *   remainder. The engine releases exactly that part of the reservation,
-   *   valued at the lock price, using the same side and price-sign rules as
-   *   when reserving.
-   * - On a final report of an order the venue reports fully filled, pass the
-   *   remainder too. It is zero only once the recorded fills reach or exceed
-   *   the reserved quantity; an order sized by volume can be fully filled while
-   *   its recorded fills stay below the reserved quantity, and the final report
-   *   must carry that remainder for the engine to release it.
-   *
-   * For example, a buy sized at 1000 USD by volume with lock price 100 reserves
-   * 10 units. A partial fill of 6 passes 4 and releases nothing; a later cancel
-   * passes 4 and releases the rest of the reservation (400 USD at the lock
-   * price).
+   * Pass the order's unconsumed reservation before every report. Use
+   * TradeAmount.quantity for max(0, ordered units minus earlier fill
+   * quantities) and TradeAmount.volume for max(0, budget minus the sum of
+   * |price * quantity| over earlier fills). Match the order's kind and exclude
+   * this fill. On a cancel, reject or fee-only report without a fill, pass the
+   * whole open remainder. The engine trusts this value. Overstating it on a
+   * final report can release another order's funds in this slot. Understating
+   * it can leave this order's funds held.
    */
-  remainingReservedQuantity?: Quantity | string | number | bigint;
+  reservedAmountBefore?: TradeAmount;
   isFinal?: boolean;
 }
 
@@ -508,7 +482,7 @@ impl JsFinancialImpact {
 pub struct JsExecutionReportFillDetails {
     last_trade: Option<Trade>,
     fee: Option<MonetaryAmount>,
-    remaining_reserved_quantity: Option<Quantity>,
+    reserved_amount_before: Option<TradeAmount>,
     lock: Option<JsLock>,
     is_final: Option<bool>,
 }
@@ -524,7 +498,7 @@ impl JsExecutionReportFillDetails {
         Self {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: None,
+            reserved_amount_before: None,
             lock: Some(JsLock::from_inner(lock.inner())),
             is_final: None,
         }
@@ -567,65 +541,28 @@ impl JsExecutionReportFillDetails {
         Ok(())
     }
 
-    /// The caller-calculated remainder of the order's pre-trade reservation, or
-    /// `undefined`.
-    ///
-    /// The engine releases this remainder when the order's final execution
-    /// report arrives. It is not the venue-reported remaining order quantity
-    /// (FIX `LeavesQty`): never copy venue leaves into it, since a money-sized
-    /// order's venue leaves may be a money amount.
-    ///
-    /// It is always a quantity of the instrument's underlying (base) asset,
-    /// even for an order sized by volume (money), never a settlement or money
-    /// amount.
-    ///
-    /// For an order sized with `TradeAmount.volume(...)` (money), the reserved
-    /// quantity is what the engine sized during pre-trade: volume divided by
-    /// the absolute lock price, using the engine's decimal division (zero for a
-    /// drop-copy order recorded at a zero price). Do not re-derive it from
-    /// unspent volume at fill prices.
-    ///
-    /// On every execution report, pass max(0, reserved quantity - sum of all
-    /// fill quantities recorded for the order so far, including this report's
-    /// fill).
-    ///
-    /// - On a non-final report, such as a partial fill, pass the remainder
-    ///   after this fill. The engine releases nothing.
-    /// - On a final report cancelling a partially filled order, pass the same
-    ///   remainder. The engine releases exactly that part of the reservation,
-    ///   valued at the lock price, using the same side and price-sign rules as
-    ///   when reserving.
-    /// - On a final report of an order the venue reports fully filled, pass the
-    ///   remainder too. It is zero only once the recorded fills reach or exceed
-    ///   the reserved quantity; an order sized by volume can be fully filled
-    ///   while its recorded fills stay below the reserved quantity, and the
-    ///   final report must carry that remainder for the engine to release it.
-    ///
-    /// For example, a buy sized at 1000 USD by volume with lock price 100
-    /// reserves 10 units. A partial fill of 6 passes 4 and releases nothing; a
-    /// later cancel passes 4 and releases the rest of the reservation (400 USD
-    /// at the lock price).
-    #[wasm_bindgen(getter, js_name = remainingReservedQuantity)]
-    pub fn remaining_reserved_quantity(&self) -> Option<JsQuantity> {
-        self.remaining_reserved_quantity.map(JsQuantity::from_inner)
+    /// Pass the order's unconsumed reservation before every report. Use
+    /// `TradeAmount.quantity` for max(0, ordered units minus earlier fill
+    /// quantities) and `TradeAmount.volume` for max(0, budget minus the sum of
+    /// |price * quantity| over earlier fills). Match the order's kind and
+    /// exclude this fill. On a cancel, reject or fee-only report without a
+    /// fill, pass the whole open remainder. The engine trusts this value.
+    /// Overstating it on a final report can release another order's funds in
+    /// this slot. Understating it can leave this order's funds held.
+    #[wasm_bindgen(getter, js_name = reservedAmountBefore)]
+    pub fn reserved_amount_before(&self) -> Option<JsTradeAmount> {
+        self.reserved_amount_before.map(JsTradeAmount::from_inner)
     }
 
-    /// Sets the caller-calculated reservation remainder.
-    ///
-    /// See the `remainingReservedQuantity` getter for the unit and what to
-    /// pass. Accepts a value object or `DecimalInput`.
+    /// Sets the unconsumed amount immediately before the report.
     ///
     /// # Errors
     ///
-    /// Throws `TypeError` for a wrong value type or a fractional or non-finite
-    /// money number, `RangeError` for an integer beyond the safe range, or
-    /// `ParamError` for an invalid domain value.
-    #[wasm_bindgen(setter, js_name = remainingReservedQuantity)]
-    pub fn set_remaining_reserved_quantity(
-        &mut self,
-        value: OptionalQuantityLike,
-    ) -> Result<(), JsValue> {
-        self.remaining_reserved_quantity = resolve_optional_quantity(value.into())?;
+    /// Throws `TypeError` when a present value is not a `TradeAmount`.
+    #[wasm_bindgen(setter, js_name = reservedAmountBefore)]
+    pub fn set_reserved_amount_before(&mut self, value: TradeAmountLike) -> Result<(), JsValue> {
+        self.reserved_amount_before =
+            crate::resolve_optional_trade_amount(value, "reservedAmountBefore")?;
         Ok(())
     }
 
@@ -697,14 +634,14 @@ impl JsExecutionReportFillDetails {
         let mut fill = Self {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: None,
+            reserved_amount_before: None,
             lock: lock.map(|lock| JsLock::from_inner(lock.inner())),
             is_final: None,
         };
         fill.set_fee(read_field(value, "fee")?.unchecked_into())?;
         fill.set_last_trade(read_field(value, "lastTrade")?.unchecked_into())?;
-        fill.set_remaining_reserved_quantity(
-            read_field(value, "remainingReservedQuantity")?.unchecked_into(),
+        fill.set_reserved_amount_before(
+            read_field(value, "reservedAmountBefore")?.unchecked_into(),
         )?;
         fill.is_final = read_optional_bool(value, "isFinal")?;
         Ok(fill)
@@ -992,9 +929,9 @@ impl JsExecutionReportFillDetails {
         self.fee.clone()
     }
 
-    /// Returns the wrapped remaining reserved quantity.
-    pub(crate) fn remaining_reserved_quantity_inner(&self) -> Option<Quantity> {
-        self.remaining_reserved_quantity
+    /// Returns the reservation before this report.
+    pub(crate) fn reserved_amount_before_inner(&self) -> Option<TradeAmount> {
+        self.reserved_amount_before
     }
 
     /// Returns the wrapped lock payload.
@@ -1113,7 +1050,7 @@ impl JsExecutionReport {
                 ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
                     last_trade: f.last_trade_inner(),
                     fee: f.fee_inner(),
-                    remaining_reserved_quantity: f.remaining_reserved_quantity_inner(),
+                    reserved_amount_before: f.reserved_amount_before_inner(),
                     lock: f.lock_inner(),
                     is_final: f.is_final_inner(),
                 }))

@@ -32,7 +32,7 @@ use openpit::{
     HasAccountAdjustmentIncoming, HasAccountAdjustmentIncomingLowerBound,
     HasAccountAdjustmentIncomingUpperBound, HasAccountId, HasBalanceAsset,
     HasExecutionReportFillFee, HasExecutionReportIsFinal, HasExecutionReportLastTrade,
-    HasInstrument, HasPreTradeLock, HasRemainingReservedQuantity, HasSide, Instrument, LocalSync,
+    HasInstrument, HasPreTradeLock, HasReservedAmountBefore, HasSide, Instrument, LocalSync,
     MarketDataBuilder, MarketDataError, MarketDataService, OrderOperation, PushForError, Quote,
     QuoteResolution, QuoteTtl, RegistrationError, RequestFieldAccessError, SpotFundsMarketData,
     SpotFundsOverride, SpotFundsOverrideTarget, SpotFundsPricingSource, UnknownInstrumentId,
@@ -651,7 +651,7 @@ struct SfTestReport {
     account_id: AccountId,
     side: Side,
     last_trade: Option<Trade>,
-    remaining_reserved_quantity: Quantity,
+    reserved_amount_before: TradeAmount,
     is_final: bool,
     lock: PreTradeLock,
 }
@@ -681,9 +681,9 @@ impl HasExecutionReportFillFee for SfTestReport {
         Ok(None)
     }
 }
-impl HasRemainingReservedQuantity for SfTestReport {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
-        Ok(self.remaining_reserved_quantity)
+impl HasReservedAmountBefore for SfTestReport {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        Ok(self.reserved_amount_before)
     }
 }
 impl HasExecutionReportIsFinal for SfTestReport {

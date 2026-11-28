@@ -10,8 +10,10 @@ slippage_bps: 0
 Every feature of the runner in one table: all five actions, global / account- /
 group-addressed market data (each resolution path is taken by a market order),
 quantity- and volume-denominated orders, market and limit orders, and a buy
-**and** a sell of each kind. `slippage_bps = 0`, so a market order reserves
-exactly `qty * mark`.
+**and** a sell of each kind. `slippage_bps = 0`, so a market order reserves the
+quantity at the mark or the specified volume. Only quantity orders have `FILL`
+rows. Each sends the fill quantity as the reservation before the final trade,
+leaving zero to release. Volume fills are not modelled.
 
 Marks: `alice` reads an account-addressed `100`, `bob` the global `150`, and the
 `desk` group (`carol`, `dave`) a group-addressed `120`. Seeds dwarf every

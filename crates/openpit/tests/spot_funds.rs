@@ -41,8 +41,8 @@ use openpit::{
     HasAccountAdjustmentIncoming, HasAccountAdjustmentIncomingLowerBound,
     HasAccountAdjustmentIncomingUpperBound, HasAccountId, HasAlreadyHeld, HasBalanceAsset,
     HasConfirmed, HasExecutionReportFillFee, HasExecutionReportIsFinal,
-    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasRemainingReservedQuantity,
-    HasSide, Instrument, Mutations, OrderOperation, OrderReview, OutcomeAmount, ReadyEngineBuilder,
+    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasReservedAmountBefore, HasSide,
+    Instrument, Mutations, OrderOperation, OrderReview, OutcomeAmount, ReadyEngineBuilder,
     RequestFieldAccessError, SpotFundsMarketData, StorageBuilder, SyncMode, WithOrderOperation,
     WithOrderReview,
 };
@@ -84,7 +84,7 @@ struct TestReport {
     side: Side,
     last_trade: Option<Trade>,
     fee: Option<MonetaryAmount>,
-    remaining_reserved_quantity: Quantity,
+    reserved_amount_before: TradeAmount,
     is_final: bool,
     lock: PreTradeLock,
 }
@@ -119,9 +119,9 @@ impl HasExecutionReportFillFee for TestReport {
     }
 }
 
-impl HasRemainingReservedQuantity for TestReport {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
-        Ok(self.remaining_reserved_quantity)
+impl HasReservedAmountBefore for TestReport {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        Ok(self.reserved_amount_before)
     }
 }
 
@@ -281,7 +281,7 @@ fn make_report(
     instrument: Instrument,
     side: Side,
     last_trade: Option<Trade>,
-    remaining_reserved_quantity: Quantity,
+    reserved_amount_before: TradeAmount,
     is_final: bool,
     order_price: Option<Price>,
 ) -> TestReport {
@@ -294,7 +294,7 @@ fn make_report(
         side,
         last_trade,
         fee: None,
-        remaining_reserved_quantity,
+        reserved_amount_before,
         is_final,
         lock,
     }
@@ -493,7 +493,7 @@ fn buy_limit_full_fill_reduces_settlement_and_credits_underlying() {
         .expect("pre-trade must accept");
     reservation.commit();
 
-    // Final fill: 10 @ 200, remaining reserved quantity = 0.
+    // Final fill: 10 @ 200, reserved amount before = 10.
     // Consumes 2000 from held; credits 10 AAPL.
     let report = make_report(
         aapl_usd.clone(),
@@ -502,7 +502,7 @@ fn buy_limit_full_fill_reduces_settlement_and_credits_underlying() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(px("200")),
     );
@@ -996,7 +996,7 @@ fn cancel_with_leftover_releases_unfilled_held() {
     // Init: USD = 10000.
     // Reserve Buy 10 @ 200 → held = 2000, available = 8000.
     // Partial fill 4 @ 200: consume 800 from held → held = 1200; AAPL available
-    // = 4. Cancel with remaining reserved quantity 6: release 6 * 200 = 1200,
+    // = 4. Cancel with reserved amount before 6: release 6 * 200 = 1200,
     // leaving held = 0 and available = 8000 + 1200 = 9200.
     let engine = build_engine();
     seed(&engine, "USD", "10000");
@@ -1021,17 +1021,17 @@ fn cancel_with_leftover_releases_unfilled_held() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(px("200")),
     ));
 
-    // Final cancel: remaining reserved quantity = 6, no new trade.
+    // Final cancel: reserved amount before = 6, no new trade.
     engine.apply_execution_report(&make_report(
         aapl_usd.clone(),
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(px("200")),
     ));
@@ -1771,7 +1771,7 @@ fn rejected_batch_does_not_leak_force_set_pnl_into_first_realization() {
             price: px("130"),
             quantity: qty("4"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("4")),
         true,
         Some(px("130")),
     ));
@@ -1818,7 +1818,7 @@ fn fill_with_fee(
             quantity: qty(quantity),
         }),
         fee: Some(fee),
-        remaining_reserved_quantity: qty("0"),
+        reserved_amount_before: TradeAmount::Quantity(qty(quantity)),
         is_final: true,
         lock: PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, price)]),
     }
@@ -2419,7 +2419,7 @@ fn review_cancel_report(lock: &PreTradeLock) -> TestReport {
             instr("AAPL", "USD"),
             Side::Buy,
             None,
-            qty(REVIEW_QUANTITY),
+            TradeAmount::Quantity(qty(REVIEW_QUANTITY)),
             true,
             None,
         )

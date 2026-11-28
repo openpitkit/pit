@@ -187,9 +187,6 @@ FillReport BuildFillReport(const Row &row, param::AccountId acc,
     throw BuildError("pnl \"" + row.pnl + "\": " + err.what());
   }
 
-  const param::Quantity remainingReservedQuantity =
-      param::Quantity::FromString("0");
-
   // The fill carries the pre-trade lock that ties it back to the reservation
   // the matching ORDER committed: one entry under the default policy group.
   openpit::pretrade::PreTradeLock lock;
@@ -210,7 +207,7 @@ FillReport BuildFillReport(const Row &row, param::AccountId acc,
 
   model::Fill fill;
   fill.lastTrade = model::Trade(price, qty);
-  fill.remainingReservedQuantity = remainingReservedQuantity;
+  fill.reservedAmountBefore = model::TradeAmount::OfQuantity(qty);
   fill.isFinal = true;
 
   model::ExecutionReport report;

@@ -139,6 +139,11 @@ enum FillQuantity {
 enum TradePrice {
     AtLock,
     Other(Price),
+    // Keep every projected remainder exact, including after a partial fill.
+    Exact {
+        quantity_price: Price,
+        half_locks: i64,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -155,8 +160,8 @@ enum Profile {
 // is open.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Exclusion {
-    // Orders whose derived quantity, a volume order's v/p or a boundary
-    // order's quotient, is rounded; an exact one stays in.
+    // Volume orders, their remainders and boundary orders must all
+    // project to exact quantities.
     InexactQuantities,
     NegativePriceBuys,
 }
@@ -256,17 +261,26 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
         ]
         .boxed(),
     };
+    // An exact initial V / |L| alone cannot ensure that (V - cost) / |L|
+    // terminates. Generate volume prices in signed half-lock increments in
+    // the exact domain. Keep independent prices for quantity orders.
+    let other_price = if exclusions.contains(&Exclusion::InexactQuantities) {
+        (order_price(), -4i64..=4)
+            .prop_map(|(quantity_price, half_locks)| TradePrice::Exact {
+                quantity_price,
+                half_locks,
+            })
+            .boxed()
+    } else {
+        order_price().prop_map(TradePrice::Other).boxed()
+    };
     let (trade_price, fill_fee) = match profile {
         Profile::ExactExecution => (
             Just(TradePrice::AtLock).boxed(),
             Just(None::<MonetaryAmount>).boxed(),
         ),
         Profile::Arbitrary | Profile::WithinQuantity => (
-            prop_oneof![
-                Just(TradePrice::AtLock),
-                order_price().prop_map(TradePrice::Other)
-            ]
-            .boxed(),
+            prop_oneof![Just(TradePrice::AtLock), other_price].boxed(),
             prop::option::of(fee()).boxed(),
         ),
     };
@@ -401,9 +415,14 @@ struct OpenOrder {
     instrument: Instrument,
     side: Side,
     lock: Price,
-    remaining: Quantity,
     amount: TradeAmount,
     filled: bool,
+}
+
+impl OpenOrder {
+    fn steps(&self, amount: TradeAmount) -> [Step; 2] {
+        order_steps(self.side, &self.instrument, amount, self.lock).expect("admitted")
+    }
 }
 
 struct Admission {
@@ -477,15 +496,6 @@ fn actual_entries(rejects: Rejects) -> (Entries, Option<PolicyPreTradeResult>) {
     (Err(entries), result)
 }
 
-// One leg of a fill or a release, priced in full: `settle` drains only the
-// positive part of held and incoming, so held -= covered, available +=
-// covered + flow, incoming -= covered drain.
-struct Leg {
-    consumed: PositionSize,
-    flow: PositionSize,
-    drained: PositionSize,
-}
-
 #[derive(Clone)]
 struct Model {
     mode: SpotFundsLimitMode,
@@ -502,8 +512,7 @@ impl Model {
 
     fn admit(&self, order: &TestOrder) -> Result<Admission, RejectCode> {
         let price = order.price.expect("model orders carry a price");
-        let (quantity, steps) =
-            order_steps(order.side, &order.instrument, order.trade_amount, price)?;
+        let steps = order_steps(order.side, &order.instrument, order.trade_amount, price)?;
         // A sale that opens a short with negative free funds is restricted,
         // but its underlying hold then exceeds what the account can spend,
         // which the funds gate meets first; no verdict here depends on it.
@@ -586,7 +595,6 @@ impl Model {
                 instrument: order.instrument.clone(),
                 side: order.side,
                 lock: price,
-                remaining: quantity,
                 amount: order.trade_amount,
                 filled: false,
             },
@@ -600,12 +608,8 @@ impl Model {
         self.open.push(admission.order);
     }
 
-    fn trade(&mut self, order: &OpenOrder, quantity: Quantity, price: Price) {
+    fn trade(&mut self, order: &OpenOrder, quantity: Quantity, price: Price, after: TradeAmount) {
         let filled = quantity.to_position_size();
-        let at_lock = order
-            .lock
-            .calculate_position_size(quantity)
-            .expect("lock notional");
         let paid = price
             .calculate_position_size(quantity)
             .expect("trade notional");
@@ -674,33 +678,25 @@ impl Model {
         } else {
             paid
         };
-        let (underlying, settlement) = match order.side {
-            Side::Buy => (
-                Leg {
-                    consumed: PositionSize::ZERO,
-                    flow: filled,
-                    drained: filled,
-                },
-                Leg {
-                    consumed: at_lock.max(PositionSize::ZERO),
-                    flow: -paid,
-                    drained: PositionSize::ZERO,
-                },
-            ),
-            Side::Sell => (
-                Leg {
-                    consumed: filled,
-                    flow: -filled,
-                    drained: PositionSize::ZERO,
-                },
-                Leg {
-                    consumed: (-at_lock).max(PositionSize::ZERO),
-                    flow: paid,
-                    drained: at_lock.max(PositionSize::ZERO),
-                },
-            ),
+        let (base_flow, cash_flow) = match order.side {
+            Side::Buy => (filled, -paid),
+            Side::Sell => (-filled, paid),
         };
-        self.settle(order, underlying, settlement);
+        let steps = match order.amount {
+            TradeAmount::Quantity(_) => order.steps(TradeAmount::Quantity(quantity)),
+            TradeAmount::Volume(_) => {
+                let mut steps = order.steps(order.amount);
+                for (start, end) in steps.iter_mut().zip(order.steps(after)) {
+                    start.held = start.held.checked_sub(end.held).expect("held consumed");
+                    start.incoming = start
+                        .incoming
+                        .checked_sub(end.incoming)
+                        .expect("incoming drained");
+                }
+                steps
+            }
+        };
+        self.settle(order, steps, base_flow, cash_flow);
         for (currency, amount) in released {
             let slot = self
                 .slots
@@ -710,39 +706,13 @@ impl Model {
         }
     }
 
-    fn release(&mut self, order: &OpenOrder, quantity: Quantity) {
-        let released = quantity.to_position_size();
-        let at_lock = order
-            .lock
-            .calculate_position_size(quantity)
-            .expect("lock notional");
-        let (underlying, settlement) = match order.side {
-            Side::Buy => (
-                Leg {
-                    consumed: PositionSize::ZERO,
-                    flow: PositionSize::ZERO,
-                    drained: released,
-                },
-                Leg {
-                    consumed: at_lock.max(PositionSize::ZERO),
-                    flow: PositionSize::ZERO,
-                    drained: PositionSize::ZERO,
-                },
-            ),
-            Side::Sell => (
-                Leg {
-                    consumed: released,
-                    flow: PositionSize::ZERO,
-                    drained: PositionSize::ZERO,
-                },
-                Leg {
-                    consumed: (-at_lock).max(PositionSize::ZERO),
-                    flow: PositionSize::ZERO,
-                    drained: at_lock.max(PositionSize::ZERO),
-                },
-            ),
-        };
-        self.settle(order, underlying, settlement);
+    fn release(&mut self, order: &OpenOrder) {
+        self.settle(
+            order,
+            order.steps(order.amount),
+            PositionSize::ZERO,
+            PositionSize::ZERO,
+        );
     }
 
     // The exact inverse of admitting a full, unfilled order: its steps come
@@ -750,8 +720,7 @@ impl Model {
     // at zero, so a share another order's over-fill already drained leaves the
     // field negative, as the policy's own rerun reconstruction does.
     fn unadmit(&mut self, order: &OpenOrder) {
-        let (_, steps) = order_steps(order.side, &order.instrument, order.amount, order.lock)
-            .expect("an admitted order has steps");
+        let steps = order.steps(order.amount);
         for step in steps {
             let slot = self
                 .slots
@@ -768,8 +737,7 @@ impl Model {
     // value before that step when negative, zero otherwise. `before` holds
     // the slots as they were before the order.
     fn roll_back_hold(&mut self, order: &OpenOrder, before: &HashMap<Asset, Slot>) {
-        let (_, steps) = order_steps(order.side, &order.instrument, order.amount, order.lock)
-            .expect("an admitted order has steps");
+        let steps = order.steps(order.amount);
         let mut current = before.clone();
         let mut floors = Vec::new();
         for step in &steps {
@@ -805,21 +773,26 @@ impl Model {
     }
 
     // The outflow side moves first: a buy's settlement, a sell's underlying.
-    fn settle(&mut self, order: &OpenOrder, underlying: Leg, settlement: Leg) {
-        let underlying = (order.instrument.underlying_asset(), underlying);
-        let settlement = (order.instrument.settlement_asset(), settlement);
-        let legs = match order.side {
-            Side::Buy => [settlement, underlying],
-            Side::Sell => [underlying, settlement],
+    fn settle(
+        &mut self,
+        order: &OpenOrder,
+        steps: [Step; 2],
+        base: PositionSize,
+        cash: PositionSize,
+    ) {
+        let flows = match order.side {
+            Side::Buy => [cash, base],
+            Side::Sell => [base, cash],
         };
-        for (asset, leg) in legs {
+        for (leg, flow) in steps.into_iter().zip(flows) {
+            let asset = leg.asset;
             let slot = self
                 .slots
                 .entry((order.account_id, asset.clone()))
                 .or_insert(Slot::ZERO);
-            let consumed = leg.consumed.min(slot.held.max(PositionSize::ZERO));
-            let drained = leg.drained.min(slot.incoming.max(PositionSize::ZERO));
-            let credit = consumed.checked_add(leg.flow).expect("available credit");
+            let consumed = leg.held.min(slot.held.max(PositionSize::ZERO));
+            let drained = leg.incoming.min(slot.incoming.max(PositionSize::ZERO));
+            let credit = consumed.checked_add(flow).expect("available credit");
             slot.held = slot.held.checked_sub(consumed).expect("held");
             slot.available = slot.available.checked_add(credit).expect("available");
             slot.incoming = slot.incoming.checked_sub(drained).expect("incoming");
@@ -841,13 +814,13 @@ impl Model {
 }
 
 // The reservation steps of a priced order in step order, settlement first
-// for a buy and the underlying first for a sell, and the order quantity.
+// for a buy and the underlying first for a sell.
 fn order_steps(
     side: Side,
     instrument: &Instrument,
     amount: TradeAmount,
     price: Price,
-) -> Result<(Quantity, [Step; 2]), RejectCode> {
+) -> Result<[Step; 2], RejectCode> {
     let quantity = match amount {
         TradeAmount::Quantity(quantity) => quantity,
         TradeAmount::Volume(_) if price.is_zero() => {
@@ -897,7 +870,7 @@ fn order_steps(
             },
         ],
     };
-    Ok((quantity, steps))
+    Ok(steps)
 }
 
 // Exact or rejected: the inverse operation must give back each operand.
@@ -987,7 +960,7 @@ fn share(remaining: Quantity, percent: i64) -> Quantity {
 
 // Whether `volume` at `price` derives its quantity without rounding.
 fn is_exact(volume: Volume, price: Price) -> bool {
-    if price.is_zero() {
+    if volume.is_zero() || price.is_zero() {
         return true;
     }
     let quantity = volume.calculate_quantity(price).expect("derived quantity");
@@ -1330,13 +1303,14 @@ impl Runner {
         step: usize,
     ) -> Result<(), TestCaseError> {
         let open = self.model.open[index].clone();
+        let remaining = match open.amount {
+            TradeAmount::Quantity(q) => q,
+            TradeAmount::Volume(v) => v.calculate_quantity(open.lock).expect("remaining units"),
+        };
         let filled = match quantity {
-            FillQuantity::Full => open.remaining,
-            FillQuantity::Partial(percent) => share(open.remaining, percent),
-            FillQuantity::Over(extra) => open
-                .remaining
-                .checked_add(extra)
-                .expect("over-fill quantity"),
+            FillQuantity::Full => remaining,
+            FillQuantity::Partial(percent) => share(remaining, percent),
+            FillQuantity::Over(extra) => remaining.checked_add(extra).expect("over-fill quantity"),
         };
         if filled.is_zero() {
             return Ok(());
@@ -1344,11 +1318,33 @@ impl Runner {
         let price = match price {
             TradePrice::AtLock => open.lock,
             TradePrice::Other(price) => price,
+            TradePrice::Exact {
+                quantity_price,
+                half_locks,
+            } => match open.amount {
+                TradeAmount::Quantity(_) => quantity_price,
+                TradeAmount::Volume(_) => open
+                    .lock
+                    .checked_mul_i64(half_locks)
+                    .and_then(|price| price.checked_div_i64(2))
+                    .expect("exact fill price"),
+            },
         };
-        let remainder = if filled < open.remaining {
-            open.remaining.checked_sub(filled).expect("remainder")
-        } else {
-            Quantity::ZERO
+        let remainder = match open.amount {
+            TradeAmount::Quantity(q) => {
+                TradeAmount::Quantity(q.checked_sub(q.min(filled)).unwrap())
+            }
+            TradeAmount::Volume(v) => {
+                let cost = filled.calculate_volume(price).unwrap();
+                let unspent = v.checked_sub(v.min(cost)).unwrap();
+                prop_assert!(
+                    !self.excludes(unspent, open.lock),
+                    "inexact volume remainder {} at {}",
+                    unspent,
+                    open.lock
+                );
+                TradeAmount::Volume(unspent)
+            }
         };
         let mut report = make_report(
             open.account_id,
@@ -1358,26 +1354,24 @@ impl Runner {
                 price,
                 quantity: filled,
             }),
-            if is_final { remainder } else { Quantity::ZERO },
+            open.amount,
             is_final,
             Some(pre_trade_lock(open.lock)),
         );
         report.fee = fee.cloned();
         self.report(&report, step)?;
-        self.model.trade(&open, filled, price);
+        self.model.trade(&open, filled, price, remainder);
+        self.model.open[index].amount = remainder;
         if let Some(fee) = fee {
             self.model.fee(open.account_id, fee);
         }
-        if !is_final {
-            self.model.open[index].remaining = remainder;
+        if is_final {
+            let rest = self.model.open.remove(index);
+            self.model.release(&rest);
+        } else {
             self.model.open[index].filled = true;
-            return Ok(());
         }
-        self.model.open.remove(index);
-        if !remainder.is_zero() {
-            self.model.release(&open, remainder);
-        }
-        Ok(())
+        self.assert_isolation(&open, step)
     }
 
     // Holds a plainly admitted order, fills another open order at its lock
@@ -1439,13 +1433,30 @@ impl Runner {
             open.instrument.clone(),
             open.side,
             None,
-            open.remaining,
+            open.amount,
             true,
             Some(pre_trade_lock(open.lock)),
         );
         self.report(&report, step)?;
-        if !open.remaining.is_zero() {
-            self.model.release(&open, open.remaining);
+        self.model.release(&open);
+        self.assert_isolation(&open, step)
+    }
+
+    // Check both touched buckets immediately, even during a temporary hold.
+    // The model debits only this order's projected legs. Earlier quantity
+    // overfills can already have depleted a shared bucket.
+    fn assert_isolation(&self, order: &OpenOrder, step: usize) -> Result<(), TestCaseError> {
+        for leg in order.steps(order.amount) {
+            let key = (order.account_id, leg.asset);
+            let actual = self.holdings(&key);
+            let expected = self.model.slot(&key);
+            prop_assert_eq!(
+                (actual.held(), actual.incoming()),
+                (expected.held, expected.incoming),
+                "shared reservation changed for {} at step {}",
+                key.1,
+                step
+            );
         }
         Ok(())
     }
@@ -1894,7 +1905,7 @@ proptest! {
                         let _ = mutations.commit_all();
                         let report = make_report(acc, instr("AAPL", "USD"), Side::Buy,
                             Some(Trade { price: px("1"), quantity: qty(&amount.to_string()) }),
-                            Quantity::ZERO, true, Some(pre_trade_lock(px("1"))));
+                            TradeAmount::Quantity(qty(&amount.to_string())), true, Some(pre_trade_lock(px("1"))));
                         prop_assert!(report_blocks(&policy, &report).is_empty());
                         usd -= amount - cover;
                         owned += amount;
@@ -1927,7 +1938,7 @@ proptest! {
                     let final_report = cancel || fill == open[i];
                     let report = make_report(acc, instr("AAPL", "USD"), Side::Sell,
                         (!cancel).then(|| Trade { price: px("1"), quantity: qty(&fill.to_string()) }),
-                        if cancel { qty(&open[i].to_string()) } else { Quantity::ZERO },
+                        TradeAmount::Quantity(qty(&open[i].to_string())),
                         final_report, Some(pre_trade_lock(px("1"))));
                     prop_assert!(report_blocks(&policy, &report).is_empty());
                     let drained = if cancel { open[i] } else { fill };
@@ -1954,6 +1965,60 @@ proptest! {
             // Every open sale filling in full still stays within the depth.
             prop_assert!(owned - open.iter().sum::<i64>() >= -depth);
         }
+    }
+
+    // Subtract the active order's own projection after every report. What
+    // remains must be exactly the other order, for either price sign.
+    #[test]
+    fn volume_reports_preserve_other_orders(
+        sell in any::<bool>(), negative in any::<bool>(), execution in -200i64..=200,
+        units in 1i64..=15, final_fill in any::<bool>()
+    ) {
+        let case = Case {
+            mode: SpotFundsLimitMode::Enforce,
+            slots: [(ps("10000"), None); 6],
+            ops: Vec::new(), exclusions: &[],
+        };
+        let mut runner = Runner::new(&case);
+        let side = if sell { Side::Sell } else { Side::Buy };
+        let price = if negative { px("-100") } else { px("100") };
+        let order = make_order(
+            account(ACCOUNTS[0]), instr("AAPL", "USD"), side,
+            TradeAmount::Volume(vol("1000")), Some(price),
+        );
+        runner.order(&order, true, 0)?;
+        runner.order(&order, true, 1)?;
+        prop_assert_eq!(runner.model.open.len(), 2);
+        let other = runner.model.open[1].clone();
+        let quantity = if units <= 10 {
+            FillQuantity::Partial(units * 10)
+        } else {
+            FillQuantity::Over(qty(&(units - 10).to_string()))
+        };
+        let check_other = |runner: &Runner, unspent: i64| -> Result<(), TestCaseError> {
+            let own = other.steps(TradeAmount::Volume(vol(&unspent.to_string())));
+            for (protected, current) in other.steps(other.amount).into_iter().zip(own) {
+                let actual = runner.holdings(&(other.account_id, protected.asset.clone()));
+                prop_assert_eq!(
+                    actual.held().checked_sub(current.held).unwrap(), protected.held,
+                    "other order held changed in {}", protected.asset
+                );
+                prop_assert_eq!(
+                    actual.incoming().checked_sub(current.incoming).unwrap(), protected.incoming,
+                    "other order incoming changed in {}", protected.asset
+                );
+            }
+            Ok(())
+        };
+        let fill_price = TradePrice::Other(px(&execution.to_string()));
+        runner.fill(0, quantity, fill_price, None, final_fill, 2)?;
+        if !final_fill {
+            check_other(&runner, (1000 - units * execution.abs()).max(0))?;
+            runner.cancel(0, 3)?;
+        }
+        check_other(&runner, 0)?;
+        runner.cancel(0, 4)?;
+        runner.assert_released()?;
     }
 
     // Over arbitrary sequences the dry run equals the real check, the
@@ -2004,8 +2069,7 @@ proptest! {
     }
 
     // Leaves out orders whose derived quantity is a rounded quotient, which
-    // leave held behind once every order is final: a volume buy releases
-    // lock price times the rounded v/p, not the held volume; a reservation
+    // can leave held behind once every order is final. A reservation
     // write rounds and its rollback misses the slot; reservations sharing a
     // slot round on the way in but each release subtracts its exact amount.
     // An exact volume or boundary quantity stays in. The exclusion is
@@ -2021,6 +2085,7 @@ proptest! {
 #[test]
 fn is_exact_tells_rounded_quotients_from_exact_ones() {
     for (volume, price, exact) in [
+        ("0.0000", "0.55", true),
         ("1", "3", false),
         ("1", "0.75", false),
         // Terminates but needs 30 fractional digits, and the rounded quotient

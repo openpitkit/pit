@@ -76,7 +76,7 @@ pub use core::{
     HasExecutionReportPositionEffect, HasExecutionReportPositionSide, HasFee, HasInstrument,
     HasOrderCollateralAsset, HasOrderLeverage, HasOrderPositionSide, HasOrderPrice, HasPnl,
     HasPositionInstrument, HasPositionMode, HasPreTradeLock, HasReduceOnly,
-    HasRemainingReservedQuantity, HasSide, HasTradeAmount, Instrument, InstrumentId, Mutation,
+    HasReservedAmountBefore, HasSide, HasTradeAmount, Instrument, InstrumentId, Mutation,
     Mutations, OperationSnapshot, OrderMargin, OrderOperation, OrderPosition, OrderReview,
     OutcomeAmount, PnlHaltReason, PnlOutcome, PnlOutcomeAmount, PnlState, ReferenceBook,
     ReferenceBookRegistrationError, RequestFieldAccessError, SharedOperationSnapshot,

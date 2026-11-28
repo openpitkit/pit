@@ -1424,7 +1424,7 @@ def test_example_wiki_pre_trade_lock_persistence() -> None:
                 price=openpit.param.Price("200"),
                 quantity=openpit.param.Quantity("10"),
             ),
-            remaining_reserved_quantity=openpit.param.Quantity("0"),
+            reserved_amount_before=openpit.param.TradeAmount.quantity("10"),
             lock=restored,
             is_final=True,
         ),

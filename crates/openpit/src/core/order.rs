@@ -23,7 +23,7 @@ use crate::{
     HasExecutionReportIsFinal, HasExecutionReportLastTrade, HasExecutionReportPositionEffect,
     HasExecutionReportPositionSide, HasFee, HasInstrument, HasOrderCollateralAsset,
     HasOrderLeverage, HasOrderPositionSide, HasOrderPrice, HasPnl, HasPreTradeLock, HasReduceOnly,
-    HasRemainingReservedQuantity, HasSide, HasTradeAmount, Instrument, RequestFieldAccessError,
+    HasReservedAmountBefore, HasSide, HasTradeAmount, Instrument, RequestFieldAccessError,
 };
 
 // -----------------------------------------------------------------------------
@@ -85,7 +85,7 @@ impl_request_has_field_passthrough!(
     HasAutoBorrow, auto_borrow, bool;
     HasPnl, pnl, crate::param::Pnl;
     HasFee, fee, crate::param::Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, crate::param::Quantity;
+    HasReservedAmountBefore, reserved_amount_before, crate::param::TradeAmount;
     HasPreTradeLock, lock, crate::pretrade::PreTradeLock;
     HasOrderPositionSide, position_side, Option<PositionSide>;
     HasOrderLeverage, leverage, Option<Leverage>;
@@ -121,7 +121,7 @@ impl_request_has_field_passthrough!(
     HasAutoBorrow, auto_borrow, bool;
     HasPnl, pnl, crate::param::Pnl;
     HasFee, fee, crate::param::Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, crate::param::Quantity;
+    HasReservedAmountBefore, reserved_amount_before, crate::param::TradeAmount;
     HasPreTradeLock, lock, crate::pretrade::PreTradeLock;
     HasOrderLeverage, leverage, Option<Leverage>;
     HasOrderCollateralAsset, collateral_asset, Option<&Asset>;
@@ -236,7 +236,7 @@ impl_request_has_field_passthrough!(
     HasAlreadyHeld, already_held, bool;
     HasPnl, pnl, crate::param::Pnl;
     HasFee, fee, crate::param::Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, crate::param::Quantity;
+    HasReservedAmountBefore, reserved_amount_before, crate::param::TradeAmount;
     HasPreTradeLock, lock, crate::pretrade::PreTradeLock;
     HasExecutionReportLastTrade, last_trade, Option<crate::param::Trade>;
     HasExecutionReportIsFinal, is_final, bool;
@@ -294,7 +294,7 @@ impl_request_has_field_passthrough!(
     HasAutoBorrow, auto_borrow, bool;
     HasPnl, pnl, crate::param::Pnl;
     HasFee, fee, crate::param::Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, crate::param::Quantity;
+    HasReservedAmountBefore, reserved_amount_before, crate::param::TradeAmount;
     HasPreTradeLock, lock, crate::pretrade::PreTradeLock;
     HasOrderLeverage, leverage, Option<Leverage>;
     HasOrderCollateralAsset, collateral_asset, Option<&Asset>;

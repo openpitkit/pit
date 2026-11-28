@@ -65,7 +65,7 @@ fn trade(policy: &TestPolicy, order: &TestOrder) -> crate::pretrade::PostTradeRe
         order.instrument.clone(),
         order.side,
         Some(Trade { price, quantity }),
-        Quantity::ZERO,
+        TradeAmount::Quantity(quantity),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,

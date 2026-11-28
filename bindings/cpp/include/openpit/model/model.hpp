@@ -337,8 +337,9 @@ class TradeAmount {
         return TradeAmount(::openpit::detail::FromNative<param::Volume>(
             OpenPitParamVolume{raw.value}));
       case OPENPIT_PARAM_TRADE_AMOUNT_KIND_NOT_SET:
-      default:
         return std::nullopt;
+      default:
+        throw ::openpit::Error("invalid trade amount kind");
     }
   }
 
@@ -721,42 +722,15 @@ struct Fill {
   std::optional<Trade> lastTrade{};
   // Structured fee amount and currency reported for this fill.
   std::optional<param::MonetaryAmount> fee{};
-  // Caller-calculated remainder of the order's pre-trade reservation.
-  //
-  // The engine releases this remainder when the order's final execution report
-  // arrives. It is not the venue-reported remaining order quantity (FIX
-  // `LeavesQty`): never copy venue leaves into it, since a money-sized order's
-  // venue leaves may be a money amount.
-  //
-  // It is always a quantity of the instrument's underlying (base) asset, even
-  // for an order sized by volume (money), never a settlement or money amount.
-  //
-  // For an order sized with TradeAmount::OfVolume(...) (money), the reserved
-  // quantity is what the engine sized during pre-trade: volume divided by the
-  // absolute lock price, using the engine's decimal division (zero for a
-  // drop-copy order recorded at a zero price). Do not re-derive it from unspent
-  // volume at fill prices.
-  //
-  // On every execution report, pass max(0, reserved quantity - sum of all fill
-  // quantities recorded for the order so far, including this report's fill).
-  //
-  // - On a non-final report, such as a partial fill, pass the remainder after
-  //   this fill. The engine releases nothing.
-  // - On a final report cancelling a partially filled order, pass the same
-  //   remainder. The engine releases exactly that part of the reservation,
-  //   valued at the lock price, using the same side and price-sign rules as
-  //   when reserving.
-  // - On a final report of an order the venue reports fully filled, pass the
-  //   remainder too. It is zero only once the recorded fills reach or exceed
-  //   the reserved quantity; an order sized by volume can be fully filled while
-  //   its recorded fills stay below the reserved quantity, and the final report
-  //   must carry that remainder for the engine to release it.
-  //
-  // For example, a buy sized at 1000 USD by volume with lock price 100 reserves
-  // 10 units. A partial fill of 6 passes 4 and releases nothing; a later cancel
-  // passes 4 and releases the rest of the reservation (400 USD at the lock
-  // price).
-  std::optional<param::Quantity> remainingReservedQuantity{};
+  // Pass the order's unconsumed reservation before every report. Use
+  // TradeAmount::OfQuantity for max(0, ordered units minus earlier fill
+  // quantities) and TradeAmount::OfVolume for max(0, budget minus the sum of
+  // |price * quantity| over earlier fills). Match the order's kind and exclude
+  // this fill. On a cancel, reject or fee-only report without a fill, pass the
+  // whole open remainder. The engine trusts this value. Overstating it on a
+  // final report can release another order's funds in this slot. Understating
+  // it can leave this order's funds held.
+  std::optional<TradeAmount> reservedAmountBefore{};
   std::optional<bool> isFinal{};
 
  private:
@@ -778,11 +752,8 @@ struct Fill {
           ::openpit::detail::FromNative<Trade>(raw.last_trade.value);
     }
     out.fee = param::detail::MonetaryAmountAccess::FromNative(raw.fee);
-    if (raw.remaining_reserved_quantity.is_set) {
-      out.remainingReservedQuantity =
-          ::openpit::detail::FromNative<param::Quantity>(
-              raw.remaining_reserved_quantity.value);
-    }
+    out.reservedAmountBefore =
+        ::openpit::detail::FromNative<TradeAmount>(raw.reserved_amount_before);
     if (raw.is_final.is_set) {
       out.isFinal = raw.is_final.value;
     }
@@ -802,10 +773,9 @@ struct Fill {
       raw.last_trade.is_set = true;
     }
     raw.fee = param::detail::MonetaryAmountAccess::Native(fee);
-    if (remainingReservedQuantity) {
-      raw.remaining_reserved_quantity.value =
-          ::openpit::detail::Native(*remainingReservedQuantity);
-      raw.remaining_reserved_quantity.is_set = true;
+    if (reservedAmountBefore) {
+      raw.reserved_amount_before =
+          ::openpit::detail::Native(*reservedAmountBefore);
     }
     if (isFinal) {
       raw.is_final.value = *isFinal;

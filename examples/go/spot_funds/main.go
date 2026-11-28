@@ -344,11 +344,6 @@ func buildFillReport(
 			"qty %q: %w", scenarioOrderQty, err,
 		)
 	}
-	// A full fill of a 30-lot order has no reservation remainder.
-	remainingReservedQty, err := param.NewQuantityFromString("0")
-	if err != nil {
-		return model.ExecutionReport{}, err
-	}
 	// Combined-mode impact: the fee is embedded in pnl, so both are zero for a
 	// plain settlement. See the SpotFunds wiki page for the "separate" fee
 	// convention.
@@ -365,9 +360,9 @@ func buildFillReport(
 			LastTrade: optional.Some(
 				model.NewExecutionReportTrade(price, qty),
 			),
-			RemainingReservedQuantity: optional.Some(remainingReservedQty),
-			Lock:                      lock,
-			IsFinal:                   optional.BoolSome(true),
+			ReservedAmountBefore: optional.Some(param.NewQuantityTradeAmount(qty)),
+			Lock:                 lock,
+			IsFinal:              optional.BoolSome(true),
 		},
 	)
 	if err != nil {

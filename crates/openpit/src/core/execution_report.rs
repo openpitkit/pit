@@ -19,7 +19,7 @@ use crate::core::request_trait::HasPreTradeLock;
 use crate::impl_request_has_field;
 use crate::impl_request_has_field_passthrough;
 use crate::param::{
-    AccountId, Fee, MonetaryAmount, Pnl, PositionEffect, PositionSide, Quantity, Side, Trade,
+    AccountId, Fee, MonetaryAmount, Pnl, PositionEffect, PositionSide, Side, Trade, TradeAmount,
 };
 use crate::pretrade::PreTradeLock;
 
@@ -28,7 +28,7 @@ use super::{
     HasExecutionReportFillFee, HasExecutionReportIsFinal, HasExecutionReportLastTrade,
     HasExecutionReportPositionEffect, HasExecutionReportPositionSide, HasFee, HasInstrument,
     HasOrderCollateralAsset, HasOrderLeverage, HasOrderPositionSide, HasOrderPrice, HasPnl,
-    HasReduceOnly, HasRemainingReservedQuantity, HasSide, HasTradeAmount, Instrument,
+    HasReduceOnly, HasReservedAmountBefore, HasSide, HasTradeAmount, Instrument,
 };
 
 // -----------------------------------------------------------------------------
@@ -69,7 +69,7 @@ impl_request_has_field_passthrough!(
     HasAutoBorrow, auto_borrow, bool;
     HasPnl, pnl, Pnl;
     HasFee, fee, Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, Quantity;
+    HasReservedAmountBefore, reserved_amount_before, TradeAmount;
     HasPreTradeLock, lock, PreTradeLock;
     HasOrderPrice, price, Option<crate::param::Price>;
     HasOrderPositionSide, position_side, Option<PositionSide>;
@@ -104,7 +104,7 @@ impl_request_has_field_passthrough!(
     HasConfirmed, confirmed, bool;
     HasAlreadyHeld, already_held, bool;
     HasAutoBorrow, auto_borrow, bool;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, Quantity;
+    HasReservedAmountBefore, reserved_amount_before, TradeAmount;
     HasPreTradeLock, lock, PreTradeLock;
     HasOrderPrice, price, Option<crate::param::Price>;
     HasOrderPositionSide, position_side, Option<PositionSide>;
@@ -188,17 +188,9 @@ pub struct ExecutionReportFillDetails {
     pub last_trade: Option<Trade>,
     /// Fee amount and currency reported for this fill.
     pub fee: Option<MonetaryAmount>,
-    /// Caller-calculated remainder of the order's pre-trade reservation,
-    /// released by the engine when the final execution report arrives. Always a
-    /// quantity of the instrument's underlying (base) asset, also for orders
-    /// sized by volume (money), never a settlement or money amount. It is not
-    /// the venue-reported remaining order quantity (FIX `LeavesQty`): never
-    /// copy venue leaves into it, since a money-sized order's venue leaves may
-    /// be a money amount.
-    ///
-    /// See [`HasRemainingReservedQuantity`] for what to pass on a partial fill
-    /// and on a cancel.
-    pub remaining_reserved_quantity: Quantity,
+    /// The order's unconsumed reservation before this report's fill.
+    /// See [`HasReservedAmountBefore`] for the caller's calculation.
+    pub reserved_amount_before: TradeAmount,
     /// Order lock payload.
     pub lock: PreTradeLock,
     /// Whether this report closes the order's report stream.
@@ -220,7 +212,7 @@ impl_request_has_field!(
     WithExecutionReportFillDetails,
     fill,
     HasExecutionReportLastTrade, last_trade, Option<Trade>, last_trade;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, Quantity, remaining_reserved_quantity;
+    HasReservedAmountBefore, reserved_amount_before, TradeAmount, reserved_amount_before;
     HasPreTradeLock, lock, PreTradeLock, lock;
     HasExecutionReportIsFinal, is_final, bool, is_final;
 );
@@ -257,7 +249,7 @@ impl_request_has_field_passthrough!(
     HasAutoBorrow, auto_borrow, bool;
     HasPnl, pnl, Pnl;
     HasFee, fee, Fee;
-    HasRemainingReservedQuantity, remaining_reserved_quantity, Quantity;
+    HasReservedAmountBefore, reserved_amount_before, TradeAmount;
     HasPreTradeLock, lock, PreTradeLock;
     HasOrderPrice, price, Option<crate::param::Price>;
     HasOrderPositionSide, position_side, Option<PositionSide>;
@@ -302,7 +294,7 @@ impl_request_has_field!(
 
 #[cfg(test)]
 mod tests {
-    use crate::param::{AccountId, Asset, Fee, MonetaryAmount, Quantity};
+    use crate::param::{AccountId, Asset, Fee, MonetaryAmount, Quantity, TradeAmount};
     use crate::pretrade::PreTradeLock;
     use crate::{
         HasAlreadyHeld, HasConfirmed, HasExecutionReportFillFee, OrderReview, WithOrderReview,
@@ -317,7 +309,7 @@ mod tests {
         ExecutionReportFillDetails {
             last_trade: None,
             fee: None,
-            remaining_reserved_quantity: Quantity::from_str("0").expect("must be valid"),
+            reserved_amount_before: TradeAmount::Quantity(Quantity::ZERO),
             lock: PreTradeLock::default(),
             is_final: false,
         }
@@ -369,8 +361,8 @@ mod tests {
         assert_eq!(f.last_trade, None);
         assert_eq!(f.fee, None);
         assert_eq!(
-            f.remaining_reserved_quantity,
-            Quantity::from_str("0").expect("must be valid")
+            f.reserved_amount_before,
+            TradeAmount::Quantity(Quantity::ZERO)
         );
         assert_eq!(f.lock, PreTradeLock::default());
         assert!(!f.is_final);

@@ -3557,7 +3557,7 @@ fn extract_python_execution_report(obj: &Bound<'_, PyAny>) -> PyResult<Execution
             ExecutionReportFillAccess::Populated(Box::new(PopulatedExecutionReportFill {
                 last_trade: f.last_trade,
                 fee: f.fee.clone(),
-                remaining_reserved_quantity: f.remaining_reserved_quantity,
+                reserved_amount_before: f.reserved_amount_before,
                 lock: Some(f.lock.clone()),
                 is_final: f.is_final,
             }))
@@ -5858,7 +5858,9 @@ impl PyOrderOperation {
             settlement_asset: settlement_asset.map(parse_asset_input).transpose()?,
             account_id: account_id.map(parse_account_id_input).transpose()?,
             side: side.map(parse_side_input).transpose()?,
-            trade_amount: trade_amount.map(parse_trade_amount_input).transpose()?,
+            trade_amount: trade_amount
+                .map(|value| parse_trade_amount_input("trade_amount", value))
+                .transpose()?,
             price: price.map(parse_price_input).transpose()?,
         })
     }
@@ -5921,7 +5923,9 @@ impl PyOrderOperation {
 
     #[setter]
     fn set_trade_amount(&mut self, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-        self.trade_amount = value.map(parse_trade_amount_input).transpose()?;
+        self.trade_amount = value
+            .map(|value| parse_trade_amount_input("trade_amount", value))
+            .transpose()?;
         Ok(())
     }
 
@@ -8885,7 +8889,7 @@ impl PyFinancialImpact {
 struct PyExecutionReportFillDetails {
     last_trade: Option<Trade>,
     fee: Option<MonetaryAmount>,
-    remaining_reserved_quantity: Option<Quantity>,
+    reserved_amount_before: Option<TradeAmount>,
     lock: PreTradeLock,
     is_final: Option<bool>,
 }
@@ -8893,11 +8897,11 @@ struct PyExecutionReportFillDetails {
 #[pymethods]
 impl PyExecutionReportFillDetails {
     #[new]
-    #[pyo3(signature = (*, last_trade = None, fee = None, remaining_reserved_quantity = None, lock, is_final = None))]
+    #[pyo3(signature = (*, last_trade = None, fee = None, reserved_amount_before = None, lock, is_final = None))]
     fn new(
         last_trade: Option<&Bound<'_, PyAny>>,
         fee: Option<&Bound<'_, PyAny>>,
-        remaining_reserved_quantity: Option<&Bound<'_, PyAny>>,
+        reserved_amount_before: Option<&Bound<'_, PyAny>>,
         lock: &Bound<'_, PyAny>,
         is_final: Option<bool>,
     ) -> PyResult<Self> {
@@ -8912,8 +8916,8 @@ impl PyExecutionReportFillDetails {
             fee: fee
                 .map(|value| parse_monetary_amount_input("fee", value))
                 .transpose()?,
-            remaining_reserved_quantity: remaining_reserved_quantity
-                .map(parse_quantity_input)
+            reserved_amount_before: reserved_amount_before
+                .map(|value| parse_trade_amount_input("reserved_amount_before", value))
                 .transpose()?,
             lock: lock.extract::<PyRef<'_, PyPreTradeLock>>()?.inner.clone(),
             is_final,
@@ -8954,17 +8958,15 @@ impl PyExecutionReportFillDetails {
     }
 
     #[getter]
-    fn remaining_reserved_quantity(&self) -> Option<PyQuantity> {
-        self.remaining_reserved_quantity
-            .map(|inner| PyQuantity { inner })
+    fn reserved_amount_before(&self) -> Option<PyTradeAmount> {
+        self.reserved_amount_before.map(trade_amount_to_python)
     }
 
     #[setter]
-    fn set_remaining_reserved_quantity(
-        &mut self,
-        value: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<()> {
-        self.remaining_reserved_quantity = value.map(parse_quantity_input).transpose()?;
+    fn set_reserved_amount_before(&mut self, value: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
+        self.reserved_amount_before = value
+            .map(|value| parse_trade_amount_input("reserved_amount_before", value))
+            .transpose()?;
         Ok(())
     }
 
@@ -8995,11 +8997,10 @@ impl PyExecutionReportFillDetails {
 
     fn __repr__(&self) -> String {
         format!(
-            "ExecutionReportFillDetails(last_trade={:?}, fee={:?}, remaining_reserved_quantity={:?}, lock={:?}, is_final={:?})",
+            "ExecutionReportFillDetails(last_trade={:?}, fee={:?}, reserved_amount_before={:?}, lock={:?}, is_final={:?})",
             self.last_trade().map(|trade| trade.__repr__()),
             self.fee,
-            self.remaining_reserved_quantity()
-                .map(|quantity| quantity.inner.to_string()),
+            self.reserved_amount_before().map(|amount| amount.__repr__()),
             self.lock().__repr__(),
             self.is_final(),
         )
@@ -10113,13 +10114,13 @@ define_typed_decimal_input_parser!(
     "PositionSize"
 );
 
-fn parse_trade_amount_input(value: &Bound<'_, PyAny>) -> PyResult<TradeAmount> {
+fn parse_trade_amount_input(field: &str, value: &Bound<'_, PyAny>) -> PyResult<TradeAmount> {
     if let Ok(value) = value.extract::<PyRef<'_, PyTradeAmount>>() {
         return Ok(value.inner);
     }
-    Err(PyTypeError::new_err(
-        "trade_amount must be openpit.param.TradeAmount",
-    ))
+    Err(PyTypeError::new_err(format!(
+        "{field} must be openpit.param.TradeAmount"
+    )))
 }
 
 fn trade_amount_to_python(value: TradeAmount) -> PyTradeAmount {

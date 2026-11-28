@@ -194,10 +194,6 @@ func buildReport(ev *generator.Event) (model.ExecutionReport, param.AccountID, e
 	if err != nil {
 		return model.ExecutionReport{}, param.AccountID{}, fmt.Errorf("price %q: %w", ev.Price.String(), err)
 	}
-	remainingReservedQty, err := param.NewQuantityFromString("0")
-	if err != nil {
-		return model.ExecutionReport{}, param.AccountID{}, err
-	}
 	fee, err := param.NewFeeFromString("0")
 	if err != nil {
 		return model.ExecutionReport{}, param.AccountID{}, err
@@ -213,10 +209,10 @@ func buildReport(ev *generator.Event) (model.ExecutionReport, param.AccountID, e
 		return model.ExecutionReport{}, param.AccountID{}, fmt.Errorf("build fill lock: %w", err)
 	}
 	fill, err := model.NewExecutionReportFillFromValues(model.ExecutionReportFillValues{
-		LastTrade:                 optional.Some(model.NewExecutionReportTrade(price, qty)),
-		RemainingReservedQuantity: optional.Some(remainingReservedQty),
-		Lock:                      lock.Bytes(),
-		IsFinal:                   optional.BoolSome(true),
+		LastTrade:            optional.Some(model.NewExecutionReportTrade(price, qty)),
+		ReservedAmountBefore: optional.Some(param.NewQuantityTradeAmount(qty)),
+		Lock:                 lock.Bytes(),
+		IsFinal:              optional.BoolSome(true),
 	})
 	if err != nil {
 		return model.ExecutionReport{}, param.AccountID{}, fmt.Errorf("build fill: %w", err)

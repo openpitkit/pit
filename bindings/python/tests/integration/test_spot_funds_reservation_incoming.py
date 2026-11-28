@@ -65,7 +65,7 @@ def _cancel_report(account, lock, remaining: int) -> openpit.ExecutionReport:
         operation=report.operation,
         fill=openpit.ExecutionReportFillDetails(
             lock=lock,
-            remaining_reserved_quantity=openpit.param.Quantity(remaining),
+            reserved_amount_before=openpit.param.TradeAmount.quantity(remaining),
             is_final=True,
         ),
     )
@@ -738,3 +738,44 @@ def test_spot_funds_review_limit_mode_cascade(
                     policies.SpotFundsLimitModeAccountGroupEntry(group, None)
                 ],
             )
+
+
+@pytest.mark.integration
+def test_volume_fill_keeps_unspent_budget_held() -> None:
+    account = openpit.param.AccountId.from_int(99224416)
+    engine = _build_spot_funds_engine()
+    _seed_balance(engine, account, "USD", 1000)
+    amount = openpit.param.TradeAmount.volume(1000)
+    instrument = openpit.Instrument("AAPL", "USD")
+    order = openpit.Order(
+        operation=openpit.OrderOperation(
+            instrument=instrument,
+            account_id=account,
+            side=openpit.param.Side.BUY,
+            trade_amount=amount,
+            price=openpit.param.Price(100),
+        )
+    )
+    result = engine.execute_pre_trade(order=order)
+    assert result.ok and result.reservation is not None
+    lock = result.reservation.lock
+    result.reservation.commit()
+    report = openpit.ExecutionReport(
+        operation=openpit.ExecutionReportOperation(
+            instrument=instrument,
+            account_id=account,
+            side=openpit.param.Side.BUY,
+        ),
+        fill=openpit.ExecutionReportFillDetails(
+            last_trade=openpit.param.Trade(
+                price=openpit.param.Price(80), quantity=openpit.param.Quantity(5)
+            ),
+            reserved_amount_before=amount,
+            lock=lock,
+            is_final=False,
+        ),
+    )
+    assert engine.apply_execution_report(report=report).account_blocks == []
+    assert _spot_funds_amounts(engine, account, "USD") == tuple(
+        openpit.param.PositionSize(v) for v in (0, 600, 0)
+    )

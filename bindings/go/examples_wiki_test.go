@@ -2569,9 +2569,8 @@ func TestExampleWikiSpotFundsPnlAxisReconfigure(t *testing.T) {
 	report.SetOperation(op)
 	fill := report.EnsureFillView()
 	quantity, _ := param.NewQuantityFromString("1")
-	zero, _ := param.NewQuantityFromString("0")
 	fill.SetLastTrade(model.NewExecutionReportTrade(initialMark, quantity))
-	fill.SetRemainingReservedQuantity(zero)
+	fill.SetReservedAmountBefore(param.NewQuantityTradeAmount(quantity))
 	if err := fill.SetLock(lock.Bytes()); err != nil {
 		t.Fatal(err)
 	}
@@ -2709,10 +2708,9 @@ func TestExampleWikiPreTradeLockPersistence(_ *testing.T) {
 	report.SetOperation(reportOp)
 
 	filledQty, _ := param.NewQuantityFromString("10")
-	remainingReservedQty, _ := param.NewQuantityFromString("0")
 	fill := report.EnsureFillView()
 	fill.SetLastTrade(model.NewExecutionReportTrade(price, filledQty))
-	fill.SetRemainingReservedQuantity(remainingReservedQty)
+	fill.SetReservedAmountBefore(param.NewQuantityTradeAmount(filledQty))
 	if err := fill.SetLock(restored.Bytes()); err != nil {
 		panic(err)
 	}

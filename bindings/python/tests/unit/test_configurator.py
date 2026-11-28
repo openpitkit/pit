@@ -78,7 +78,7 @@ def _spot_funds_fee_fill_report(
                 amount=openpit.param.Fee(fee),
                 currency="USD",
             ),
-            remaining_reserved_quantity=openpit.param.Quantity(0),
+            reserved_amount_before=openpit.param.TradeAmount.quantity(1),
             lock=openpit.pretrade.Lock(
                 entries=[(openpit.pretrade.DEFAULT_POLICY_GROUP_ID, price)],
             ),
@@ -2436,7 +2436,7 @@ def test_spot_funds_short_sale_holds_proceeds_until_covered() -> None:
                     price=openpit.param.Price("100"),
                     quantity=openpit.param.Quantity("1"),
                 ),
-                remaining_reserved_quantity=openpit.param.Quantity(0),
+                reserved_amount_before=openpit.param.TradeAmount.quantity(1),
                 lock=lock,
                 is_final=True,
             ),

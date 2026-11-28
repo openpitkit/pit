@@ -211,7 +211,7 @@ func applySpotFundsLifecycleFillWithFee(
 	if value, ok := fee.Get(); ok {
 		fill.SetFee(value)
 	}
-	fill.SetRemainingReservedQuantity(mustQuantity(t, "0"))
+	fill.SetReservedAmountBefore(param.NewQuantityTradeAmount(mustQuantity(t, "1")))
 	if err := fill.SetLock(lock.Bytes()); err != nil {
 		t.Fatalf("SetLock() error = %v", err)
 	}
@@ -247,7 +247,7 @@ func directSpotFundsFillReport(
 	if err != nil {
 		t.Fatalf("NewLockFromEntries() error = %v", err)
 	}
-	fill.SetRemainingReservedQuantity(mustQuantity(t, "0"))
+	fill.SetReservedAmountBefore(param.NewQuantityTradeAmount(mustQuantity(t, "1")))
 	if err := fill.SetLock(lock.Bytes()); err != nil {
 		t.Fatalf("SetLock() error = %v", err)
 	}
@@ -897,6 +897,55 @@ func TestSpotFundsWithoutPnlBarriersExecutesNormalOrder(t *testing.T) {
 	}
 }
 
+func TestVolumeFillKeepsUnspentBudgetHeld(t *testing.T) {
+	account := param.NewAccountIDFromUint64(83024)
+	engine, err := openpit.NewEngineBuilder().NoSync().Builtin(policies.BuildSpotFunds()).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Stop()
+	usd := mustAsset(t, "USD")
+	seedSpotFundsLifecycleAccount(t, engine, account, usd)
+	order := spotFundsLifecycleOrder(t, account)
+	volume, err := param.NewVolumeFromString("1000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount := param.NewVolumeTradeAmount(volume)
+	op := order.EnsureOperationView()
+	op.SetTradeAmount(amount)
+	reservation, rejects, err := engine.ExecutePreTrade(order)
+	if err != nil || rejects != nil || reservation == nil {
+		t.Fatalf("reserve: %v %v", rejects, err)
+	}
+	lock, err := reservation.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservation.CommitAndClose()
+	price, err := param.NewPriceFromString("80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := model.NewExecutionReport()
+	operation := report.EnsureOperationView()
+	operation.SetInstrument(param.NewInstrument(mustAsset(t, "AAPL"), usd))
+	operation.SetAccountID(account)
+	operation.SetSide(param.SideBuy)
+	fill := report.EnsureFillView()
+	fill.SetReservedAmountBefore(amount)
+	fill.SetLastTrade(model.NewExecutionReportTrade(price, mustQuantity(t, "5")))
+	fill.SetIsFinal(false)
+	if err := fill.SetLock(lock.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := engine.ApplyExecutionReport(report)
+	if err != nil || len(result.AccountBlocks) != 0 {
+		t.Fatalf("fill: %v %v", result.AccountBlocks, err)
+	}
+	assertSpotFundsAmounts(t, spotFundsAmounts(t, engine, account, usd), "0", "600", "0")
+}
+
 func TestSpotFundsAlreadyHeldDoesNotReserveAgain(t *testing.T) {
 	account := param.NewAccountIDFromUint64(83024)
 	engine, err := openpit.NewEngineBuilder().NoSync().
@@ -1028,7 +1077,7 @@ func cancelSpotFundsOrder(t *testing.T, engine *openpit.Engine, account param.Ac
 	operation.SetAccountID(account)
 	operation.SetSide(param.SideBuy)
 	fill := report.EnsureFillView()
-	fill.SetRemainingReservedQuantity(mustQuantity(t, quantity))
+	fill.SetReservedAmountBefore(param.NewQuantityTradeAmount(mustQuantity(t, quantity)))
 	fill.SetIsFinal(true)
 	if err := fill.SetLock(lock.Bytes()); err != nil {
 		t.Fatal(err)

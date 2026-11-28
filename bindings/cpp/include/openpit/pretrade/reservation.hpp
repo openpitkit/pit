@@ -74,7 +74,7 @@ namespace openpit::pretrade {
 // blocks the account with `RejectCode::MissingRequiredField`.
 //
 // Once a review in which Spot Funds kept its hold is committed, only a final
-// cancel execution report carrying the remaining reserved quantity releases
+// cancel execution report carrying the open reservation amount releases
 // that hold. Send it whenever the order ends without a committed rerun: the
 // reviewer rejects it, the rerun rejects it, or the rerun is rolled back
 // because the order is not sent or the venue does not accept it.
@@ -84,14 +84,14 @@ namespace openpit::pretrade {
 // report.
 // When a Spot Funds instance registered in a review mode marked the order in a
 // first run, that instance holds nothing, and a final cancel report that
-// carries the first run's lock and a remaining reserved quantity blocks the
+// carries the first run's lock and an open reservation amount blocks the
 // account with `RejectCode::MissingRequiredField`, because that lock has no
 // price for that instance.
 // A review of an already-held rerun changes no Spot Funds hold: whatever its
 // marks, the hold the first review kept stays. On approval, rerun with
 // `confirmed` and `alreadyHeld` again; if the order ends without a committed
 // approval rerun, release that hold with a final cancel report carrying the
-// remaining reserved quantity and the first run's Spot Funds lock prices.
+// open reservation amount and the first run's Spot Funds lock prices.
 // The engine trusts `alreadyHeld` without checking whether a matching hold
 // exists. Setting it when Spot Funds kept no hold leaves the order without a
 // Spot Funds hold.

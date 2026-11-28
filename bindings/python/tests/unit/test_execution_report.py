@@ -125,7 +125,7 @@ def test_financial_impact_requires_explicit_fee() -> None:
 def test_fill_details_requires_explicit_lock() -> None:
     with pytest.raises(TypeError):
         openpit.ExecutionReportFillDetails(
-            remaining_reserved_quantity=openpit.param.Quantity(0),
+            reserved_amount_before=openpit.param.TradeAmount.quantity(0),
         )  # type: ignore[call-arg]
 
 
@@ -133,13 +133,14 @@ def test_fill_details_requires_explicit_lock() -> None:
 def test_fill_details_happy_path_without_last_trade() -> None:
     pgid = openpit.pretrade.DEFAULT_POLICY_GROUP_ID
     fill = openpit.ExecutionReportFillDetails(
-        remaining_reserved_quantity=openpit.param.Quantity(3),
+        reserved_amount_before=openpit.param.TradeAmount.quantity(3),
         lock=openpit.pretrade.Lock(
             entries=[(pgid, openpit.param.Price(101))],
         ),
     )
 
-    assert str(fill.remaining_reserved_quantity) == "3"
+    assert fill.reserved_amount_before is not None
+    assert str(fill.reserved_amount_before.as_quantity) == "3"
     assert str(fill.lock.prices_of(pgid)[0]) == "101"
     assert fill.last_trade is None
     assert fill.fee is None
@@ -155,7 +156,7 @@ def test_fill_details_accepts_optional_fee() -> None:
     )
     fill = openpit.ExecutionReportFillDetails(
         fee=fee,
-        remaining_reserved_quantity=openpit.param.Quantity(3),
+        reserved_amount_before=openpit.param.TradeAmount.quantity(3),
         lock=openpit.pretrade.Lock(
             entries=[(pgid, openpit.param.Price(101))],
         ),
@@ -187,14 +188,15 @@ def test_fill_details_happy_path_with_last_trade_and_final_flag() -> None:
             price=openpit.param.Price(102),
             quantity=openpit.param.Quantity(7),
         ),
-        remaining_reserved_quantity=openpit.param.Quantity(0),
+        reserved_amount_before=openpit.param.TradeAmount.quantity(7),
         lock=openpit.pretrade.Lock(
             entries=[(pgid, openpit.param.Price(102))],
         ),
         is_final=True,
     )
 
-    assert str(fill.remaining_reserved_quantity) == "0"
+    assert fill.reserved_amount_before is not None
+    assert str(fill.reserved_amount_before.as_quantity) == "7"
     assert str(fill.lock.prices_of(pgid)[0]) == "102"
     assert fill.last_trade is not None
     assert str(fill.last_trade.price) == "102"
@@ -203,7 +205,7 @@ def test_fill_details_happy_path_with_last_trade_and_final_flag() -> None:
 
 
 @pytest.mark.unit
-def test_fill_details_happy_path_without_remaining_reserved_quantity() -> None:
+def test_fill_details_happy_path_without_reserved_amount_before() -> None:
     pgid = openpit.pretrade.DEFAULT_POLICY_GROUP_ID
     fill = openpit.ExecutionReportFillDetails(
         lock=openpit.pretrade.Lock(
@@ -211,14 +213,23 @@ def test_fill_details_happy_path_without_remaining_reserved_quantity() -> None:
         ),
     )
 
-    assert fill.remaining_reserved_quantity is None
+    assert fill.reserved_amount_before is None
+
+
+@pytest.mark.unit
+def test_fill_details_requires_a_tagged_reservation() -> None:
+    with pytest.raises(TypeError, match="reserved_amount_before must be"):
+        openpit.ExecutionReportFillDetails(
+            reserved_amount_before=openpit.param.Quantity(1),  # type: ignore[arg-type]
+            lock=openpit.pretrade.Lock(),
+        )
 
 
 @pytest.mark.unit
 def test_fill_details_accepts_explicit_non_final_flag() -> None:
     pgid = openpit.pretrade.DEFAULT_POLICY_GROUP_ID
     fill = openpit.ExecutionReportFillDetails(
-        remaining_reserved_quantity=openpit.param.Quantity(3),
+        reserved_amount_before=openpit.param.TradeAmount.quantity(3),
         lock=openpit.pretrade.Lock(
             entries=[(pgid, openpit.param.Price(101))],
         ),

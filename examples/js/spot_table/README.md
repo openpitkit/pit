@@ -11,6 +11,9 @@ touched, total wall-clock time to run the scenario, order-check latency
 fills/execution reports applied). The run stops at the first verdict mismatch
 and returns a partial report.
 
+A `FILL` settles one quantity order in full. Volume orders exercise admission
+only. The runner does not model fills for them.
+
 The scenario table format and the bundled tables are documented in
 [`../../tables/spot/README.md`](../../tables/spot/README.md). This example
 consumes the shared `coverage.md` scenario that defines the common domain

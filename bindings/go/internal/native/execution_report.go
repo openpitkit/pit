@@ -436,17 +436,16 @@ func ExecutionReportFillUnsetFee(fill *ExecutionReportFill) {
 	fill.fee = NewParamMonetaryAmountOptionalUnset()
 }
 
-func ExecutionReportFillGetRemainingReservedQuantity(fill ExecutionReportFill) ParamQuantityOptional {
-	return fill.remaining_reserved_quantity
+func ExecutionReportFillGetReservedAmountBefore(fill ExecutionReportFill) ParamTradeAmount {
+	return fill.reserved_amount_before
 }
 
-func ExecutionReportFillSetRemainingReservedQuantity(fill *ExecutionReportFill, quantity ParamQuantity) {
-	fill.remaining_reserved_quantity.value = quantity
-	fill.remaining_reserved_quantity.is_set = true
+func ExecutionReportFillSetReservedAmountBefore(fill *ExecutionReportFill, amount ParamTradeAmount) {
+	fill.reserved_amount_before = amount
 }
 
-func ExecutionReportFillUnsetRemainingReservedQuantity(fill *ExecutionReportFill) {
-	fill.remaining_reserved_quantity = ParamQuantityOptional{}
+func ExecutionReportFillUnsetReservedAmountBefore(fill *ExecutionReportFill) {
+	fill.reserved_amount_before = ParamTradeAmount{}
 }
 
 func ExecutionReportFillGetLock(fill ExecutionReportFill) PretradePreTradeLock {

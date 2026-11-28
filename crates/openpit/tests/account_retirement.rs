@@ -40,9 +40,9 @@ use openpit::{
     HasAccountAdjustmentIncomingLowerBound, HasAccountAdjustmentIncomingUpperBound,
     HasAccountAdjustmentPnlOperation, HasAccountId, HasBalanceAsset, HasExecutionReportFillFee,
     HasExecutionReportIsFinal, HasExecutionReportLastTrade, HasFee, HasInstrument, HasPnl,
-    HasPreTradeLock, HasRemainingReservedQuantity, HasSide, Instrument, LocalSync, Mutation,
-    Mutations, OrderOperation, PnlHaltReason, PnlState, RequestFieldAccessError,
-    SpotFundsMarketData, SyncMode,
+    HasPreTradeLock, HasReservedAmountBefore, HasSide, Instrument, LocalSync, Mutation, Mutations,
+    OrderOperation, PnlHaltReason, PnlState, RequestFieldAccessError, SpotFundsMarketData,
+    SyncMode,
 };
 
 const ACCOUNT: u64 = 99224416;
@@ -97,9 +97,9 @@ impl HasExecutionReportFillFee for TestReport {
         Ok(None)
     }
 }
-impl HasRemainingReservedQuantity for TestReport {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
-        Ok(Quantity::ZERO)
+impl HasReservedAmountBefore for TestReport {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        Ok(TradeAmount::Quantity(Quantity::ZERO))
     }
 }
 impl HasExecutionReportIsFinal for TestReport {

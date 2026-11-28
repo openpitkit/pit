@@ -1074,7 +1074,7 @@ describe("Pre-Trade-Lock.md wiki examples", () => {
       },
       fill: {
         lastTrade: { price: "200", quantity: "10" },
-        remainingReservedQuantity: "0",
+        reservedAmountBefore: TradeAmount.quantity("10"),
         lock: restored,
         isFinal: true,
       },

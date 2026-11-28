@@ -47,8 +47,8 @@ use crate::{
     HasAccountAdjustmentHeldUpperBound, HasAccountAdjustmentIncoming,
     HasAccountAdjustmentIncomingLowerBound, HasAccountAdjustmentIncomingUpperBound, HasAccountId,
     HasBalanceAsset, HasExecutionReportFillFee, HasExecutionReportIsFinal,
-    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasRemainingReservedQuantity,
-    HasSide, Instrument, Mutations, OrderOperation, RequestFieldAccessError, WithOrderReview,
+    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasReservedAmountBefore, HasSide,
+    Instrument, Mutations, OrderOperation, RequestFieldAccessError, WithOrderReview,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -279,7 +279,7 @@ struct TestReport {
     side: Side,
     last_trade: Option<Trade>,
     fee: Option<MonetaryAmount>,
-    remaining_reserved_quantity: Quantity,
+    reserved_amount_before: TradeAmount,
     is_final: bool,
     lock: PreTradeLock,
 }
@@ -314,9 +314,9 @@ impl HasExecutionReportFillFee for TestReport {
     }
 }
 
-impl HasRemainingReservedQuantity for TestReport {
-    fn remaining_reserved_quantity(&self) -> Result<Quantity, RequestFieldAccessError> {
-        Ok(self.remaining_reserved_quantity)
+impl HasReservedAmountBefore for TestReport {
+    fn reserved_amount_before(&self) -> Result<TradeAmount, RequestFieldAccessError> {
+        Ok(self.reserved_amount_before)
     }
 }
 
@@ -612,7 +612,7 @@ fn make_report(
     instrument: Instrument,
     side: Side,
     last_trade: Option<Trade>,
-    remaining_reserved_quantity: Quantity,
+    reserved_amount_before: TradeAmount,
     is_final: bool,
     lock: Option<PreTradeLock>,
 ) -> TestReport {
@@ -622,7 +622,7 @@ fn make_report(
         side,
         last_trade,
         fee: None,
-        remaining_reserved_quantity,
+        reserved_amount_before,
         is_final,
         lock: lock.unwrap_or_default(),
     }
@@ -652,7 +652,7 @@ fn fill_with_fee(
             price,
             quantity: qty(quantity),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty(quantity)),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -667,7 +667,7 @@ fn fee_only_report(
     account_id: AccountId,
     instrument: Instrument,
     side: Side,
-    remaining_reserved_quantity: &str,
+    reserved_amount_before: &str,
     is_final: bool,
     fee: MonetaryAmount,
 ) -> TestReport {
@@ -676,7 +676,7 @@ fn fee_only_report(
         instrument,
         side,
         None,
-        qty(remaining_reserved_quantity),
+        TradeAmount::Quantity(qty(reserved_amount_before)),
         is_final,
         None,
     );
@@ -1570,16 +1570,46 @@ fn buy_volume_without_price_or_mark_rejects_as_unsupported() {
 
 // ── Buy market + mark ─────────────────────────────────────────────────────
 
+fn reserve_volume(policy: &TestPolicy, order: &TestOrder, price: Price) -> PreTradeLock {
+    let mut mutations = Mutations::with_capacity(2);
+    let result = pre_trade_full(policy, order, &mut mutations).expect("funded order");
+    assert_eq!(result.lock_prices.as_slice(), &[price]);
+    let _ = mutations.commit_all();
+    PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, price)])
+}
+
+fn apply_volume_report(
+    policy: &TestPolicy,
+    order: &TestOrder,
+    lock: &PreTradeLock,
+    before: &str,
+    fill: Option<(&str, &str)>,
+    is_final: bool,
+) {
+    let report = make_report(
+        order.account_id,
+        order.instrument.clone(),
+        order.side,
+        fill.map(|(quantity, price)| Trade {
+            quantity: qty(quantity),
+            price: px(price),
+        }),
+        TradeAmount::Volume(vol(before)),
+        is_final,
+        Some(lock.clone()),
+    );
+    assert!(report_blocks(policy, &report).is_empty());
+}
+
 fn reserve_market_buy_by_volume(
-    slip_bps: u16,
+    slip: u16,
     budget: &str,
-    lock_price: Price,
+    price: Price,
     available: &str,
-    incoming: &str,
 ) -> (TestPolicy, TestOrder, PreTradeLock) {
     let acc = account(99224416);
     let instrument = instr("BTC", "USD");
-    let policy = build_policy_with_market_data(instrument.clone(), px("32000"), slip_bps);
+    let policy = build_policy_with_market_data(instrument.clone(), px("32000"), slip);
     seed(&policy, acc, asset("USD"), "100000");
     let order = make_order(
         acc,
@@ -1588,174 +1618,139 @@ fn reserve_market_buy_by_volume(
         TradeAmount::Volume(vol(budget)),
         None,
     );
-    let mut mutations = Mutations::with_capacity(2);
-    let result = pre_trade_full(&policy, &order, &mut mutations).expect("funded buy");
-    let _ = mutations.commit_all();
-    assert_eq!(result.lock_prices.as_slice(), &[lock_price]);
+    let lock = reserve_volume(&policy, &order, price);
     assert_balance(&policy, acc, "USD", available, budget);
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps(incoming));
-
-    let lock = PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, lock_price)]);
+    assert_eq!(
+        incoming_of(&policy, acc, "BTC"),
+        vol(budget)
+            .calculate_quantity(price)
+            .unwrap()
+            .to_position_size()
+    );
     (policy, order, lock)
 }
 
-fn apply_market_buy_report(
-    policy: &TestPolicy,
-    order: &TestOrder,
-    lock: &PreTradeLock,
-    trade: Option<Trade>,
-    remainder: Quantity,
-    is_final: bool,
-) {
-    let report = make_report(
-        order.account_id,
-        order.instrument.clone(),
-        Side::Buy,
-        trade,
-        remainder,
-        is_final,
-        Some(lock.clone()),
-    );
-    assert!(report_blocks(policy, &report).is_empty());
+#[test]
+fn buy_market_volume_full_fill_spends_the_budget() {
+    for (slip, budget, price, available, quantity, execution) in [
+        (0, "1000", "32000", "99000", "0.03125", "32000"),
+        (1500, "1000", "36800", "99000", "0.03125", "32000"),
+        (1500, "1150", "36800", "98850", "0.03509521484375", "32768"),
+    ] {
+        let (policy, order, lock) =
+            reserve_market_buy_by_volume(slip, budget, px(price), available);
+        apply_volume_report(
+            &policy,
+            &order,
+            &lock,
+            budget,
+            Some((quantity, execution)),
+            true,
+        );
+        assert_balance(&policy, order.account_id, "USD", available, "0");
+        assert_balance(&policy, order.account_id, "BTC", quantity, "0");
+        assert_eq!(incoming_of(&policy, order.account_id, "BTC"), ps("0"));
+    }
 }
 
-/// Without slippage, a full fill at the mark spends exactly the hold.
 #[test]
-fn buy_market_volume_full_fill_without_slippage_spends_the_budget() {
-    let (policy, order, lock) =
-        reserve_market_buy_by_volume(0, "1000", px("32000"), "99000", "0.03125");
+fn buy_market_volume_partial_fill_keeps_unspent_budget_held() {
+    for (slip, budget, price, available, unspent) in [
+        (1500, "1000", "36800", "99000", "500"),
+        (1500, "1150", "36800", "98850", "650"),
+        (0, "1000", "32000", "99000", "500"),
+    ] {
+        let (policy, order, lock) =
+            reserve_market_buy_by_volume(slip, budget, px(price), available);
+        let acc = order.account_id;
+        apply_volume_report(
+            &policy,
+            &order,
+            &lock,
+            budget,
+            Some(("0.015625", "32000")),
+            false,
+        );
+        assert_balance(&policy, acc, "USD", available, unspent);
+        assert_balance(&policy, acc, "BTC", "0.015625", "0");
+        assert_eq!(
+            incoming_of(&policy, acc, "BTC"),
+            vol(unspent)
+                .calculate_quantity(px(price))
+                .unwrap()
+                .to_position_size()
+        );
+        apply_volume_report(&policy, &order, &lock, unspent, None, true);
+        assert_balance(&policy, acc, "USD", "99500", "0");
+        assert_balance(&policy, acc, "BTC", "0.015625", "0");
+        assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+    }
+}
+
+fn concurrent_market_buys(quantity: &str, available: &str, final_available: &str) {
+    let price = px("36800");
+    let (policy, order, first) = reserve_market_buy_by_volume(1500, "1000", price, "99000");
+    let second = reserve_volume(&policy, &order, price);
     let acc = order.account_id;
-
-    let fill = Trade {
-        price: px("32000"),
-        quantity: qty("0.03125"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
-    assert_balance(&policy, acc, "USD", "99000", "0");
-    assert_balance(&policy, acc, "BTC", "0.03125", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
-}
-
-/// Without slippage, half the budget stays held until cancellation.
-#[test]
-fn buy_market_volume_partial_fill_and_cancel_without_slippage_release_the_rest() {
-    let (policy, order, lock) =
-        reserve_market_buy_by_volume(0, "1000", px("32000"), "99000", "0.03125");
-    let acc = order.account_id;
-    let remainder = qty("0.015625");
-
-    let fill = Trade {
-        price: px("32000"),
-        quantity: qty("0.015625"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
-    assert_balance(&policy, acc, "USD", "99000", "500");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0.015625"));
-
-    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
-    assert_balance(&policy, acc, "USD", "99500", "0");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
-}
-
-/// A fill at the mark exceeds the projected BTC quantity but drains only
-/// the USD held for the order.
-#[test]
-fn buy_market_volume_full_fill_at_mark_with_slippage_spends_the_budget() {
-    let (policy, order, lock) = reserve_market_buy_by_volume(
-        1500,
+    assert_balance(&policy, acc, "USD", "98000", "2000");
+    apply_volume_report(
+        &policy,
+        &order,
+        &first,
         "1000",
-        px("36800"),
-        "99000",
-        "0.0271739130434782608695652174",
+        Some((quantity, "32000")),
+        true,
     );
-    let acc = order.account_id;
-
-    let fill = Trade {
-        price: px("32000"),
-        quantity: qty("0.03125"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
-    assert_balance(&policy, acc, "USD", "99000", "0");
-    assert_balance(&policy, acc, "BTC", "0.03125", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
-}
-
-/// Today the partial fill returns 75 USD to available. Holding the unspent
-/// budget as proposed below would change this first report's balances.
-/// Cancellation caps the rounded remainder's release at the 425 USD held.
-#[test]
-fn buy_market_volume_partial_fill_with_slippage_returns_the_price_improvement() {
-    let (policy, order, lock) = reserve_market_buy_by_volume(
-        1500,
-        "1000",
-        px("36800"),
-        "99000",
-        "0.0271739130434782608695652174",
-    );
-    let acc = order.account_id;
-    let remainder = qty("0.0115489130434782608695652174");
-
-    let fill = Trade {
-        price: px("32000"),
-        quantity: qty("0.015625"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
-    assert_balance(&policy, acc, "USD", "99075", "425");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_balance(&policy, acc, "USD", available, "1000");
     assert_eq!(
         incoming_of(&policy, acc, "BTC"),
-        ps("0.0115489130434782608695652174")
+        vol("1000")
+            .calculate_quantity(price)
+            .unwrap()
+            .to_position_size()
     );
-
-    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
-    assert_balance(&policy, acc, "USD", "99500", "0");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_balance(&policy, acc, "BTC", quantity, "0");
+    apply_volume_report(&policy, &order, &second, "1000", None, true);
+    assert_balance(&policy, acc, "USD", final_available, "0");
     assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
 }
 
-/// A fill between mark and lock spends all 1150 USD. Consuming at the mark
-/// would leave 26.953125 USD held.
 #[test]
-fn buy_market_volume_full_fill_between_mark_and_lock_spends_the_budget() {
-    let (policy, order, lock) =
-        reserve_market_buy_by_volume(1500, "1150", px("36800"), "98850", "0.03125");
-    let acc = order.account_id;
-
-    let fill = Trade {
-        price: px("32768"),
-        quantity: qty("0.03509521484375"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
-    assert_balance(&policy, acc, "USD", "98850", "0");
-    assert_balance(&policy, acc, "BTC", "0.03509521484375", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+fn volume_buy_notional_overflow_blocks_with_zero_remainder() {
+    let (policy, order, lock) = reserve_market_buy_by_volume(1500, "1000", px("36800"), "99000");
+    let report = make_report(
+        order.account_id,
+        order.instrument,
+        Side::Buy,
+        Some(Trade {
+            price: Price::new(rust_decimal::Decimal::MAX),
+            quantity: qty("2"),
+        }),
+        TradeAmount::Volume(vol("1000")),
+        true,
+        Some(lock),
+    );
+    let blocks = report_blocks(&policy, &report);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].code, RejectCode::ArithmeticOverflow);
+    assert_balance(&policy, order.account_id, "USD", "99000", "1000");
+    assert_eq!(
+        incoming_of(&policy, order.account_id, "BTC"),
+        vol("1000")
+            .calculate_quantity(px("36800"))
+            .unwrap()
+            .to_position_size()
+    );
 }
 
-/// Proposed: keep the 75 USD improvement held until cancellation. This
-/// would also change the first report in the price improvement test above.
 #[test]
-#[ignore = "proposed contract: a buy by volume keeps its unspent budget held while open; today a fill consumes the lock price and returns the price improvement to available"]
-fn buy_market_volume_partial_fill_with_slippage_keeps_the_unspent_budget_held() {
-    let (policy, order, lock) =
-        reserve_market_buy_by_volume(1500, "1150", px("36800"), "98850", "0.03125");
-    let acc = order.account_id;
-    let remainder = qty("0.015625");
+fn volume_buy_preserves_concurrent_hold() {
+    concurrent_market_buys("0.03125", "98000", "99000");
+}
 
-    let fill = Trade {
-        price: px("32000"),
-        quantity: qty("0.015625"),
-    };
-    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
-    assert_balance(&policy, acc, "USD", "98850", "650");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0.015625"));
-
-    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
-    assert_balance(&policy, acc, "USD", "99500", "0");
-    assert_balance(&policy, acc, "BTC", "0.015625", "0");
-    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+#[test]
+fn volume_buy_overspend_uses_available() {
+    concurrent_market_buys("0.034375", "97900", "98900");
 }
 
 #[test]
@@ -2152,7 +2147,7 @@ fn buy_partial_fill_consumes_held_settlement_and_credits_underlying() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2204,7 +2199,7 @@ fn sell_partial_fill_consumes_held_underlying_and_credits_settlement() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2252,7 +2247,7 @@ fn buy_fill_without_lock_price_blocks_account() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         None,
     );
@@ -2300,7 +2295,7 @@ fn sell_fill_without_lock_price_blocks_account() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         None,
     );
@@ -2339,7 +2334,15 @@ fn sell_cancel_without_lock_price_blocks_account() {
 
     // The final cancel arrives without its lock: the settlement release cannot
     // be priced, so the account is blocked before any leg is released.
-    let cancel = make_report(acc, aapl_usd, Side::Sell, None, qty("10"), true, None);
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Sell,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        None,
+    );
     let blocks = report_blocks(&policy, &cancel);
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].code, RejectCode::MissingRequiredField);
@@ -2381,7 +2384,7 @@ fn buy_fill_with_multiple_lock_prices_blocks_account() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([
             (DEFAULT_POLICY_GROUP_ID, px("200")),
@@ -2429,7 +2432,7 @@ fn missing_and_duplicate_lock_blocks_identify_policy_group() {
 // ── Cancel with leftover - Buy limit ──────────────────────────────────────
 
 #[test]
-fn buy_limit_cancel_leftover_releases_held_by_remaining_reserved_quantity_times_price() {
+fn buy_limit_cancel_leftover_releases_held_by_reserved_amount_before_times_price() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -2455,7 +2458,7 @@ fn buy_limit_cancel_leftover_releases_held_by_remaining_reserved_quantity_times_
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2470,7 +2473,7 @@ fn buy_limit_cancel_leftover_releases_held_by_remaining_reserved_quantity_times_
         aapl_usd,
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2516,7 +2519,7 @@ fn buy_market_cancel_uses_lock_price_for_release() {
             price: px("195"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2535,7 +2538,7 @@ fn buy_market_cancel_uses_lock_price_for_release() {
             price: px("195"),
             quantity: qty("0"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2568,7 +2571,15 @@ fn buy_market_cancel_without_lock_price_blocks() {
     pre_trade_check(&policy, &order, &mut mutations).expect("must succeed");
     let _ = mutations.commit_all();
 
-    let cancel = make_report(acc, aapl_usd, Side::Buy, None, qty("10"), true, None);
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Buy,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        None,
+    );
     let blocks = report_blocks(&policy, &cancel);
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].code, RejectCode::MissingRequiredField);
@@ -2599,7 +2610,7 @@ fn buy_market_cancel_with_multiple_lock_prices_blocks() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([
             (DEFAULT_POLICY_GROUP_ID, px("230")),
@@ -2639,7 +2650,7 @@ fn buy_market_cancel_no_fills_with_lock_price_releases_full_amount() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2672,7 +2683,15 @@ fn buy_market_cancel_no_fills_no_mark_held_stays_stuck() {
     // Cancel with no lock price recorded for the buy side surfaces an
     // AccountBlock with MissingRequiredField; held is left untouched
     // because compute_release_amount fails before any mutation runs.
-    let cancel = make_report(acc, aapl_usd, Side::Buy, None, qty("10"), true, None);
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Buy,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        None,
+    );
     let blocks = report_blocks(&policy, &cancel);
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].code, RejectCode::MissingRequiredField);
@@ -2712,7 +2731,7 @@ fn sell_cancel_leftover_releases_underlying_held() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2721,7 +2740,7 @@ fn sell_cancel_leftover_releases_underlying_held() {
     );
     assert!(report_blocks(&policy, &fill).is_empty());
 
-    // Cancel with remaining reserved quantity 6 (lock replayed): Side::Sell
+    // Cancel with reserved amount before 6 (lock replayed): Side::Sell
     // releases 6 directly; held=0; available=6. The settlement incoming drains
     // to zero too. A sell cancel missing its lock would block the account like
     // a buy.
@@ -2730,7 +2749,7 @@ fn sell_cancel_leftover_releases_underlying_held() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2745,10 +2764,10 @@ fn sell_cancel_leftover_releases_underlying_held() {
     assert_eq!(incoming_of(&policy, acc, "USD"), ps("0"));
 }
 
-// ── is_final + zero remaining reserved quantity ───────────────────────────
+// ── is_final + zero remainder ───────────────────────────
 
 #[test]
-fn final_report_with_zero_remaining_reserved_quantity_triggers_no_release() {
+fn final_report_with_zero_remainder_triggers_no_release() {
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -2775,7 +2794,7 @@ fn final_report_with_zero_remaining_reserved_quantity_triggers_no_release() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -2823,7 +2842,7 @@ fn buy_fill_creates_underlying_entry_in_holdings() {
             price: px("200"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4183,7 +4202,7 @@ fn execution_report_buy_fill_returns_charge_and_counter_outcomes() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4250,7 +4269,7 @@ fn execution_report_buy_final_with_fill_and_release_merges_charge_outcome() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4298,7 +4317,15 @@ fn execution_report_buy_release_with_missing_lock_price_emits_block() {
     pre_trade_check(&policy, &order, &mut mutations).expect("pretrade must succeed");
     let _ = mutations.commit_all();
 
-    let cancel = make_report(acc, aapl_usd, Side::Buy, None, qty("10"), true, None);
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Buy,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        None,
+    );
     let result = run_report(&policy, &cancel);
 
     assert_eq!(result.account_blocks.len(), 1);
@@ -4330,7 +4357,15 @@ fn execution_report_buy_release_with_multiple_lock_prices_emits_block() {
     let mut lock = PreTradeLock::new();
     lock.push(DEFAULT_POLICY_GROUP_ID, px("200"));
     lock.push(DEFAULT_POLICY_GROUP_ID, px("210"));
-    let cancel = make_report(acc, aapl_usd, Side::Buy, None, qty("10"), true, Some(lock));
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Buy,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        Some(lock),
+    );
     let result = run_report(&policy, &cancel);
 
     assert_eq!(result.account_blocks.len(), 1);
@@ -4365,7 +4400,7 @@ fn execution_report_sell_final_release_consults_lock_for_settlement_incoming() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4447,7 +4482,7 @@ fn fill_consume_exceeding_held_takes_the_rest_from_available_without_blocking() 
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(lock),
     );
@@ -4516,7 +4551,7 @@ fn clamped_drains_report_what_the_slot_moved() {
             price: px("100"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("5")),
         true,
         lock("100"),
     );
@@ -4541,7 +4576,7 @@ fn clamped_drains_report_what_the_slot_moved() {
             price: px("1"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(Quantity::ZERO),
         true,
         lock("1"),
     );
@@ -4572,7 +4607,15 @@ fn clamped_drains_report_what_the_slot_moved() {
     )
     .expect("a covered sale must pass");
     let _ = mutations.commit_all();
-    let cancel = make_report(acc, aapl_usd, Side::Sell, None, qty("10"), true, lock("1"));
+    let cancel = make_report(
+        acc,
+        aapl_usd,
+        Side::Sell,
+        None,
+        TradeAmount::Quantity(qty("10")),
+        true,
+        lock("1"),
+    );
     let result = run_report(&policy, &cancel);
     assert!(result.account_blocks.is_empty());
     let aapl = entry(&result, "AAPL");
@@ -4619,7 +4662,7 @@ fn fill_inflow_overflow_blocks_account() {
             price: px("1"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4696,7 +4739,7 @@ fn fill_inflow_overflow_round_trip_blocks_account_in_engine() {
             price: px("1"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4796,7 +4839,7 @@ fn buy_fill_missing_charge_slot_debits_available_and_credits_counter() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(Quantity::ZERO),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4835,7 +4878,7 @@ fn sell_fill_missing_charge_slot_debits_available_and_holds_the_proceeds() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(Quantity::ZERO),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4870,14 +4913,14 @@ fn cancel_release_missing_charge_slot_releases_nothing() {
     let policy = build_policy(None, None);
     // No USD slot seeded intentionally.
 
-    // Final cancel: remaining reserved quantity = 10, lock price = 200, no
+    // Final cancel: reserved amount before = 10, lock price = 200, no
     // trade.
     let report = make_report(
         acc,
         aapl_usd,
         Side::Buy,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -4961,7 +5004,7 @@ fn slot_removed_when_fill_outflow_brings_all_fields_to_zero() {
             price: px("200"),
             quantity: qty("25"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("25")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5119,7 +5162,7 @@ fn buy_fill_lock_savings_subtraction_at_decimal_extremes_does_not_panic() {
             price: px("1"),
             quantity: max_qty,
         }),
-        qty("0"),
+        TradeAmount::Quantity(max_qty),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5759,7 +5802,7 @@ fn buy_qty_zero_price_reserves_nothing_and_settles() {
             price: px("0"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5778,7 +5821,7 @@ fn buy_qty_zero_price_reserves_nothing_and_settles() {
             price: px("0"),
             quantity: qty("6"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5811,7 +5854,7 @@ fn buy_qty_zero_price_cancel_releases_nothing() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5863,7 +5906,7 @@ fn buy_qty_negative_price_reserves_nothing_and_receives_cash_on_fill() {
             price: px("-50"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5883,7 +5926,7 @@ fn buy_qty_negative_price_reserves_nothing_and_receives_cash_on_fill() {
             price: px("-50"),
             quantity: qty("6"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5921,7 +5964,7 @@ fn buy_qty_negative_price_cancel_releases_nothing() {
             price: px("-50"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -5934,7 +5977,7 @@ fn buy_qty_negative_price_cancel_releases_nothing() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6038,7 +6081,7 @@ fn buy_volume_negative_price_reserve_fill_lifecycle_nets_incoming_to_zero() {
             price: px("-50"),
             quantity: qty("40"),
         }),
-        qty("0"),
+        TradeAmount::Volume(vol("2000")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6078,7 +6121,7 @@ fn buy_volume_negative_price_partial_fill_then_cancel_nets_incoming_to_zero() {
             price: px("-50"),
             quantity: qty("16"),
         }),
-        qty("24"),
+        TradeAmount::Volume(vol("2000")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6096,7 +6139,7 @@ fn buy_volume_negative_price_partial_fill_then_cancel_nets_incoming_to_zero() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("24"),
+        TradeAmount::Volume(vol("1200")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6144,7 +6187,7 @@ fn sell_qty_zero_price_reserves_only_underlying() {
             price: px("0"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6163,7 +6206,7 @@ fn sell_qty_zero_price_reserves_only_underlying() {
             price: px("0"),
             quantity: qty("6"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6198,7 +6241,7 @@ fn sell_qty_zero_price_cancel_releases_underlying() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6248,7 +6291,7 @@ fn sell_qty_negative_price_reserves_both_legs_and_settles() {
             price: px("-50"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6268,7 +6311,7 @@ fn sell_qty_negative_price_reserves_both_legs_and_settles() {
             price: px("-50"),
             quantity: qty("6"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6309,7 +6352,7 @@ fn sell_qty_negative_price_cancel_releases_both_legs() {
             price: px("-50"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6322,7 +6365,7 @@ fn sell_qty_negative_price_cancel_releases_both_legs() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6372,7 +6415,7 @@ fn sell_volume_negative_price_reserves_both_legs() {
             price: px("-50"),
             quantity: qty("40"),
         }),
-        qty("0"),
+        TradeAmount::Volume(vol("2000")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6429,6 +6472,7 @@ fn drop_copy_volume_zero_price_is_recorded_with_empty_legs() {
     assert!(!buy.is_account_blocked());
     buy.commit();
 
+    seed_balance_via_engine(&engine, account(99224420), asset("AAPL"), ps("2"));
     let mut sell = engine
         .apply_drop_copy(make_order(
             account(99224420),
@@ -6442,6 +6486,36 @@ fn drop_copy_volume_zero_price_is_recorded_with_empty_legs() {
     assert_eq!(sell.lock(), &zero_lock);
     assert!(!sell.is_account_blocked());
     sell.commit();
+    for (id, side, budget, base, cash) in [
+        (99224419, Side::Buy, "2000", "1", "-100"),
+        (99224420, Side::Sell, "1000", "1", "100"),
+    ] {
+        let report = make_report(
+            account(id),
+            instr("AAPL", "USD"),
+            side,
+            Some(Trade {
+                price: px("100"),
+                quantity: qty("1"),
+            }),
+            TradeAmount::Volume(vol(budget)),
+            true,
+            Some(zero_lock.clone()),
+        );
+        let result = engine.apply_execution_report(&report);
+        assert!(result.account_blocks.is_empty());
+        for (code, expected) in [("AAPL", base), ("USD", cash)] {
+            let entry = &result
+                .account_adjustments
+                .iter()
+                .find(|o| o.entry.asset == asset(code))
+                .unwrap()
+                .entry;
+            assert_eq!(entry.balance.as_ref().unwrap().absolute, ps(expected));
+            assert!(entry.held.is_none());
+            assert!(entry.incoming.is_none());
+        }
+    }
 }
 
 // ── Buy/Sell at positive price: held returns to pre-reservation level ──────
@@ -6472,7 +6546,7 @@ fn buy_qty_positive_price_held_returns_to_zero_after_full_settlement() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6490,7 +6564,7 @@ fn buy_qty_positive_price_held_returns_to_zero_after_full_settlement() {
             price: px("200"),
             quantity: qty("6"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6544,7 +6618,7 @@ fn sell_volume_positive_price_reserves_underlying_held_and_settlement_incoming()
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Volume(vol("2000")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6814,7 +6888,7 @@ fn buy_full_fill_drains_base_incoming_and_credits_available() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6876,7 +6950,7 @@ fn buy_partial_fill_drains_base_incoming_proportionally() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6919,7 +6993,7 @@ fn sell_fill_drains_settlement_incoming_by_lock_price() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6961,7 +7035,7 @@ fn buy_cancel_releases_unfilled_base_incoming() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -6976,7 +7050,7 @@ fn buy_cancel_releases_unfilled_base_incoming() {
         aapl_usd,
         Side::Buy,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7018,7 +7092,7 @@ fn sell_cancel_releases_unfilled_settlement_incoming_by_lock_price() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7032,7 +7106,7 @@ fn sell_cancel_releases_unfilled_settlement_incoming_by_lock_price() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("6"),
+        TradeAmount::Quantity(qty("6")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7172,7 +7246,7 @@ fn buy_fill_zero_price_nonzero_qty_consumes_held_by_lock_price() {
             price: px("0"),
             quantity: qty("2"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("2")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7238,7 +7312,7 @@ fn buy_fill_negative_trade_price_uses_signed_not_abs() {
             price: px("-50"),
             quantity: qty("2"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("2")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7607,7 +7681,7 @@ fn buy_fill_emits_average_entry_price_and_no_pnl() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7665,7 +7739,7 @@ fn fill_without_account_currency_halts_position_pnl() {
             price: px("100"),
             quantity: qty("2"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("2")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7733,7 +7807,7 @@ fn fill_without_account_currency_halts_position_pnl() {
             price: px("120"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7831,7 +7905,7 @@ fn non_position_touching_fill_without_account_currency_preserves_tracking() {
             price: px("100"),
             quantity: qty("0"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("0")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7885,7 +7959,7 @@ fn quote_equals_account_currency_tracks_without_market_data() {
             price: px("123"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7932,7 +8006,7 @@ fn fresh_fx_tracks_average_and_realized_pnl_in_account_currency() {
             price: px("100"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -7964,7 +8038,7 @@ fn fresh_fx_tracks_average_and_realized_pnl_in_account_currency() {
             price: px("120"),
             quantity: qty("4"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("4")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8224,7 +8298,7 @@ fn group_bucket_fx_converts_fill_into_account_currency() {
             price: px("100"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8400,7 +8474,7 @@ fn shared_asset_holding_tracks_two_quote_currencies_in_account_currency() {
                 price: px(price),
                 quantity: qty(quantity),
             }),
-            qty("0"),
+            TradeAmount::Quantity(qty(quantity)),
             true,
             Some(PreTradeLock::from_entries([(
                 DEFAULT_POLICY_GROUP_ID,
@@ -8495,7 +8569,7 @@ fn stale_fx_quote_is_used_for_accounting() {
             price: px("100"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8539,7 +8613,7 @@ fn missing_fx_on_opening_fill_halts_position_without_account_pnl() {
             price: px("100"),
             quantity: qty("2"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("2")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8595,7 +8669,7 @@ fn missing_fx_on_opening_fill_halts_position_without_account_pnl() {
             price: px("120"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8767,7 +8841,7 @@ fn exact_entry_price_close_preserves_authoritative_zero_pnl() {
             price: px("100"),
             quantity: qty("2"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("2")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8814,7 +8888,7 @@ fn arithmetic_overflow_halts_both_pnl_lines_before_currency_or_fx() {
             price: px("100"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -8875,7 +8949,7 @@ fn arithmetic_overflow_halts_both_pnl_lines_before_currency_or_fx() {
             price: max_price,
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -13169,7 +13243,7 @@ fn unset_position_with_basis_starts_with_first_realized_fill() {
             price: px("130"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -13269,7 +13343,7 @@ fn exact_zero_realization_is_published_for_unset_and_tracked_positions() {
                 price: px("100"),
                 quantity: qty("5"),
             }),
-            qty("0"),
+            TradeAmount::Quantity(qty("5")),
             true,
             Some(PreTradeLock::from_entries([(
                 DEFAULT_POLICY_GROUP_ID,
@@ -13340,7 +13414,7 @@ fn zero_price_close_starts_unset_ledgers_with_the_realized_loss() {
             price: px("0"),
             quantity: qty("5"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("5")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -13416,7 +13490,7 @@ fn missing_cost_basis_is_sticky_until_position_force_set() {
             price: px("130"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14170,7 +14244,7 @@ fn sell_fill_against_seeded_long_realizes_pnl() {
             price: px("200"),
             quantity: qty("4"),
         }),
-        qty("6"),
+        TradeAmount::Quantity(qty("10")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14227,7 +14301,7 @@ fn second_fill_with_same_settlement_asset_accumulates_position_accounting() {
             price: px("100"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14254,7 +14328,7 @@ fn second_fill_with_same_settlement_asset_accumulates_position_accounting() {
             price: px("120"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14318,7 +14392,7 @@ fn same_asset_buy_classifies_pnl_from_the_sequential_underlying_state() {
             price: px("2"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14389,7 +14463,7 @@ fn short_open_then_buy_to_close_realizes_pnl() {
             price: px("70"),
             quantity: qty("4"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("4")),
         false,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14445,7 +14519,7 @@ fn exact_close_fill_resets_average_to_none_and_keeps_realized_pnl() {
             price: px("130"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14506,7 +14580,7 @@ fn reservation_then_cancel_leaves_average_and_pnl_untouched() {
         aapl_usd,
         Side::Sell,
         None,
-        qty("10"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14751,7 +14825,7 @@ fn realized_pnl_starts_after_rollback_restores_unset_state() {
             price: px("130"),
             quantity: qty("4"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("4")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14860,7 +14934,7 @@ fn adjustment_rollback_preserves_newer_realized_pnl() {
             price: px("130"),
             quantity: qty("4"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("4")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14928,7 +15002,7 @@ fn adjustment_rollback_preserves_newer_average_entry_price() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -14977,7 +15051,7 @@ fn buy_fill_adding_to_long_recomputes_weighted_average() {
             price: px("200"),
             quantity: qty("10"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -15029,7 +15103,7 @@ fn sell_fill_flipping_long_to_short_realizes_and_reopens_at_price() {
             price: px("130"),
             quantity: qty("15"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("10")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,
@@ -15414,299 +15488,133 @@ fn track_only_dry_run_still_rejects_arithmetic_overflow_without_panicking() {
 }
 
 // ── Volume orders reconcile under price divergence (fill price ≠ lock) ─────
-//
-// Volume orders reconcile when the caller maintains
-// Σ(fill qty) + remaining reserved quantity == v / |lock_price|;
-// base-incoming and settlement-held share the same quantity basis, so price
-// divergence alone leaves no residual. The SDK does not calculate or repair
-// the caller-supplied reservation remainder.
-//
-// The existing Volume tests use clean numbers where the fill price equals the
-// lock price, so they never exercise a price divergence. These tests deliver
-// fills at prices ≠ the lock while keeping the sum of fill quantity and
-// remaining reserved quantity equal to v / |lock_price|, proving the price gap
-// nets into `available` and leaves neither base-incoming nor settlement-held
-// residual.
 
 #[test]
-fn buy_volume_price_divergent_full_fill_nets_incoming_and_held_to_zero() {
-    let acc = account(99224416);
-    let aapl_usd = instr("AAPL", "USD");
-    let policy = build_policy(None, None);
-    seed(&policy, acc, asset("USD"), "10000");
-
-    // Buy Volume(v=1000) @ lock 100: reserved settlement held = 1000 USD and
-    // reserved base incoming = v / |lock| = 1000 / 100 = 10 AAPL.
-    let order = make_order(
-        acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        TradeAmount::Volume(vol("1000")),
-        Some(px("100")),
-    );
-    let mut mutations = Mutations::with_capacity(2);
-    pre_trade_full(&policy, &order, &mut mutations).expect("must pass");
-    let _ = mutations.commit_all();
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("10"));
-    assert_balance(&policy, acc, "USD", "9000", "1000");
-
-    // Fill 6 @ 90 (price below the lock): the settlement leg releases 100*6=600
-    // held and credits the price improvement (100-90)*6=60 to available; the
-    // base leg drains 6 of the projected incoming (10 -> 4) and credits 6
-    // owned.
-    let fill_a = make_report(
-        acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        Some(Trade {
-            price: px("90"),
-            quantity: qty("6"),
-        }),
-        qty("4"),
-        false,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &fill_a).is_empty());
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("4"));
-
-    // Final fill 4 @ 110 (price above the lock): the settlement leg releases
-    // the remaining 100*4=400 held (-> 0) and debits the deficit
-    // (100-110)*4=-40 from available; the base leg drains the last 4 incoming
-    // (-> 0). Fill qty 6+4 plus remaining reserved quantity 0 equals 10, so
-    // both legs converge.
-    let fill_b = make_report(
-        acc,
-        aapl_usd,
-        Side::Buy,
-        Some(Trade {
-            price: px("110"),
-            quantity: qty("4"),
-        }),
-        qty("0"),
-        true,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &fill_b).is_empty());
-
-    // Base incoming and settlement held both net to zero despite fill != lock.
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), PositionSize::ZERO);
-    // AAPL owned = 10, no residual held or incoming.
-    assert_balance(&policy, acc, "AAPL", "10", "0");
-    // USD available reflects the real cash spent: 6*90 + 4*110 = 980, netted
-    // out of the 1000 reservation (10000 - 980 = 9020); held is fully released.
-    assert_balance(&policy, acc, "USD", "9020", "0");
+fn buy_volume_price_divergent_partial_then_fill_or_cancel() {
+    for (last, available, owned) in [
+        (Some(("4", "110")), "9020", "10"),
+        (Some(("4", "90")), "9100", "10"),
+        (None, "9460", "6"),
+    ] {
+        let acc = account(99224416);
+        let policy = build_policy(None, None);
+        seed(&policy, acc, asset("USD"), "10000");
+        let order = make_order(
+            acc,
+            instr("AAPL", "USD"),
+            Side::Buy,
+            TradeAmount::Volume(vol("1000")),
+            Some(px("100")),
+        );
+        let lock = reserve_volume(&policy, &order, px("100"));
+        apply_volume_report(&policy, &order, &lock, "1000", Some(("6", "90")), false);
+        assert_balance(&policy, acc, "USD", "9000", "460");
+        assert_balance(&policy, acc, "AAPL", "6", "0");
+        assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("4.6"));
+        apply_volume_report(&policy, &order, &lock, "460", last, true);
+        assert_balance(&policy, acc, "USD", available, "0");
+        assert_balance(&policy, acc, "AAPL", owned, "0");
+        assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("0"));
+    }
 }
 
 #[test]
-fn buy_volume_price_divergent_partial_then_fill_nets_incoming_and_held_to_zero() {
+fn sell_volume_market_partial_tracks_unspent_budget() {
     let acc = account(99224416);
-    let aapl_usd = instr("AAPL", "USD");
-    let policy = build_policy(None, None);
-    seed(&policy, acc, asset("USD"), "10000");
-
-    // Buy Volume(v=1000) @ lock 100: reserved base incoming = 10, held = 1000.
+    let instrument = instr("AAPL", "USD");
+    let policy = build_policy_with_market_data(instrument.clone(), px("100"), 1500);
+    seed(&policy, acc, asset("AAPL"), "20");
     let order = make_order(
         acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        TradeAmount::Volume(vol("1000")),
-        Some(px("100")),
-    );
-    let mut mutations = Mutations::with_capacity(2);
-    pre_trade_full(&policy, &order, &mut mutations).expect("must pass");
-    let _ = mutations.commit_all();
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("10"));
-
-    // Partial fill 6 @ 90 with remaining reserved quantity 4 drains base
-    // incoming by 6.
-    let partial = make_report(
-        acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        Some(Trade {
-            price: px("90"),
-            quantity: qty("6"),
-        }),
-        qty("4"),
-        false,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &partial).is_empty());
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("4"));
-
-    // Final fill 4 @ 110 with no remaining reservation drains the remaining
-    // base incoming and settlement held. Fill qty 6+4 plus remaining reserved
-    // quantity 0 equals 10.
-    let fill = make_report(
-        acc,
-        aapl_usd,
-        Side::Buy,
-        Some(Trade {
-            price: px("110"),
-            quantity: qty("4"),
-        }),
-        qty("0"),
-        true,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &fill).is_empty());
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), PositionSize::ZERO);
-    assert_balance(&policy, acc, "AAPL", "10", "0");
-    // Both legs drained: no base incoming, no settlement held residual.
-    assert_balance(&policy, acc, "USD", "9020", "0");
-}
-
-#[test]
-fn buy_volume_price_divergent_partial_then_cancel_nets_incoming_and_held_to_zero() {
-    let acc = account(99224416);
-    let aapl_usd = instr("AAPL", "USD");
-    let policy = build_policy(None, None);
-    seed(&policy, acc, asset("USD"), "10000");
-
-    // Buy Volume(v=1000) @ lock 100: reserved base incoming = 10, held = 1000.
-    let order = make_order(
-        acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        TradeAmount::Volume(vol("1000")),
-        Some(px("100")),
-    );
-    let mut mutations = Mutations::with_capacity(2);
-    pre_trade_full(&policy, &order, &mut mutations).expect("must pass");
-    let _ = mutations.commit_all();
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("10"));
-
-    // Partial fill 6 @ 90 with remaining reserved quantity 4 drains base
-    // incoming by 6 and releases 100*6=600 settlement held while crediting
-    // (100-90)*6=60 back.
-    let partial = make_report(
-        acc,
-        aapl_usd.clone(),
-        Side::Buy,
-        Some(Trade {
-            price: px("90"),
-            quantity: qty("6"),
-        }),
-        qty("4"),
-        false,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &partial).is_empty());
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), ps("4"));
-
-    // Final report with no trade and remaining reserved quantity 4 releases the
-    // base incoming remainder (4 -> 0) and the settlement held remainder
-    // (100*4=400 -> 0). Convergence: drained 6 + released 4 == reserved 10.
-    let cancel = make_report(
-        acc,
-        aapl_usd,
-        Side::Buy,
+        instrument,
+        Side::Sell,
+        TradeAmount::Volume(vol("850")),
         None,
-        qty("4"),
-        true,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
     );
-    assert!(report_blocks(&policy, &cancel).is_empty());
-    assert_eq!(incoming_of(&policy, acc, "AAPL"), PositionSize::ZERO);
-    // AAPL owned = 6 (only the filled leg), no residual incoming.
-    assert_balance(&policy, acc, "AAPL", "6", "0");
-    // USD held fully released; available reflects the 6*90=540 actually spent.
-    assert_balance(&policy, acc, "USD", "9460", "0");
+    let price = px("85");
+    let lock = reserve_volume(&policy, &order, price);
+    apply_volume_report(&policy, &order, &lock, "850", Some(("3.4", "100")), false);
+    let units = vol("510").calculate_quantity(price).unwrap();
+    assert_balance(&policy, acc, "AAPL", "10.6", &units.to_string());
+    assert_balance(&policy, acc, "USD", "340", "0");
+    assert_eq!(
+        incoming_of(&policy, acc, "USD"),
+        price.calculate_position_size(units).unwrap()
+    );
+    apply_volume_report(&policy, &order, &lock, "510", None, true);
+    assert_balance(&policy, acc, "AAPL", "16.6", "0");
+    assert_balance(&policy, acc, "USD", "340", "0");
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("0"));
 }
 
 #[test]
-fn sell_volume_price_divergent_full_fill_nets_held_and_incoming_to_zero() {
+fn sell_volume_price_divergent_full_fill_preserves_concurrent_sell() {
     let acc = account(99224416);
-    let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
-    seed(&policy, acc, asset("AAPL"), "10");
-
-    // Sell Volume(v=1000) @ lock 100: reserved underlying held = v / |lock| =
-    // 1000 / 100 = 10 AAPL and reserved settlement incoming = 100 * 10 = 1000
-    // USD. This is the symmetric counterpart of the buy: the sell
-    // underlying-held leg mirrors the buy base-incoming leg (same quantity
-    // basis, factor
-    // |lock|).
+    seed(&policy, acc, asset("AAPL"), "20");
     let order = make_order(
         acc,
-        aapl_usd.clone(),
+        instr("AAPL", "USD"),
         Side::Sell,
         TradeAmount::Volume(vol("1000")),
         Some(px("100")),
     );
-    let mut mutations = Mutations::with_capacity(2);
-    pre_trade_full(&policy, &order, &mut mutations).expect("must pass");
-    let _ = mutations.commit_all();
+    let lock = reserve_volume(&policy, &order, px("100"));
+    let other = reserve_volume(&policy, &order, px("100"));
+    apply_volume_report(&policy, &order, &lock, "1000", Some(("6", "110")), false);
+    assert_balance(&policy, acc, "AAPL", "0.6", "13.4");
+    assert_balance(&policy, acc, "USD", "660", "0");
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("1340"));
+    apply_volume_report(&policy, &order, &lock, "340", Some(("4", "90")), true);
     assert_balance(&policy, acc, "AAPL", "0", "10");
-    assert_eq!(incoming_of(&policy, acc, "USD"), ps("1000"));
-
-    // Fill 6 @ 110 (price above the lock): the underlying leg consumes 6 held
-    // (10 -> 4); the settlement leg credits 110*6=660 proceeds and drains the
-    // projected incoming by lock*6=600 (1000 -> 400).
-    let fill_a = make_report(
-        acc,
-        aapl_usd.clone(),
-        Side::Sell,
-        Some(Trade {
-            price: px("110"),
-            quantity: qty("6"),
-        }),
-        qty("4"),
-        false,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &fill_a).is_empty());
-    assert_balance(&policy, acc, "AAPL", "0", "4");
-    assert_eq!(incoming_of(&policy, acc, "USD"), ps("400"));
-
-    // Final fill 4 @ 90 (price below the lock): the underlying leg consumes the
-    // last 4 held (-> 0); the settlement leg credits 90*4=360 and drains the
-    // remaining incoming lock*4=400 (-> 0). Fill qty 6+4 plus remaining
-    // reserved quantity 0 equals 10.
-    let fill_b = make_report(
-        acc,
-        aapl_usd,
-        Side::Sell,
-        Some(Trade {
-            price: px("90"),
-            quantity: qty("4"),
-        }),
-        qty("0"),
-        true,
-        Some(PreTradeLock::from_entries([(
-            DEFAULT_POLICY_GROUP_ID,
-            px("100"),
-        )])),
-    );
-    assert!(report_blocks(&policy, &fill_b).is_empty());
-    // Underlying held converges to zero despite fill != lock (the whole point
-    // of the symmetry), and the reserved settlement incoming drains to zero
-    // too.
-    assert_balance(&policy, acc, "AAPL", "0", "0");
-    assert_eq!(incoming_of(&policy, acc, "USD"), PositionSize::ZERO);
-    // Proceeds credited to available: 6*110 + 4*90 = 1020.
     assert_balance(&policy, acc, "USD", "1020", "0");
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("1000"));
+    apply_volume_report(&policy, &order, &other, "1000", None, true);
+    assert_balance(&policy, acc, "AAPL", "10", "0");
+    assert_balance(&policy, acc, "USD", "1020", "0");
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("0"));
+}
+
+#[test]
+fn sell_volume_negative_lock_telescopes() {
+    let acc = account(99224416);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("AAPL"), "1");
+    seed(&policy, acc, asset("USD"), "1");
+    let price = px("-1.2");
+    let order = make_order(
+        acc,
+        instr("AAPL", "USD"),
+        Side::Sell,
+        TradeAmount::Volume(vol("1")),
+        Some(price),
+    );
+    let lock = reserve_volume(&policy, &order, price);
+    apply_volume_report(&policy, &order, &lock, "1", Some(("0.5", "-1")), false);
+    let units = vol("0.5").calculate_quantity(price).unwrap();
+    let held = -price.calculate_position_size(units).unwrap();
+    assert_balance(
+        &policy,
+        acc,
+        "USD",
+        &ps("0.5").checked_sub(held).unwrap().to_string(),
+        &held.to_string(),
+    );
+    assert_balance(
+        &policy,
+        acc,
+        "AAPL",
+        &ps("0.5")
+            .checked_sub(units.to_position_size())
+            .unwrap()
+            .to_string(),
+        &units.to_string(),
+    );
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("0"));
+    apply_volume_report(&policy, &order, &lock, "0.5", None, true);
+    assert_balance(&policy, acc, "USD", "0.5", "0");
+    assert_balance(&policy, acc, "AAPL", "0.5", "0");
+    assert_eq!(incoming_of(&policy, acc, "USD"), ps("0"));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -15853,7 +15761,7 @@ fn account_id_is_not_leaked_into_fill_overflow_block() {
             price: px("1"),
             quantity: qty("1"),
         }),
-        qty("0"),
+        TradeAmount::Quantity(qty("1")),
         true,
         Some(PreTradeLock::from_entries([(
             DEFAULT_POLICY_GROUP_ID,

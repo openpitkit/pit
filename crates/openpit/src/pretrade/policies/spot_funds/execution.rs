@@ -27,13 +27,13 @@ use rust_decimal::Decimal;
 use crate::core::sync_mode::SyncMode;
 use crate::core::{
     AccountOutcomeEntry, HasExecutionReportFillFee, HasExecutionReportIsFinal,
-    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasRemainingReservedQuantity,
-    HasSide, Instrument,
+    HasExecutionReportLastTrade, HasInstrument, HasPreTradeLock, HasReservedAmountBefore, HasSide,
+    Instrument,
 };
 use crate::marketdata::{MarketDataError, MarketDataSync, Quote, QuoteResolution};
 use crate::param::{
-    AccountGroupId, AccountId, Asset, MonetaryAmount, Pnl, PositionSize, Price, Quantity, Side,
-    Trade,
+    AccountGroupId, AccountId, Asset, MonetaryAmount, Pnl, PositionSize, Price, Side, Trade,
+    TradeAmount, Volume,
 };
 use crate::pretrade::holdings::{AdjustmentOverflowError, Holdings, PositionPnlOperation};
 use crate::pretrade::policy::{missing_required_field_account_block, PolicyGroupId};
@@ -45,6 +45,7 @@ struct AccountPnlApplication {
     account_block: Option<AccountBlock>,
 }
 
+use super::pre_trade::ReservationLegs;
 use super::rejects::arithmetic_overflow_account_block;
 use super::short_proceeds::{merge_changes, ShortProceedsChange, ShortProceedsFill};
 use super::views::{ExecutionRequestView, FillCancelDeltas, LegDelta, LegKind};
@@ -729,7 +730,7 @@ where
             + HasSide
             + HasExecutionReportLastTrade
             + HasExecutionReportFillFee
-            + HasRemainingReservedQuantity
+            + HasReservedAmountBefore
             + HasExecutionReportIsFinal
             + HasPreTradeLock,
     {
@@ -748,8 +749,8 @@ where
         let fee = report
             .fill_fee()
             .map_err(|e| missing_required_field_account_block(self, "fill fee", &e))?;
-        let remaining_reserved_quantity = report.remaining_reserved_quantity().map_err(|e| {
-            missing_required_field_account_block(self, "remaining reserved quantity", &e)
+        let reserved_amount_before = report.reserved_amount_before().map_err(|e| {
+            missing_required_field_account_block(self, "reserved amount before", &e)
         })?;
         let is_final = report
             .is_final()
@@ -763,21 +764,48 @@ where
             side,
             last_trade,
             fee,
-            remaining_reserved_quantity,
+            reserved_amount_before,
             is_final,
             lock,
+        })
+    }
+
+    fn reservation_after_report(
+        before: TradeAmount,
+        trade: Option<Trade>,
+    ) -> Result<TradeAmount, AccountBlock> {
+        let Some(trade) = trade else {
+            return Ok(before);
+        };
+        let overflow =
+            |_| arithmetic_overflow_account_block(Self::NAME, "reservation remainder overflow");
+        Ok(match before {
+            TradeAmount::Quantity(q) => {
+                TradeAmount::Quantity(q.checked_sub(q.min(trade.quantity)).map_err(overflow)?)
+            }
+            TradeAmount::Volume(budget) => {
+                let spent = match trade.price.calculate_volume(trade.quantity) {
+                    Ok(spent) => spent,
+                    // An unrepresentable |price × quantity| exceeds every
+                    // budget. The fill still blocks on notional overflow.
+                    Err(crate::param::Error::Overflow { .. }) => {
+                        return Ok(TradeAmount::Volume(Volume::ZERO));
+                    }
+                    Err(error) => return Err(overflow(error)),
+                };
+                TradeAmount::Volume(budget.checked_sub(budget.min(spent)).map_err(overflow)?)
+            }
         })
     }
 
     /// Applies a venue-authoritative fill, reconciling both the underlying and
     /// settlement legs in signed terms.
     ///
-    /// Each leg moves money in its signed flow direction: the reserved held is
-    /// consumed by the portion of this fill that was actually reserved
-    /// (max(0, outflow)), and available absorbs the net of the consumed
-    /// reservation and the real signed cash flow. A leg that reserved nothing
-    /// (for example, the settlement of a buy at a negative price) simply
-    /// credits the inflow to available.
+    /// A quantity order consumes the full filled quantity at the lock price,
+    /// uncapped by the order's remaining reservation. For a volume order,
+    /// [Self::fill_legs] consumes `F(before) - F(after)` on each leg, where
+    /// `F` projects the reservation at the lock price. Available absorbs the
+    /// consumed reservation plus the actual signed flow.
     ///
     /// Any [AccountBlock] returned (for example, overflow or a missing lock
     /// price on either side) is propagated up to
@@ -796,6 +824,8 @@ where
         settlement_asset: &Asset,
         side: Side,
         trade: Trade,
+        before: TradeAmount,
+        after: TradeAmount,
         fee: Option<&MonetaryAmount>,
         lock: &PreTradeLock,
         deltas: &mut FillCancelDeltas,
@@ -821,10 +851,9 @@ where
                     ),
                 )
             })?;
-
-        let (underlying_consume, underlying_flow) = match side {
-            Side::Buy => (PositionSize::ZERO, qty_pos),
-            Side::Sell => (qty_pos, neg(qty_pos)),
+        let underlying_flow = match side {
+            Side::Buy => qty_pos,
+            Side::Sell => neg(qty_pos),
         };
         let touches_position_accounting = !underlying_flow.is_zero();
         // Stored halts must be observed by any later position or fee event so
@@ -918,19 +947,12 @@ where
         } else {
             None
         };
-        let settlement_consume =
-            self.settlement_fill_consume(settlement_asset, side, trade, lock)?;
+        let price = single_lock_price(Self::NAME, lock, self.group_id(), "settlement fill")?;
+        let consume = Self::fill_legs(settlement_asset, side, price, before, trade, after)?;
         let settlement_flow = match side {
             Side::Buy => neg(settlement_notional),
             Side::Sell => settlement_notional,
         };
-
-        let underlying_incoming_consume = match side {
-            Side::Buy => qty_pos,
-            Side::Sell => PositionSize::ZERO,
-        };
-        let settlement_incoming_consume =
-            self.settlement_incoming_amount(settlement_asset, side, trade, lock)?;
 
         let fee_pnl_delta = match (account_currency.as_ref(), nonzero_fee) {
             (Some(account_currency), Some(fee)) => {
@@ -959,18 +981,18 @@ where
         let underlying_leg = (
             LegKind::Underlying,
             underlying_asset,
-            underlying_consume,
+            consume.underlying,
             underlying_flow,
-            underlying_incoming_consume,
+            consume.base_incoming,
             account_currency_price,
             underlying_pnl_halt_reason,
         );
         let settlement_leg = (
             LegKind::Settlement,
             settlement_asset,
-            settlement_consume,
+            consume.settlement,
             settlement_flow,
-            settlement_incoming_consume,
+            consume.settlement_incoming,
             None,
             None,
         );
@@ -1421,49 +1443,53 @@ where
         Ok(())
     }
 
-    /// Computes the settlement `held` consumed by one fill.
-    ///
-    /// Returns `max(0, settlement_outflow_at_lock)` for the fill quantity. Both
-    /// sides require a single lock price (a missing or duplicate price is an
-    /// account-blocking error); a sell's `held` outflow is positive only at a
-    /// negative price, zero otherwise.
-    fn settlement_fill_consume(
-        &self,
-        settlement_asset: &Asset,
+    fn release_legs(
+        asset: &Asset,
         side: Side,
-        trade: Trade,
-        lock: &PreTradeLock,
-    ) -> Result<PositionSize, AccountBlock> {
-        let lock_price =
-            settlement_lock_price(Self::NAME, lock, self.group_id(), "settlement fill")?;
-        settlement_reserved_amount(
-            Self::NAME,
-            side,
-            lock_price,
-            trade.quantity,
-            settlement_asset,
-        )
+        price: Price,
+        amount: TradeAmount,
+    ) -> Result<ReservationLegs, AccountBlock> {
+        ReservationLegs::at_price(side, amount, price).map_err(|_| {
+            let detail = match amount {
+                TradeAmount::Quantity(q) => {
+                    format!("settlement notional overflow: asset {asset}, lock_px {price}, qty {q}")
+                }
+                TradeAmount::Volume(v) => {
+                    format!("reservation overflow: asset {asset}, lock_px {price}, volume {v}")
+                }
+            };
+            arithmetic_overflow_account_block(Self::NAME, detail)
+        })
     }
 
-    /// Computes the settlement `incoming` consumed by one fill: the projected
-    /// proceeds `max(0, lock_price * fill_qty)` for a sell, zero for a buy.
-    /// Lock handling mirrors [`Self::settlement_fill_consume`] - the lock price
-    /// is mandatory, and a missing lock blocks the account.
-    fn settlement_incoming_amount(
-        &self,
-        settlement_asset: &Asset,
+    fn fill_legs(
+        asset: &Asset,
         side: Side,
+        price: Price,
+        before: TradeAmount,
         trade: Trade,
-        lock: &PreTradeLock,
-    ) -> Result<PositionSize, AccountBlock> {
-        let lock_price = settlement_lock_price(Self::NAME, lock, self.group_id(), "sell fill")?;
-        settlement_incoming_proceeds(
-            Self::NAME,
-            side,
-            lock_price,
-            trade.quantity,
-            settlement_asset,
-        )
+        after: TradeAmount,
+    ) -> Result<ReservationLegs, AccountBlock> {
+        if let TradeAmount::Quantity(_) = before {
+            // Quantity overfills still consume the full fill at the lock.
+            return Self::release_legs(asset, side, price, TradeAmount::Quantity(trade.quantity));
+        }
+        // Subtract projections, since sizing the spent amount separately
+        // rounds at different points and can leave part of the hold behind.
+        let start = Self::release_legs(asset, side, price, before)?;
+        let end = Self::release_legs(asset, side, price, after)?;
+        let difference = |a: PositionSize, b| {
+            a.checked_sub(b).map_err(|_| {
+                arithmetic_overflow_account_block(Self::NAME, "reservation difference overflow")
+            })
+        };
+        Ok(ReservationLegs {
+            underlying: difference(start.underlying, end.underlying)?,
+            settlement: difference(start.settlement, end.settlement)?,
+            base_incoming: difference(start.base_incoming, end.base_incoming)?,
+            settlement_incoming: difference(start.settlement_incoming, end.settlement_incoming)?,
+            lock_price: Some(price),
+        })
     }
 
     /// Releases the unfilled remainder of an order back to `available`,
@@ -1479,7 +1505,7 @@ where
         underlying_asset: &Asset,
         settlement_asset: &Asset,
         side: Side,
-        remaining_reserved_quantity: Quantity,
+        remainder: TradeAmount,
         lock: &PreTradeLock,
         deltas: &mut FillCancelDeltas,
     ) -> Result<(), AccountBlock>
@@ -1491,32 +1517,14 @@ where
         // to the fill path. The settlement release amounts depend on the
         // mandatory lock price; computing them first keeps the block ahead of
         // the underlying mutation below.
-        let settlement_held_release =
-            self.settlement_release(settlement_asset, side, remaining_reserved_quantity, lock)?;
-        let settlement_incoming_release = self.settlement_incoming_release(
-            settlement_asset,
-            side,
-            remaining_reserved_quantity,
-            lock,
-        )?;
-
-        // Underlying release: only sells reserved underlying held, by quantity;
-        // only buys projected base incoming, by quantity. The unfilled
-        // remainder of each is released here.
-        let underlying_held_release = match side {
-            Side::Buy => PositionSize::ZERO,
-            Side::Sell => remaining_reserved_quantity.to_position_size(),
-        };
-        let underlying_incoming_release = match side {
-            Side::Buy => remaining_reserved_quantity.to_position_size(),
-            Side::Sell => PositionSize::ZERO,
-        };
+        let price = single_lock_price(Self::NAME, lock, self.group_id(), "settlement release")?;
+        let release = Self::release_legs(settlement_asset, side, price, remainder)?;
         self.release_leg(
             account_id,
             underlying_asset,
             LegKind::Underlying,
-            underlying_held_release,
-            underlying_incoming_release,
+            release.underlying,
+            release.base_incoming,
             deltas,
         )?;
 
@@ -1527,54 +1535,11 @@ where
             account_id,
             settlement_asset,
             LegKind::Settlement,
-            settlement_held_release,
-            settlement_incoming_release,
+            release.settlement,
+            release.settlement_incoming,
             deltas,
         )?;
         Ok(())
-    }
-
-    /// Computes the settlement `held` released on cancel: the reserved
-    /// remainder `max(0, settlement_outflow_at_lock)` for
-    /// `remaining_reserved_quantity`.
-    /// Lock handling mirrors [`Self::settlement_fill_consume`].
-    fn settlement_release(
-        &self,
-        settlement_asset: &Asset,
-        side: Side,
-        remaining_reserved_quantity: Quantity,
-        lock: &PreTradeLock,
-    ) -> Result<PositionSize, AccountBlock> {
-        let lock_price =
-            settlement_lock_price(Self::NAME, lock, self.group_id(), "settlement release")?;
-        settlement_reserved_amount(
-            Self::NAME,
-            side,
-            lock_price,
-            remaining_reserved_quantity,
-            settlement_asset,
-        )
-    }
-
-    /// Computes the settlement `incoming` released on cancel: the projected
-    /// proceeds remainder `max(0, lock_price * remaining_reserved_quantity)`
-    /// for a priced sell, zero otherwise. Mirrors
-    /// [`Self::settlement_incoming_amount`].
-    fn settlement_incoming_release(
-        &self,
-        settlement_asset: &Asset,
-        side: Side,
-        remaining_reserved_quantity: Quantity,
-        lock: &PreTradeLock,
-    ) -> Result<PositionSize, AccountBlock> {
-        let lock_price = settlement_lock_price(Self::NAME, lock, self.group_id(), "sell release")?;
-        settlement_incoming_proceeds(
-            Self::NAME,
-            side,
-            lock_price,
-            remaining_reserved_quantity,
-            settlement_asset,
-        )
     }
 
     /// Reconciles one asset leg of a cancel: `held -= released`,
@@ -1669,7 +1634,7 @@ where
             + HasSide
             + HasExecutionReportLastTrade
             + HasExecutionReportFillFee
-            + HasRemainingReservedQuantity
+            + HasReservedAmountBefore
             + HasExecutionReportIsFinal
             + HasPreTradeLock,
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
@@ -1698,6 +1663,16 @@ where
         let mut deltas = FillCancelDeltas::new();
 
         let mut apply = |settings: Option<&super::SpotFundsSettings>| {
+            let remainder = match Self::reservation_after_report(
+                request.reserved_amount_before,
+                request.last_trade,
+            ) {
+                Ok(amount) => amount,
+                Err(block) => {
+                    account_blocks.push(block);
+                    return;
+                }
+            };
             let scope = settings.map(|settings| {
                 let account_group = ctx.account_group();
                 let account_currency = ctx.account_currency();
@@ -1714,6 +1689,8 @@ where
                         &settlement_asset,
                         request.side,
                         trade,
+                        request.reserved_amount_before,
+                        remainder,
                         request.fee.as_ref(),
                         &request.lock,
                         &mut deltas,
@@ -1756,13 +1733,18 @@ where
                 }
             }
 
-            if request.is_final && !request.remaining_reserved_quantity.is_zero() {
+            if request.is_final
+                && match remainder {
+                    TradeAmount::Quantity(q) => !q.is_zero(),
+                    TradeAmount::Volume(v) => !v.is_zero(),
+                }
+            {
                 if let Err(block) = self.apply_cancel_release(
                     request.account_id,
                     &underlying_asset,
                     &settlement_asset,
                     request.side,
-                    request.remaining_reserved_quantity,
+                    remainder,
                     &request.lock,
                     &mut deltas,
                 ) {
@@ -1858,8 +1840,13 @@ where
 }
 
 /// Returns the single price recorded under `group_id`, treating a missing or
-/// duplicate entry as an account-blocking error. Used where a price is
-/// mandatory (the buy settlement leg).
+/// duplicate entry as an account-blocking error.
+///
+/// Pre-trade records a price for every accepted order. Fills and cancels
+/// require it on both sides to reconcile settlement `held` and base
+/// `incoming` for buys, or settlement `incoming` (or `held` at a negative
+/// price) for sells. A missing price blocks the account with
+/// [`RejectCode::MissingRequiredField`].
 pub(super) fn single_lock_price(
     policy: &str,
     lock: &PreTradeLock,
@@ -1900,85 +1887,6 @@ pub(super) fn optional_lock_price(
             format!("group {}", group_id.value()),
         )),
     }
-}
-
-/// Resolves the lock price governing the settlement leg of a fill or cancel.
-///
-/// Both sides require a lock price and block with
-/// [`RejectCode::MissingRequiredField`] if it is missing. A buy reserved
-/// settlement `held` and base `incoming`; a sell reserved settlement `incoming`
-/// (or `held` at a negative price); both can only be reconciled at the recorded
-/// price. Pre-trade records a lock price for every accepted order, so a missing
-/// lock here is a reconciliation error, not a valid price-less order. The
-/// caller converts the price into a signed per-unit outflow via the side.
-fn settlement_lock_price(
-    policy: &str,
-    lock: &PreTradeLock,
-    group_id: PolicyGroupId,
-    purpose: &str,
-) -> Result<Option<Price>, AccountBlock> {
-    Ok(Some(single_lock_price(policy, lock, group_id, purpose)?))
-}
-
-/// Computes the reserved settlement `held` amount for `quantity`, given the
-/// lock price and side: `max(0, settlement_outflow)`, where the outflow is
-/// `+price*qty` for a buy and `-price*qty` for a sell. The lock price is
-/// mandatory for every accepted order; the `None` guard is a defensive zero
-/// that the strict lock resolution upstream no longer reaches.
-fn settlement_reserved_amount(
-    policy: &str,
-    side: Side,
-    lock_price: Option<Price>,
-    quantity: Quantity,
-    settlement_asset: &Asset,
-) -> Result<PositionSize, AccountBlock> {
-    let Some(price) = lock_price else {
-        return Ok(PositionSize::ZERO);
-    };
-    let notional = price.calculate_position_size(quantity).map_err(|_| {
-        arithmetic_overflow_account_block(
-            policy,
-            format!(
-                "settlement notional overflow: \
-                 asset {settlement_asset}, lock_px {price}, qty {quantity}"
-            ),
-        )
-    })?;
-    let outflow = match side {
-        Side::Buy => notional,
-        Side::Sell => neg(notional),
-    };
-    Ok(non_negative(outflow))
-}
-
-/// Computes the projected settlement `incoming` for `quantity` given the lock
-/// price and side: `max(0, +price*qty)`, the expected proceeds. Positive only
-/// for a sell with a non-negative price; a buy reserves no settlement incoming.
-/// The lock price is mandatory for every accepted order; the `None` guard is a
-/// defensive zero that the strict lock resolution upstream no longer reaches.
-fn settlement_incoming_proceeds(
-    policy: &str,
-    side: Side,
-    lock_price: Option<Price>,
-    quantity: Quantity,
-    settlement_asset: &Asset,
-) -> Result<PositionSize, AccountBlock> {
-    let Side::Sell = side else {
-        return Ok(PositionSize::ZERO);
-    };
-    let Some(price) = lock_price else {
-        return Ok(PositionSize::ZERO);
-    };
-    let notional = price.calculate_position_size(quantity).map_err(|_| {
-        arithmetic_overflow_account_block(
-            policy,
-            format!(
-                "settlement proceeds overflow: \
-                 asset {settlement_asset}, lock_px {price}, qty {quantity}"
-            ),
-        )
-    })?;
-    Ok(non_negative(notional))
 }
 
 /// Returns `max(0, value)`: the non-negative portion of a signed outflow.

@@ -635,7 +635,7 @@ fn report_without_trade_or_nonzero_fee_reads_no_axis_market_data() {
             instr("AAPL", "USD"),
             Side::Buy,
             None,
-            qty("0"),
+            TradeAmount::Quantity(qty("0")),
             true,
             None,
         );

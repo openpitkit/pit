@@ -326,7 +326,7 @@ export function makeExecutionReportPolicyPayload(normalized, original) {
   return normalizedPolicyPayload(normalized, original, {
     operation: ["underlyingAsset", "settlementAsset", "accountId", "side"],
     financialImpact: ["pnl", "fee"],
-    fill: ["lastTrade", "fee", "remainingReservedQuantity", "lock", "isFinal"],
+    fill: ["lastTrade", "fee", "reservedAmountBefore", "lock", "isFinal"],
     positionImpact: ["positionEffect", "positionSide"],
   });
 }

@@ -124,7 +124,7 @@ function applySpotFundsFill(
     },
     fill: {
       lastTrade: { price: "100", quantity: "1" },
-      remainingReservedQuantity: "0",
+      reservedAmountBefore: TradeAmount.quantity("1"),
       lock,
       isFinal: true,
       ...(fee === undefined ? {} : { fee: { amount: fee, currency: "USD" } }),
@@ -2414,7 +2414,7 @@ describe("runtime configurator", () => {
         },
         fill: {
           lastTrade: { price: "100", quantity: "1" },
-          remainingReservedQuantity: "0",
+          reservedAmountBefore: TradeAmount.quantity("1"),
           lock,
           isFinal: true,
           fee: { amount: fee, currency: "USD" },

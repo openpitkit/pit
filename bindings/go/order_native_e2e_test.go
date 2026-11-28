@@ -95,9 +95,9 @@ func TestOrderNativeE2E_ExecuteAndApplyExecutionReport(t *testing.T) {
 					mustOrderNativeQuantity(t, "2"),
 				),
 			),
-			RemainingReservedQuantity: optional.Some(mustOrderNativeQuantity(t, "0")),
-			Lock:                      mustOrderNativeLockBytes(t, mustOrderNativePrice(t, "182.40")),
-			IsFinal:                   optional.BoolSome(true),
+			ReservedAmountBefore: optional.Some(param.NewQuantityTradeAmount(mustOrderNativeQuantity(t, "2"))),
+			Lock:                 mustOrderNativeLockBytes(t, mustOrderNativePrice(t, "182.40")),
+			IsFinal:              optional.BoolSome(true),
 		},
 	)
 	if err != nil {

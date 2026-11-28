@@ -55,5 +55,8 @@ submit-to-result round trip (dispatch + queue wait), sync times the direct call.
 A repeat run prints progress every ~10 s and ends with a host summary plus
 per-engine aggregates over all iterations.
 
+A `FILL` settles one quantity order in full. Volume orders exercise admission
+only. The runner does not model fills for them.
+
 The scenario table format is documented in
 [`examples/tables/spot/README.md`](../../tables/spot/README.md).
