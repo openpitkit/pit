@@ -24,7 +24,17 @@ use std::fmt::{Display, Formatter};
 /// Stored internally as fixed-point with scale `10`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "u16"))]
 pub struct Leverage(u16);
+
+#[cfg(feature = "serde")]
+impl TryFrom<u16> for Leverage {
+    type Error = Error;
+
+    fn try_from(raw: u16) -> Result<Self, Error> {
+        Self::from_raw(raw)
+    }
+}
 
 impl Leverage {
     /// Fixed-point scale for internal leverage storage.
@@ -82,10 +92,10 @@ impl Leverage {
     /// Returns [`Error::InvalidLeverage`] when `multiplier` is outside
     /// `1..=3000`.
     pub fn from_u16(multiplier: u16) -> Result<Self, Error> {
-        let raw = multiplier.checked_mul(Self::SCALE).ok_or(Error::Overflow {
-            param: ParamKind::Leverage,
-        })?;
-        Self::from_raw(raw)
+        if !(Self::MIN..=Self::MAX).contains(&multiplier) {
+            return Err(Error::InvalidLeverage);
+        }
+        Self::from_raw(multiplier * Self::SCALE)
     }
 
     /// Creates leverage from floating-point multiplier.
@@ -195,7 +205,7 @@ impl Display for Leverage {
 #[cfg(test)]
 mod tests {
     use super::Leverage;
-    use crate::param::{Error, Notional, ParamKind};
+    use crate::param::{Error, Notional};
 
     #[test]
     fn from_u16_creates_valid_leverage() {
@@ -254,13 +264,10 @@ mod tests {
     }
 
     #[test]
-    fn from_u16_reports_overflow() {
-        assert_eq!(
-            Leverage::from_u16(7000),
-            Err(Error::Overflow {
-                param: ParamKind::Leverage
-            })
-        );
+    fn from_u16_rejects_multipliers_before_scaling() {
+        for multiplier in [6554, 7000, u16::MAX] {
+            assert_eq!(Leverage::from_u16(multiplier), Err(Error::InvalidLeverage));
+        }
     }
 
     #[test]

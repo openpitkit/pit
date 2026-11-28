@@ -89,6 +89,10 @@
 //! There are no panicking arithmetic operators in this module.
 //! All arithmetic is exposed through `checked_*` methods.
 //!
+//! Decimal input may use scientific notation. With serde, send fractional
+//! values and integers outside the 64-bit range as strings. Floating-point
+//! tokens are rejected because a decoder may already have rounded them.
+//!
 //! # Arithmetic operations
 //!
 //! Numeric types provide checked operations:
@@ -129,6 +133,7 @@ pub mod account_id;
 pub mod adjustment_amount;
 pub mod asset;
 pub mod cash_flow;
+mod decimal_text;
 pub mod fee;
 pub mod fill_type;
 pub mod leverage;
@@ -353,6 +358,26 @@ pub enum ErrorCode {
     Other = u32::MAX,
 }
 
+impl ErrorCode {
+    /// Returns the stable string representation of this code.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unspecified => "Unspecified",
+            Self::Negative => "Negative",
+            Self::DivisionByZero => "DivisionByZero",
+            Self::Overflow => "Overflow",
+            Self::Underflow => "Underflow",
+            Self::InvalidFloat => "InvalidFloat",
+            Self::InvalidFormat => "InvalidFormat",
+            Self::InvalidPrice => "InvalidPrice",
+            Self::InvalidLeverage => "InvalidLeverage",
+            Self::AssetEmpty => "AssetEmpty",
+            Self::AccountIdEmpty => "AccountIdEmpty",
+            Self::Other => "Other",
+        }
+    }
+}
+
 /// Errors for parameter value validation and arithmetic.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[repr(u32)]
@@ -443,10 +468,65 @@ fn ensure_non_negative(value: Decimal, param: ParamKind) -> Result<Decimal, Erro
     Ok(value)
 }
 
+/// The derived `Serialize` writes a newtype around the decimal text, and
+/// formats such as RON keep that wrapper on the wire, so the value is read
+/// as a newtype first; the inner value may also be an integer number.
+///
+/// A float is refused: by the time a format reader hands one over (`1.5`,
+/// `1.0` or `1e-3` in JSON, or an integer outside 64 bits) its digits may
+/// already be rounded. The visitor leaves `visit_f64` to serde's default,
+/// which reports an invalid type with the `expecting` text, and that text
+/// tells the caller to pass such a number as a string.
+#[cfg(feature = "serde")]
+struct DecimalVisitor<ValueType> {
+    from_str: fn(&str) -> Result<ValueType, Error>,
+    from_decimal: fn(Decimal) -> Result<ValueType, Error>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de, ValueType> serde::de::Visitor<'de> for DecimalVisitor<ValueType> {
+    type Value = ValueType;
+
+    fn expecting(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "decimal text or an integer number that fits in 64 bits; \
+             pass any other number as a string",
+        )
+    }
+
+    fn visit_newtype_struct<Source>(self, source: Source) -> Result<ValueType, Source::Error>
+    where
+        Source: serde::Deserializer<'de>,
+    {
+        source.deserialize_any(self)
+    }
+
+    fn visit_str<SourceError>(self, text: &str) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_str)(text).map_err(SourceError::custom)
+    }
+
+    fn visit_i64<SourceError>(self, value: i64) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_decimal)(Decimal::from(value)).map_err(SourceError::custom)
+    }
+
+    fn visit_u64<SourceError>(self, value: u64) -> Result<ValueType, SourceError>
+    where
+        SourceError: serde::de::Error,
+    {
+        (self.from_decimal)(Decimal::from(value)).map_err(SourceError::custom)
+    }
+}
+
 macro_rules! define_non_negative_value_type {
     ($(#[$meta:meta])* $name:ident, $kind:expr) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize))]
         $(#[$meta])*
         pub struct $name(rust_decimal::Decimal);
 
@@ -504,12 +584,7 @@ macro_rules! define_non_negative_value_type {
             /// value is negative.
             #[allow(clippy::should_implement_trait)]
             pub fn from_str(s: &str) -> Result<Self, super::Error> {
-                let decimal = rust_decimal::Decimal::from_str_exact(s).map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
+                let decimal = super::decimal_text::parse_exact(s, Self::KIND)?;
                 Self::new(decimal)
             }
 
@@ -550,14 +625,7 @@ macro_rules! define_non_negative_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = s.parse::<rust_decimal::Decimal>().map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::parse_rounded(s, scale, rounding, Self::KIND)?;
 
                 Self::new(decimal)
             }
@@ -830,13 +898,29 @@ macro_rules! define_non_negative_value_type {
                 std::fmt::Display::fmt(&self.0, formatter)
             }
         }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<Source>(source: Source) -> Result<Self, Source::Error>
+            where
+                Source: serde::Deserializer<'de>,
+            {
+                source.deserialize_newtype_struct(
+                    stringify!($name),
+                    super::DecimalVisitor {
+                        from_str: Self::from_str,
+                        from_decimal: Self::new,
+                    },
+                )
+            }
+        }
     };
 }
 
 macro_rules! define_signed_value_type {
     ($(#[$meta:meta])* $name:ident, $kind:expr) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize))]
         $(#[$meta])*
         pub struct $name(rust_decimal::Decimal);
 
@@ -888,12 +972,7 @@ macro_rules! define_signed_value_type {
             /// when string cannot be parsed.
             #[allow(clippy::should_implement_trait)]
             pub fn from_str(s: &str) -> Result<Self, super::Error> {
-                let decimal = rust_decimal::Decimal::from_str_exact(s).map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
+                let decimal = super::decimal_text::parse_exact(s, Self::KIND)?;
                 Ok(Self::new(decimal))
             }
 
@@ -911,14 +990,7 @@ macro_rules! define_signed_value_type {
                 scale: u32,
                 rounding: super::RoundingStrategy,
             ) -> Result<Self, super::Error> {
-                let mut decimal = s.parse::<rust_decimal::Decimal>().map_err(|_| {
-                    super::Error::InvalidFormat {
-                        param: Self::KIND,
-                        input: s.into(),
-                    }
-                })?;
-                let strategy: rust_decimal::RoundingStrategy = rounding.into();
-                decimal = decimal.round_dp_with_strategy(scale, strategy);
+                let decimal = super::decimal_text::parse_rounded(s, scale, rounding, Self::KIND)?;
 
                 Ok(Self::new(decimal))
             }
@@ -1163,6 +1235,22 @@ macro_rules! define_signed_value_type {
         impl std::fmt::Display for $name {
             fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 std::fmt::Display::fmt(&self.0, formatter)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<Source>(source: Source) -> Result<Self, Source::Error>
+            where
+                Source: serde::Deserializer<'de>,
+            {
+                source.deserialize_newtype_struct(
+                    stringify!($name),
+                    super::DecimalVisitor {
+                        from_str: Self::from_str,
+                        from_decimal: |value| Ok(Self::new(value)),
+                    },
+                )
             }
         }
     };
@@ -1953,4 +2041,46 @@ mod tests {
 
     test_value_type_common_methods!(unsigned: TestUnsigned, test_unsigned_common_methods, "123.45");
     test_value_type_common_methods!(signed: TestSigned, test_signed_common_methods, "42.75", "-10.25");
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod serde_tests {
+    use super::{Asset, Leverage, Pnl, Quantity};
+
+    #[test]
+    fn deserialization_preserves_exact_values_and_domain_constraints() {
+        for json in ["1.5", "1e-3", "18446744073709551616", r#""1e-29""#] {
+            assert!(serde_json::from_str::<Pnl>(json).is_err(), "{json}");
+            assert!(serde_json::from_str::<Quantity>(json).is_err(), "{json}");
+        }
+        for json in ["-1", r#""-1""#] {
+            assert!(serde_json::from_str::<Quantity>(json).is_err());
+        }
+        for json in ["0", "9", "30001"] {
+            assert!(serde_json::from_str::<Leverage>(json).is_err());
+        }
+        assert!(serde_json::from_str::<Asset>(r#"" ""#).is_err());
+        let exact = Quantity::from_str("1.0000000000000000000000000001").expect("valid");
+        let text = serde_json::to_string(&exact).expect("serialize");
+        assert_eq!(
+            serde_json::from_str::<Quantity>(&text).expect("exact text"),
+            exact
+        );
+        assert_eq!(
+            serde_json::from_str::<Pnl>("-123")
+                .expect("integer")
+                .to_string(),
+            "-123"
+        );
+        assert_eq!(
+            serde_json::from_str::<Leverage>("11").expect("raw").raw(),
+            11
+        );
+        assert_eq!(
+            serde_json::from_str::<Asset>(r#""EUR""#)
+                .expect("asset")
+                .as_ref(),
+            "EUR"
+        );
+    }
 }

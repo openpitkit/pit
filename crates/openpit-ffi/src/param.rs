@@ -59,11 +59,13 @@ pub const OPENPIT_PARAM_LEVERAGE_MAX: OpenPitParamLeverage = Leverage::MAX;
 /// Supported leverage increment step.
 pub const OPENPIT_PARAM_LEVERAGE_STEP: f32 = Leverage::STEP;
 
-pub(crate) fn import_leverage(value: OpenPitParamLeverage) -> Option<Leverage> {
+pub(crate) fn import_leverage(
+    value: OpenPitParamLeverage,
+) -> Result<Option<Leverage>, openpit::param::Error> {
     if value == OPENPIT_PARAM_LEVERAGE_NOT_SET {
-        return None;
+        return Ok(None);
     }
-    Leverage::from_raw(value).ok()
+    Leverage::from_raw(value).map(Some)
 }
 
 pub(crate) fn export_leverage(value: Option<Leverage>) -> OpenPitParamLeverage {
@@ -379,15 +381,6 @@ impl OpenPitParamDecimal {
     pub(crate) fn to_mantissa(self) -> i128 {
         (self.mantissa_hi as i128) << 64 | (self.mantissa_lo as u64 as i128)
     }
-}
-
-fn import_decimal(value: OpenPitParamDecimal) -> Result<Decimal, String> {
-    let scale: u32 = value
-        .scale
-        .try_into()
-        .map_err(|e| format!("invalid decimal scale {} for decimal: {}", value.scale, e))?;
-    Decimal::try_from_i128_with_scale(value.to_mantissa(), scale)
-        .map_err(|err| format!("invalid decimal representation: {err}"))
 }
 
 pub(crate) unsafe fn parse_string_view(value: OpenPitStringView) -> Result<String, String> {
@@ -863,13 +856,13 @@ macro_rules! define_decimal_param_ffi_common {
             out: *mut $wrapper,
             out_error: OpenPitOutParamError,
         ) -> bool {
-            let decimal = match import_decimal(value) {
-                Ok(decimal) => decimal,
-                Err(error) => {
-                    write_param_error_unspecified(out_error, error.as_str());
-                    return false;
-                }
-            };
+            if value.scale < 0 {
+                write_param_error_unspecified(out_error, "invalid negative decimal scale");
+                return false;
+            }
+            // The input has 128 mantissa bits and may exceed the core scale.
+            // Quantize the original coefficient, never an intermediate Decimal.
+            let text = format!("{}e-{}", value.to_mantissa(), value.scale);
             let rounding = match import_rounding_strategy(rounding) {
                 Ok(rounding) => rounding,
                 Err(error) => {
@@ -877,7 +870,7 @@ macro_rules! define_decimal_param_ffi_common {
                     return false;
                 }
             };
-            match <$domain>::from_decimal_rounded(decimal, scale, rounding) {
+            match <$domain>::from_str_rounded(&text, scale, rounding) {
                 Ok(parsed) => write_out(
                     out,
                     $wrapper(OpenPitParamDecimal::from_decimal(parsed.to_decimal())),
@@ -1668,8 +1661,12 @@ pub unsafe extern "C" fn openpit_param_leverage_calculate_margin_required(
     out_error: OpenPitOutParamError,
 ) -> bool {
     let leverage = match import_leverage(leverage) {
-        Some(lev) => lev,
-        None => {
+        Ok(Some(lev)) => lev,
+        Err(error) => {
+            consume_param_error_with_code(out_error, error);
+            return false;
+        }
+        Ok(None) => {
             write_param_error_unspecified(out_error, "leverage is not set");
             return false;
         }
@@ -2450,8 +2447,12 @@ pub unsafe extern "C" fn openpit_param_notional_calculate_margin_required(
         }
     };
     let leverage = match import_leverage(leverage) {
-        Some(lev) => lev,
-        None => {
+        Ok(Some(lev)) => lev,
+        Err(error) => {
+            consume_param_error_with_code(out_error, error);
+            return false;
+        }
+        Ok(None) => {
             write_param_error_unspecified(out_error, "leverage is not set");
             return false;
         }
@@ -2872,7 +2873,34 @@ mod tests {
     }
 
     #[test]
-    fn decimal_import_and_create_reject_out_of_range_values() {
+    fn rounded_import_uses_the_full_coefficient_and_scale() {
+        let mantissa = 99_999_999_999_999_999_999_999_999_999_i128;
+        let raw = OpenPitParamDecimal {
+            mantissa_lo: mantissa as i64,
+            mantissa_hi: (mantissa >> 64) as i64,
+            scale: 31,
+        };
+        let mut quantity = OpenPitParamQuantity::default();
+        let mut error = std::ptr::null_mut();
+        let ok = unsafe {
+            openpit_create_param_quantity_from_decimal_rounded(
+                raw,
+                2,
+                OPENPIT_PARAM_ROUNDING_STRATEGY_DOWN,
+                &mut quantity,
+                &mut error,
+            )
+        };
+        assert!(ok);
+        assert!(error.is_null());
+        assert_eq!(
+            quantity.to_param().expect("rounded quantity"),
+            Quantity::ZERO
+        );
+    }
+
+    #[test]
+    fn decimal_create_rejects_out_of_range_values() {
         let cases = [
             (
                 "scale",
@@ -2892,7 +2920,6 @@ mod tests {
             ),
         ];
         for (case, raw) in cases {
-            assert!(import_decimal(raw).is_err(), "{case} decimal was imported");
             let mut quantity = OpenPitParamQuantity::default();
             let mut out_error = std::ptr::null_mut();
             let ok = unsafe { openpit_create_param_quantity(raw, &mut quantity, &mut out_error) };

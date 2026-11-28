@@ -300,12 +300,14 @@ fn import_position_operation(
         None
     };
     let mode = import_position_mode(value.mode)?;
+    let leverage = import_leverage(value.leverage)
+        .map_err(|error| format!("account_adjustment.position.leverage: {error}"))?;
     Ok(PopulatedPositionOperation {
         instrument,
         collateral_asset,
         average_entry_price,
         mode,
-        leverage: import_leverage(value.leverage),
+        leverage,
     })
 }
 
@@ -813,10 +815,49 @@ mod tests {
                     collateral_asset: None,
                     average_entry_price: None,
                     mode: Some(PositionMode::Hedged),
-                    leverage: Leverage::from_raw(10).ok(),
+                    leverage: Some(Leverage::from_raw(10).expect("valid leverage")),
                 }),
             )
         );
+    }
+
+    #[test]
+    fn import_account_adjustment_tells_an_invalid_leverage_from_not_set() {
+        let with_leverage = |leverage| OpenPitAccountAdjustment {
+            operation: OpenPitAccountAdjustmentOperation {
+                kind: OPENPIT_ACCOUNT_ADJUSTMENT_OPERATION_KIND_POSITION,
+                position: OpenPitAccountAdjustmentPositionOperation {
+                    leverage,
+                    ..OpenPitAccountAdjustmentPositionOperation::default()
+                },
+                ..OpenPitAccountAdjustmentOperation::default()
+            },
+            ..OpenPitAccountAdjustment::default()
+        };
+
+        let imported =
+            import_account_adjustment(&with_leverage(crate::param::OPENPIT_PARAM_LEVERAGE_NOT_SET))
+                .expect("import");
+        assert_eq!(
+            imported.request.operation,
+            AccountAdjustmentOperationAccess::Populated(
+                PopulatedAccountAdjustmentOperation::Position(PopulatedPositionOperation {
+                    instrument: None,
+                    collateral_asset: None,
+                    average_entry_price: None,
+                    mode: None,
+                    leverage: None,
+                }),
+            )
+        );
+
+        for raw in [9, 30001] {
+            assert_eq!(
+                import_account_adjustment(&with_leverage(raw)),
+                Err("account_adjustment.position.leverage: invalid leverage value".to_owned()),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
