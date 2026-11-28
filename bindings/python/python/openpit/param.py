@@ -438,8 +438,9 @@ direct numeric ID, and then two distinct accounts become one logical key.
 CashFlow.__doc__ = """
 Signed cash-flow amount expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``CashFlow`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``CashFlow`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar.
 Cross-type arithmetic (for example ``CashFlow + Fee``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -455,8 +456,9 @@ Positive values represent inflow and negative values represent outflow.
 Fee.__doc__ = """
 Execution fee or rebate expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Fee`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Fee`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar.
 Cross-type arithmetic (for example ``Fee + Pnl``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -486,8 +488,9 @@ Leverage.STEP = _LEVERAGE_STEP
 Pnl.__doc__ = """
 Signed profit-and-loss amount expressed in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Pnl`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Pnl`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar.
 Cross-type arithmetic (for example ``Pnl + Fee``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -504,8 +507,9 @@ realized loss.
 PositionSize.__doc__ = """
 Signed position size in instrument units.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``PositionSize`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``PositionSize`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar.
 Cross-type arithmetic (for example ``PositionSize + Quantity``) returns
 ``TypeError``.
 
@@ -523,8 +527,9 @@ position workflows.
 Price.__doc__ = """
 Per-unit instrument price.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Price`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Price`` operands, and ``*``, ``/`` and ``%`` accept an ``int``
+scalar.
 Cross-type arithmetic (for example ``Price + Quantity``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -540,8 +545,9 @@ same exact arithmetic as the SDK core instead of multiplying raw numbers.
 Quantity.__doc__ = """
 Unsigned order or fill size in instrument units.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Quantity`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Quantity`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar.
 Cross-type arithmetic (for example ``Quantity + Price``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -560,8 +566,9 @@ Monetary position exposure in the settlement currency.
 Represents the absolute face value of a position: ``|price| × quantity``.
 Always non-negative. Used to calculate required margin and evaluate risk.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Notional`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Notional`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar.
 Cross-type arithmetic (for example ``Notional + Volume``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
@@ -577,8 +584,9 @@ use :meth:`calculate_margin_required` to derive the required margin.
 Volume.__doc__ = """
 Unsigned notional volume in the settlement currency.
 
-Behaves like ``decimal.Decimal`` with domain-type safety: arithmetic accepts
-only ``Volume`` operands of the same type.
+Behaves like ``decimal.Decimal`` with domain-type safety: ``+`` and ``-``
+accept only ``Volume`` operands, and ``*``, ``/`` and ``%`` accept an
+``int`` scalar.
 Cross-type arithmetic (for example ``Volume + Quantity``) returns ``TypeError``.
 
 Constructor accepts ``Decimal``, ``str``, or ``int``.
