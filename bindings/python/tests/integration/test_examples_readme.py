@@ -16,6 +16,8 @@
 # Please see https://openpit.dev and the OWNERS file for details.
 
 import datetime
+import re
+from pathlib import Path
 
 import openpit
 import pytest
@@ -299,14 +301,6 @@ class BlockedAccountPolicy(openpit.pretrade.Policy):
             )
         return ()
 
-    def apply_execution_report(
-        self,
-        ctx: openpit.pretrade.PostTradeContext,
-        report: openpit.ExecutionReport,
-    ) -> bool:
-        del ctx, report
-        return False
-
 
 class DocsNotionalCapPolicy(openpit.pretrade.Policy):
     def __init__(self, max_notional: openpit.param.Volume) -> None:
@@ -320,7 +314,7 @@ class DocsNotionalCapPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx
         assert order.operation is not None
         amount = order.operation.trade_amount
@@ -331,7 +325,7 @@ class DocsNotionalCapPolicy(openpit.pretrade.Policy):
             requested = order.operation.price.calculate_volume(amount.as_quantity)
 
         if requested > self._max_notional:
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -341,15 +335,7 @@ class DocsNotionalCapPolicy(openpit.pretrade.Policy):
                     )
                 ]
             )
-        return openpit.pretrade.PolicyDecision.accept()
-
-    def apply_execution_report(
-        self,
-        ctx: openpit.pretrade.PostTradeContext,
-        report: openpit.ExecutionReport,
-    ) -> bool:
-        del ctx, report
-        return False
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
 
 class MyMainStagePolicy(openpit.pretrade.Policy):
@@ -361,17 +347,9 @@ class MyMainStagePolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
-
-    def apply_execution_report(
-        self,
-        ctx: openpit.pretrade.PostTradeContext,
-        report: openpit.ExecutionReport,
-    ) -> bool:
-        del ctx, report
-        return False
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
 
 class MyAdjustmentCheck(openpit.pretrade.Policy):
@@ -544,3 +522,27 @@ def test_docs_guides_engine_apply_post_trade_reports() -> None:
         print("halt new orders until the blocked state is cleared")
 
     assert not post_trade.account_blocks
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "page",
+    [
+        "index.md",
+        "quickstart.md",
+        "examples/index.md",
+        "guides/account-adjustments.md",
+        "guides/domain-types.md",
+        "guides/policies.md",
+    ],
+)
+def test_standalone_python_documentation(page: str) -> None:
+    """Run each self-contained source example in a fresh namespace."""
+    source = Path(__file__).resolve().parents[2] / "docs" / page
+    text = source.read_text(encoding="utf-8")
+    blocks = list(re.finditer(r"^`{3}python\n(.*?)^`{3}", text, re.M | re.S))
+    assert blocks, page
+    for block in blocks:
+        line = text.count("\n", 0, block.start(1))
+        code = compile("\n" * line + block[1], str(source), "exec")
+        exec(code, {})

@@ -32,9 +32,11 @@ Common cases include:
 - `RuntimeError` for lifecycle misuse, such as executing a request twice.
 - `RejectError` for callback-level failures surfaced by the binding.
 
-Return `PolicyReject` or `PolicyDecision.reject(...)` for normal risk decisions.
-The optional `PolicyReject(..., mode=None)` argument defaults to `Reject`. The
-builder's instance mode can turn an ordinary policy reject into a review mark.
+Return an iterable of `PolicyReject` objects at the start stage or
+`PolicyPreTradeResult.reject(...)` at the main stage for normal risk decisions.
+Omit `mode` on `PolicyReject` to use `RuleMode.REJECT`. Passing `mode=None`
+raises `ValueError`. The builder's instance mode can turn an ordinary policy
+reject into a review mark.
 
 ## `AccountBlockError`
 
@@ -44,14 +46,22 @@ Raised by the fallible admin account-blocking methods on `engine.accounts()`:
 
 `AccountBlockError` carries a human-readable error message indicating the
 failure reason (e.g., "account is not blocked", "account group is not blocked",
-"the reserved default account group is not a valid target"). The offending
-account or group identifier is not embedded in the message; read it from the
-error's structured fields instead.
+"the reserved default account group is not a valid target"). Keep the identifier
+passed to the method if you need to include it in a diagnostic.
 
 ```python
+import openpit
+
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_order_validation())
+    .build()
+)
+account_id = openpit.param.AccountId.from_int(1)
 try:
     engine.accounts().replace_block_reason(account_id, "new reason")
-except AccountBlockError as e:
+except openpit.AccountBlockError as e:
     print(str(e))
 ```
 

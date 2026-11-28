@@ -12,9 +12,9 @@ class DualRejectPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.ORDER_QTY_EXCEEDS_LIMIT,
@@ -35,9 +35,9 @@ class DualRejectPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 @pytest.mark.unit

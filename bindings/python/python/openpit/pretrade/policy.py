@@ -22,19 +22,9 @@ The recommended integration style is to derive boundary models directly from
 the engine contracts and add project-specific fields in subclasses:
 
 ```python
-import typing
-
 import openpit
 
-if not hasattr(typing, "override"):
-    def _override(method):
-        return method
-
-    typing.override = _override  # type: ignore[attr-defined]
-
-
 class BrokerOrder(openpit.Order):
-    @typing.override
     def __init__(
         self,
         *,
@@ -57,7 +47,6 @@ class BrokerOrder(openpit.Order):
 
 
 class BrokerReport(openpit.ExecutionReport):
-    @typing.override
     def __init__(
         self,
         *,
@@ -118,7 +107,8 @@ class PolicyReject:
             :class:`openpit.pretrade.RejectCode`.
         reason: Short human-readable reason.
         details: Detailed context for logs/diagnostics.
-        scope: Reject scope, either ``"order"`` or ``"account"``.
+        scope: Use ``RejectScope.ORDER`` or ``RejectScope.ACCOUNT``.
+            A plain string raises ``TypeError``.
         mode: Enforcement mode for pre-trade start and main. Defaults to
             ``RuleMode.REJECT`` (``"Reject"``), which rejects the order.
             A successful run with either review mode returns a reservation
@@ -163,63 +153,6 @@ class PolicyReject:
         if not isinstance(self.scope, RejectScope):
             raise TypeError("scope must be openpit.pretrade.RejectScope")
         RuleMode(self.mode)
-
-
-@dataclasses.dataclass(frozen=True)
-class PolicyDecision:
-    """
-    Return type of :meth:`Policy.perform_pre_trade_check`.
-
-    Live pre-trade keeps mutations on acceptance and when every reported review
-    mark is with-hold. An effective reject or a reported without-hold mark
-    clears them. When an instance registered in a review mode returns only
-    review marks from its main-stage check, live pre-trade and dry-run discard
-    that instance's contributions, even on a confirmed rerun, which reports no
-    marks. Live pre-trade rolls back its discarded mutations. Dry-run never
-    applies or rolls back mutations.
-
-    Drop-copy keeps mutations with review marks of either mode and with
-    ordinary, non-enforcing rejects. An evaluation failure aborts drop-copy and
-    discards the mutations.
-
-    Attributes:
-        rejects: Rejects and review marks produced by the policy.
-        mutations: Mutations registered by the policy.
-    """
-
-    rejects: tuple[PolicyReject, ...] = ()
-    mutations: tuple[Mutation, ...] = ()
-
-    @classmethod
-    def accept(cls, mutations: typing.Iterable[Mutation] = ()) -> PolicyDecision:
-        """
-        Build a successful decision.
-
-        Args:
-            mutations: Optional mutations to register.
-
-        Returns:
-            PolicyDecision: Decision with empty rejects.
-        """
-        return cls(rejects=(), mutations=tuple(mutations))
-
-    @classmethod
-    def reject(
-        cls,
-        rejects: typing.Iterable[PolicyReject],
-        mutations: typing.Iterable[Mutation] = (),
-    ) -> PolicyDecision:
-        """
-        Build a decision with rejects or review marks.
-
-        Args:
-            rejects: One or more rejects or review marks.
-            mutations: Optional mutations produced by the policy.
-
-        Returns:
-            PolicyDecision: Decision with non-empty rejects.
-        """
-        return cls(rejects=tuple(rejects), mutations=tuple(mutations))
 
 
 @dataclasses.dataclass(frozen=True)

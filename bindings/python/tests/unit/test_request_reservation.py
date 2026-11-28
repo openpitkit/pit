@@ -88,10 +88,11 @@ def test_implicit_reservation_rollback_exception_does_not_leak() -> None:
             self,
             ctx: openpit.pretrade.Context,
             order: openpit.Order,
-        ) -> None:
+        ) -> openpit.pretrade.PolicyPreTradeResult:
             del ctx, order
             reservations.clear()
             gc.collect()
+            return openpit.pretrade.PolicyPreTradeResult.accept()
 
     unrelated_engine = (
         openpit.Engine.builder()

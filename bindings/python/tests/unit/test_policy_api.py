@@ -398,9 +398,10 @@ class NestedEnginePolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> None:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx
         self.engine.start_pre_trade_dry_run(order=order)
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
 
 class DropCopyStartMutationPolicy(openpit.pretrade.Policy):
@@ -1259,7 +1260,7 @@ def test_policy_decision_and_mutation_factories() -> None:
         commit=lambda: committed.append("USD:10"),
         rollback=lambda: rolled_back.append("USD:0"),
     )
-    decision = openpit.pretrade.PolicyDecision.accept(mutations=[mutation])
+    decision = openpit.pretrade.PolicyPreTradeResult.accept(mutations=[mutation])
 
     assert len(decision.rejects) == 0
     assert len(decision.mutations) == 1

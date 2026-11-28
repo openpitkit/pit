@@ -154,11 +154,11 @@ class CaptureExecutionCheck(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         tagged_order = typing.cast(TaggedOrder, order)
         self.orders.append(order)
         self._journal.append(f"execute:{self.name}:{tagged_order.order_tag}")
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     # @typing.override
     def apply_execution_report(
@@ -189,10 +189,10 @@ class SequenceFenceExecutionCheck(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         tagged_order = typing.cast(TaggedOrder, order)
         self._journal.append(f"execute:{self.name}:{tagged_order.order_tag}")
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     # @typing.override
     def apply_execution_report(

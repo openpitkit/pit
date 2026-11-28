@@ -10376,56 +10376,27 @@ mod field_access_tests {
             let policy_module = PyModule::from_code(
                 py,
                 cr#"
-from types import SimpleNamespace
+from openpit import Mutation
+from openpit.pretrade import Policy, PolicyAccountAdjustmentResult, PolicyPreTradeResult
 
-class StartCheck:
-    def __init__(self):
-        self.name = "PythonAdmissionCheck"
-
-    def check_pre_trade_start(self, ctx, order):
-        return None
-
-    def perform_pre_trade_check(self, ctx, order):
-        return SimpleNamespace(rejects=[], mutations=[])
-
-    def apply_execution_report(self, ctx, report):
-        return False
-
-    def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
-
-class ExecutionCheck:
-    def __init__(self):
-        self.name = "PythonExecutionCheck"
+class StartCheck(Policy):
+    name = "PythonAdmissionCheck"
 
     def check_pre_trade_start(self, ctx, order):
-        return None
+        return ()
+
+class ExecutionCheck(Policy):
+    name = "PythonExecutionCheck"
 
     def perform_pre_trade_check(self, ctx, order):
-        mutation = SimpleNamespace(commit=lambda: None, rollback=lambda: None)
-        return SimpleNamespace(rejects=[], mutations=[mutation])
+        mutation = Mutation(commit=lambda: None, rollback=lambda: None)
+        return PolicyPreTradeResult.accept(mutations=[mutation])
 
-    def apply_execution_report(self, ctx, report):
-        return False
-
-    def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
-
-class AdjustmentCheck:
-    def __init__(self):
-        self.name = "PythonAccountCheck"
-
-    def check_pre_trade_start(self, ctx, order):
-        return None
-
-    def perform_pre_trade_check(self, ctx, order):
-        return SimpleNamespace(rejects=[], mutations=[])
-
-    def apply_execution_report(self, ctx, report):
-        return False
+class AdjustmentCheck(Policy):
+    name = "PythonAccountCheck"
 
     def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
+        return PolicyAccountAdjustmentResult()
 "#,
                 c"test_python_policies.py",
                 c"test_python_policies",

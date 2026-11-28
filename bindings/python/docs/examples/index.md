@@ -14,7 +14,7 @@ is intended to be copied into a Python file after installing `openpit`.
 | [Start-stage reject handling](#start-stage-reject-handling) | Inspect start-stage rejects                             |
 | [Main-stage finalization](#main-stage-finalization)         | Execute a request and commit or inspect rejects         |
 | [Shortcut flow](#shortcut-flow)                             | Run start and main stages together                      |
-| [Account-adjustment batch](#account-adjustment-batch)       | Apply balance and position adjustments                  |
+| [Account-adjustment batch](#account-adjustment-batch)       | Submit a mixed adjustment batch                         |
 | [Account-adjustment check](#account-adjustment-check)       | Validate account adjustments with a custom policy       |
 | [Rollback-safe main policy](#rollback-safe-main-policy)     | Register a mutation and rely on rollback                |
 | [Custom notional-cap policy](#custom-notional-cap-policy)   | Reject orders above a strategy cap                      |
@@ -140,7 +140,8 @@ elif result.ok:
             fee=openpit.param.Fee("3.4"),
         ),
     )
-    assert not engine.apply_execution_report(report=report).account_blocks
+    post_trade = engine.apply_execution_report(report=report)
+    assert not post_trade.account_blocks
 else:
     raise RuntimeError(result.rejects[0].reason)
 ```
@@ -238,7 +239,12 @@ Use this pattern when the caller wants explicit control over main-stage timing.
 ```python
 import openpit
 
-engine = openpit.Engine.builder().build()
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_order_validation())
+    .build()
+)
 order = openpit.Order(
     operation=openpit.OrderOperation(
         instrument=openpit.Instrument("AAPL", "USD"),
@@ -250,6 +256,8 @@ order = openpit.Order(
 )
 
 start_result = engine.start_pre_trade(order=order)
+if not start_result:
+    raise RuntimeError(start_result.rejects)
 execute_result = start_result.request.execute()
 if execute_result:
     execute_result.reservation.commit()
@@ -265,7 +273,12 @@ Use `execute_pre_trade` when no work is needed between start and main stages.
 ```python
 import openpit
 
-engine = openpit.Engine.builder().build()
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_order_validation())
+    .build()
+)
 order = openpit.Order(
     operation=openpit.OrderOperation(
         instrument=openpit.Instrument("AAPL", "USD"),
@@ -283,7 +296,10 @@ if execute_result:
 
 ## Account-adjustment batch
 
-Use account adjustments for non-trading balance or position state changes.
+This example submits a mixed batch. The order validation policy leaves both
+balances and positions unchanged. See the
+[balance adjustment guide](../guides/account-adjustments.md#balance-adjustment)
+to apply a cash balance with Spot Funds.
 
 ```python
 import openpit
@@ -313,11 +329,18 @@ adjustments = [
     ),
 ]
 
-engine = openpit.Engine.builder().build()
-assert engine.apply_account_adjustment(
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_order_validation())
+    .build()
+)
+result = engine.apply_account_adjustment(
     account_id=account_id,
     adjustments=adjustments,
-).ok
+)
+assert result.ok
+assert not result.outcomes
 ```
 
 ## Account-adjustment check
@@ -472,7 +495,7 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
         previous = self._reserved
         self._reserved = openpit.param.Volume("100")
@@ -481,7 +504,7 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
             rollback=lambda: setattr(self, "_reserved", previous),
         )
         if self._reserved > self._limit:
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -492,15 +515,11 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
                 ],
                 mutations=[rollback],
             )
-        return openpit.pretrade.PolicyDecision.accept(mutations=[rollback])
-
-    def apply_execution_report(self, report: openpit.ExecutionReport) -> bool:
-        del report
-        return False
+        return openpit.pretrade.PolicyPreTradeResult.accept(mutations=[rollback])
 
 
 policy = ReserveThenValidatePolicy()
-engine = openpit.Engine.builder().pre_trade(policy=policy).build()
+engine = openpit.Engine.builder().no_sync().pre_trade(policy=policy).build()
 order = openpit.Order(
     operation=openpit.OrderOperation(
         instrument=openpit.Instrument("AAPL", "USD"),
@@ -536,7 +555,7 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx
         assert order.operation is not None
         amount = order.operation.trade_amount
@@ -546,7 +565,7 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
             assert order.operation.price is not None
             requested = order.operation.price.calculate_volume(amount.as_quantity)
         if requested > self._max_abs_notional:
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -556,11 +575,7 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
                     )
                 ]
             )
-        return openpit.pretrade.PolicyDecision.accept()
-
-    def apply_execution_report(self, report: openpit.ExecutionReport) -> bool:
-        del report
-        return False
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
 
 def make_order(quantity: str) -> openpit.Order:
@@ -577,6 +592,7 @@ def make_order(quantity: str) -> openpit.Order:
 
 engine = (
     openpit.Engine.builder()
+    .no_sync()
     .pre_trade(
         policy=NotionalCapPolicy(openpit.param.Volume("1000")),
     )
@@ -631,10 +647,6 @@ class StrategyTagPolicy(openpit.pretrade.Policy):
                 )
             ]
         return []
-
-    def apply_execution_report(self, report: openpit.ExecutionReport) -> bool:
-        del report
-        return False
 
 
 engine = (

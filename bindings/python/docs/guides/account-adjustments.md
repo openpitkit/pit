@@ -17,17 +17,31 @@ adjustment = openpit.AccountAdjustment(
     ),
 )
 
-engine = openpit.Engine.builder().build()
+engine = (
+    openpit.Engine.builder()
+    .no_sync()
+    .builtin(openpit.pretrade.policies.build_spot_funds())
+    .build()
+)
 result = engine.apply_account_adjustment(
     account_id=openpit.param.AccountId.from_int(99224416),
     adjustments=[adjustment],
 )
 assert result.ok
+assert len(result.outcomes) == 1
+entry = result.outcomes[0].entry
+assert entry.asset == "USD"
+assert entry.balance.absolute == openpit.param.PositionSize("10000")
 ```
 
 ## Position adjustment
 
+This payload requires a policy that handles position operations. Spot Funds
+expects a balance asset, so send this example to a separate position policy.
+
 ```python
+import openpit
+
 adjustment = openpit.AccountAdjustment(
     operation=openpit.AccountAdjustmentPositionOperation(
         instrument=openpit.Instrument("SPX", "USD"),

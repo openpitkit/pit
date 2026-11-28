@@ -16,9 +16,9 @@ class AlwaysRejectPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -34,9 +34,9 @@ class AlwaysRejectPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 class RejectWithMutationPolicy(openpit.pretrade.Policy):
@@ -48,9 +48,9 @@ class RejectWithMutationPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -71,9 +71,9 @@ class RejectWithMutationPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 class RejectWithUserDataTokenPolicy(openpit.pretrade.Policy):
@@ -85,9 +85,9 @@ class RejectWithUserDataTokenPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -102,9 +102,9 @@ class RejectWithUserDataTokenPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 @pytest.mark.unit
@@ -220,9 +220,9 @@ class RejectWithInvalidUserDataPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -237,9 +237,9 @@ class RejectWithInvalidUserDataPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 @pytest.mark.unit

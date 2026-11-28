@@ -21,7 +21,7 @@ class IntegrationStrategy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         assert order.operation is not None
         assert order.operation.trade_amount is not None
         assert order.operation.price is not None
@@ -44,7 +44,7 @@ class IntegrationStrategy(openpit.pretrade.Policy):
         )
 
         if requested_notional > self._max_abs_notional:
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -59,7 +59,7 @@ class IntegrationStrategy(openpit.pretrade.Policy):
                 ]
             )
 
-        return openpit.pretrade.PolicyDecision.accept(
+        return openpit.pretrade.PolicyPreTradeResult.accept(
             mutations=[
                 openpit.Mutation(
                     commit=lambda: None,
@@ -73,7 +73,7 @@ class IntegrationStrategy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx
         assert report.operation is not None
         assert report.financial_impact is not None
@@ -86,7 +86,7 @@ class IntegrationStrategy(openpit.pretrade.Policy):
                 str(report.financial_impact.pnl),
             )
         )
-        return False
+        return None
 
 
 @pytest.mark.integration

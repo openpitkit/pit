@@ -96,12 +96,12 @@ class CaptureStrategyOrderStartCheck(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         strategy_report = typing.cast(StrategyReport, report)
         _ = ctx
         self.reports.append(report)
         self.report_tags.append(strategy_report.report_tag)
-        return False
+        return None
 
 
 class StrategyTagPolicy(openpit.pretrade.Policy):
@@ -122,13 +122,13 @@ class StrategyTagPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         strategy_order = typing.cast(StrategyOrder, order)
         self.orders.append(order)
         self.strategy_tags.append(strategy_order.strategy_tag)
 
         if strategy_order.strategy_tag == "blocked":
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.COMPLIANCE_RESTRICTION,
@@ -139,19 +139,19 @@ class StrategyTagPolicy(openpit.pretrade.Policy):
                 ]
             )
 
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     # @typing.override
     def apply_execution_report(
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         strategy_report = typing.cast(StrategyReport, report)
         _ = ctx
         self.reports.append(report)
         self.report_tags.append(strategy_report.report_tag)
-        return False
+        return None
 
 
 def make_strategy_order(strategy_tag: str) -> StrategyOrder:
