@@ -102,12 +102,12 @@ a test is the message a user sees.
   the same receiver expression. Known limits include aliases, calls across
   functions, check order, and whether the allowlist matches the set of keys
   read.
-- `semgrep/tests/` - regression fixtures for `financial-types-rust.yml`,
-  `fallbacks-rust.yml`, `async-exceptions-cpp.yml`, `resolve-once-rust.yml`,
-  `naming.yml` and `unknown-keys-js.yml`, plus comment-width fixtures for
-  `text-style.yml`. `errors-go.yml` has no fixture. `just check-semgrep` runs
-  `semgrep --test` over them after the repository scan; they hold deliberate
-  violations.
+- `semgrep/tests/` - regression fixtures for `ci-versions.yml`,
+  `financial-types-rust.yml`, `fallbacks-rust.yml`, `async-exceptions-cpp.yml`,
+  `resolve-once-rust.yml`, `naming.yml` and `unknown-keys-js.yml`, plus
+  comment-width fixtures for `text-style.yml`. `errors-go.yml` has no fixture.
+  `just check-semgrep` runs `semgrep --test` over them after the repository
+  scan; they hold deliberate violations.
 
 ## The agreement markers
 
