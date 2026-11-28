@@ -16,10 +16,12 @@
 # Please see https://openpit.dev and the OWNERS file for details.
 
 
-import datetime
 import typing
+from datetime import timedelta
 
 import openpit
+import openpit.marketdata
+import openpit.pretrade.policies
 import pytest
 
 # Mirrors public Python examples from:
@@ -96,7 +98,6 @@ class ReserveThenValidatePolicy(openpit.pretrade.Policy):
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
     ) -> openpit.pretrade.PolicyPreTradeResult:
-        del ctx
         assert order.operation is not None
         prev_reserved = self._reserved
         next_reserved = openpit.param.Volume("100")
@@ -146,7 +147,6 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
     ) -> openpit.pretrade.PolicyPreTradeResult:
-        del ctx
         assert order.operation is not None
 
         # Translate the public order surface into one number that this policy
@@ -516,7 +516,8 @@ def test_example_wiki_pipeline_start_stage_reject() -> None:
     else:
         # Keep the request object if later code wants to enter the main stage.
         request = start_result.request
-        _ = request
+
+    assert start_result and request is not None
 
 
 @pytest.mark.integration
@@ -1329,7 +1330,7 @@ def test_example_wiki_spot_funds_market_orders() -> None:
     market_data.push(
         aapl_id,
         openpit.marketdata.Quote(mark="200"),
-        datetime.timedelta(),
+        timedelta(),
     )
 
     # Spot funds with market orders enabled at 1500 bps worst-case slippage.
@@ -1731,13 +1732,14 @@ def test_example_wiki_dynamic_policy_reconfiguration_set_account_pnl() -> None:
     # Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     # - Force-set Accumulated P&L
     # This mirror is intentionally wider than the wiki snippet: it adds the test
-    # harness (`order` built via `_aapl_usd_order` and its `account`) so the
-    # example runs. Keep the shared user-code flow in sync with the wiki.
+    # harness (`order` built via `_aapl_usd_order`) so the example runs. Keep
+    # the shared user-code flow in sync with the wiki.
     import openpit
     import openpit.pretrade.policies
 
-    # Harness: the AAPL/USD order from Getting Started and its account.
+    # Harness: the AAPL/USD order from Getting Started.
     order = _aapl_usd_order("1", "100")
+
     account = openpit.param.AccountId.from_int(99224416)
 
     # Register the kill-switch policy through builtin so the engine keeps a

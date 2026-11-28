@@ -22,7 +22,7 @@
 # `AccountId.from_int`, `AccountGroupId.from_int` and the `AccountBlock`
 # constructor, `ParamError` from the `from_int` factories, and `ValueError`
 # from the other readers. Parameters declared with a PyO3 integer type, such
-# as the `InstrumentId` and `SettlementLag` values, the `scale` of the rounded
+# as the `InstrumentId` values, the `scale` of the rounded
 # factories and `slippage_bps`, are not covered by this contract.
 
 import inspect
@@ -56,9 +56,9 @@ class _RejectWithUserDataPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.reject(
+        return openpit.pretrade.PolicyPreTradeResult.reject(
             rejects=[
                 openpit.pretrade.PolicyReject(
                     code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,

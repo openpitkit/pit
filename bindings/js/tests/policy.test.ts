@@ -63,6 +63,7 @@ import {
   PnlOutcomeAmount,
 } from "@openpit/engine/accountadjustment";
 import { AccountBlock, RuleMode } from "@openpit/engine/reject";
+import type { AccountInfo } from "@openpit/engine/marketdata";
 import { Mutation } from "@openpit/engine/tx";
 
 const ACCOUNT = 99224416;
@@ -951,7 +952,8 @@ describe("runtime custom policy", () => {
       },
       performPreTradeCheck(ctx) {
         expect(ctx.accountId.value).toBe(BigInt(ACCOUNT));
-        seen.push(BigInt(ctx.accountGroup!.value));
+        const account: AccountInfo = ctx;
+        seen.push(BigInt(account.accountGroup!.value));
         return {};
       },
       applyExecutionReport(ctx) {

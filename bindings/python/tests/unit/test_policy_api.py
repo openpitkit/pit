@@ -398,9 +398,10 @@ class NestedEnginePolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> None:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx
         self.engine.start_pre_trade_dry_run(order=order)
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
 
 class DropCopyStartMutationPolicy(openpit.pretrade.Policy):
@@ -1266,7 +1267,7 @@ def test_policy_decision_and_mutation_factories() -> None:
         commit=lambda: committed.append("USD:10"),
         rollback=lambda: rolled_back.append("USD:0"),
     )
-    decision = openpit.pretrade.PolicyDecision.accept(mutations=[mutation])
+    decision = openpit.pretrade.PolicyPreTradeResult.accept(mutations=[mutation])
 
     assert len(decision.rejects) == 0
     assert len(decision.mutations) == 1
@@ -1544,6 +1545,80 @@ def test_drop_copy_returns_missing_field_as_business_reject() -> None:
     assert result.operation is None
     assert len(result.rejects) == 1
     assert result.rejects[0].code == openpit.pretrade.RejectCode.MISSING_REQUIRED_FIELD
+
+
+class BareRejectMainStagePolicy(openpit.pretrade.Policy):
+    @property
+    def name(self) -> str:
+        return "BareRejectMainStagePolicy"
+
+    def perform_pre_trade_check(self, ctx, order):
+        del ctx, order
+        return openpit.pretrade.PolicyReject(
+            code=openpit.pretrade.RejectCode.COMPLIANCE_RESTRICTION,
+            reason="blocked by policy",
+            details="bare reject instead of a result",
+            scope=openpit.pretrade.RejectScope.ORDER,
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_main_stage_rejects_a_bare_policy_reject_return(dry_run) -> None:
+    engine = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(policy=BareRejectMainStagePolicy())
+        .build()
+    )
+    execute = engine.execute_pre_trade_dry_run if dry_run else engine.execute_pre_trade
+    with pytest.raises(
+        TypeError,
+        match=(
+            "^perform_pre_trade_check must return PolicyPreTradeResult or None, "
+            "got PolicyReject$"
+        ),
+    ):
+        execute(order=conftest.make_order())
+
+
+class FailingLockPricesResult:
+    """Result whose decision reads fine and whose lock_prices read fails."""
+
+    def __init__(self, mutation: openpit.Mutation) -> None:
+        self.rejects = ()
+        self.mutations = (mutation,)
+
+    @property
+    def lock_prices(self):
+        raise RuntimeError("lock_prices unavailable")
+
+
+class FailingLockPricesPolicy(openpit.pretrade.Policy):
+    def __init__(self) -> None:
+        self.rollbacks = 0
+
+    @property
+    def name(self) -> str:
+        return "FailingLockPricesPolicy"
+
+    def perform_pre_trade_check(self, ctx, order):
+        del ctx, order
+        return FailingLockPricesResult(
+            openpit.Mutation(
+                commit=lambda: None,
+                rollback=lambda: setattr(self, "rollbacks", self.rollbacks + 1),
+            )
+        )
+
+
+@pytest.mark.unit
+def test_main_stage_rolls_back_decision_when_a_later_result_field_fails() -> None:
+    policy = FailingLockPricesPolicy()
+    engine = openpit.Engine.builder().no_sync().pre_trade(policy=policy).build()
+    with pytest.raises(RuntimeError, match="^lock_prices unavailable$"):
+        engine.execute_pre_trade(order=conftest.make_order())
+    assert policy.rollbacks == 1
 
 
 @pytest.mark.unit
@@ -2549,6 +2624,50 @@ def test_nested_engine_call_from_account_adjustment_hook_owns_its_error() -> Non
     # The nested call raised its own failure and left the hook free to raise.
     assert len(observed) == 1
     assert "nested policy failed" in str(observed[0])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("optional", [False, True])
+@pytest.mark.parametrize("failure_first", [True, False])
+def test_group_failure_does_not_read_or_fill_the_quote_cache(
+    optional: bool, failure_first: bool
+) -> None:
+    builder = openpit.Engine.builder().no_sync()
+    service = builder.market_data(openpit.marketdata.QuoteTtl.infinite()).build()
+    instrument = service.register(openpit.Instrument("AAPL", "USD"))
+    account = openpit.param.AccountId.from_int(99224416)
+    group = openpit.param.AccountGroupId.from_int(7)
+    resolution = openpit.marketdata.QuoteResolution.ACCOUNT_THEN_GROUP_THEN_DEFAULT
+    service.push(instrument, openpit.marketdata.Quote(mark="100"), datetime.timedelta())
+    grouped = openpit.marketdata.Quote(mark="150")
+    service.push_for(instrument, grouped, datetime.timedelta(), [], [group])
+    observed: list[openpit.marketdata.Quote] = []
+
+    class Broken:
+        @property
+        def account_group(self) -> None:
+            raise RuntimeError("group lookup failed")
+
+    class Valid:
+        account_group = group
+
+    def fail() -> None:
+        read = service.get_optional if optional else service.get
+        read(instrument, account, Broken(), resolution)
+
+    def succeed() -> None:
+        observed.append(service.get(instrument, account, Valid(), resolution))
+
+    hook = "perform_pre_trade_check"
+    first, second = (fail, succeed) if failure_first else (succeed, fail)
+    engine = (
+        builder.pre_trade(policy=HookProbePolicy(name="first", hook=hook, action=first))
+        .pre_trade(policy=HookProbePolicy(name="second", hook=hook, action=second))
+        .build()
+    )
+    with pytest.raises(RuntimeError, match="group lookup failed"):
+        engine.apply_drop_copy(order=conftest.make_order(account_id=account))
+    assert observed == [grouped]
 
 
 @pytest.mark.unit

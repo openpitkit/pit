@@ -16,7 +16,6 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 import { describe, expect, it } from "vitest";
-import { SettlementLag, SettlementUnit } from "@openpit/engine/core";
 import {
   OrderOperation,
   OrderPosition,
@@ -365,20 +364,6 @@ describe("typed setters and enum arguments", () => {
       margin.leverage = 65536n;
     }).toThrow(expect.objectContaining({ code: "InvalidLeverage" }));
     expect(margin.leverage?.value).toBe(1.1);
-  });
-  it("validates the settlement unit without integer coercion", () => {
-    for (const unit of [
-      SettlementUnit.CalendarDays,
-      SettlementUnit.BusinessDays,
-    ]) {
-      expect(new SettlementLag(2n, unit).unit).toBe(unit);
-    }
-    expect(
-      () => new SettlementLag(2n, true as unknown as SettlementUnit),
-    ).toThrow(TypeError);
-    expect(() => new SettlementLag(2n, 1.5 as SettlementUnit)).toThrow(
-      RangeError,
-    );
   });
 });
 

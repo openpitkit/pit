@@ -23,39 +23,16 @@
 // asserts) the snippet elides for readability.  The published snippet body and
 // the test body must stay in lock-step.
 
-#include "openpit/accountadjustment/account_adjustment.hpp"
-#include "openpit/engine.hpp"
-#include "openpit/marketdata.hpp"
-#include "openpit/model/model.hpp"
-#include "openpit/param/param.hpp"
-#include "openpit/pretrade/pretrade.hpp"
-
 #include <gtest/gtest.h>
-#include <openpit.h>
+#include <openpit/openpit.hpp>
 
 #include <cassert>
+#include <chrono>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace {
-
-namespace md = openpit::marketdata;
-namespace policies = openpit::pretrade::policies;
-
-using openpit::Engine;
-using openpit::EngineBuilder;
-using openpit::SyncPolicy;
-using openpit::accountadjustment::AccountAdjustment;
-using openpit::accountadjustment::Amount;
-using openpit::accountadjustment::BalanceOperation;
-using openpit::accountadjustment::Operation;
-using openpit::accountadjustment::Outcome;
-using openpit::param::AccountId;
-using openpit::param::AdjustmentAmount;
-using openpit::param::PositionSize;
-using openpit::param::Price;
-using openpit::param::Quantity;
-using openpit::pretrade::RejectCode;
 
 //------------------------------------------------------------------------------
 // Pricing Market Orders
@@ -66,69 +43,89 @@ using openpit::pretrade::RejectCode;
 // the latest quote.
 TEST(MarketDataPricingWiki, BookTopPricingAndMarkUnavailableReject) {
   // A shared market-data service feeds the policy's market-order pricing.
-  EngineBuilder builder(SyncPolicy::None);
-  md::Service marketData = md::Builder::FromEngineSyncPolicy(
-                               md::QuoteTtl::Infinite(), SyncPolicy::None)
-                               .Build();
+  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+  openpit::marketdata::Service marketData =
+      openpit::marketdata::Builder::FromEngineSyncPolicy(
+          openpit::marketdata::QuoteTtl::Infinite(), openpit::SyncPolicy::None)
+          .Build();
   const openpit::model::Instrument aapl(::openpit::param::Asset("AAPL"),
                                         ::openpit::param::Asset("USD"));
-  const md::RegisterResult registration = marketData.Register(aapl);
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  const openpit::marketdata::RegisterResult registration =
+      marketData.Register(aapl);
+  ASSERT_TRUE(registration.status == openpit::marketdata::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
-  const md::InstrumentId aaplId = registration.instrumentId.value();
-  ASSERT_EQ(marketData.Push(aaplId,
-                            md::Quote()
-                                .WithMark(Price::FromString("200"))
-                                .WithBid(Price::FromString("199.5"))
-                                .WithAsk(Price::FromString("200.5")),
-                            std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  const openpit::marketdata::InstrumentId aaplId =
+      registration.instrumentId.value();
+  if (marketData.Push(aaplId,
+                      openpit::marketdata::Quote()
+                          .WithMark(openpit::param::Price::FromString("200"))
+                          .WithBid(openpit::param::Price::FromString("199.5"))
+                          .WithAsk(openpit::param::Price::FromString("200.5")),
+                      std::chrono::nanoseconds::zero()) !=
+      openpit::marketdata::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // Price from the top of book; AAPL overrides the global 100 bps slippage to
   // zero, so a buy is priced exactly at the ask.
-  policies::SpotFundsOverride aaplOverride(aaplId);
+  openpit::pretrade::policies::SpotFundsOverride aaplOverride(aaplId);
   aaplOverride.slippageBps = 0;
-  policies::SpotFundsPolicy{}
+  openpit::pretrade::policies::SpotFundsPolicy{}
       .WithMarketOrders(marketData, 100)
-      .PricingSource(policies::SpotFundsPricingSource::BookTop)
+      .PricingSource(
+          openpit::pretrade::policies::SpotFundsPricingSource::BookTop)
       .Override(aaplOverride)
       .AddTo(builder);
-  Engine engine = builder.Build();
+  openpit::Engine engine = builder.Build();
 
-  const AccountId accountId = AccountId::FromUint64(99224416);
-  AccountAdjustment seed;
-  BalanceOperation balanceOp;
+  const openpit::param::AccountId accountId =
+      openpit::param::AccountId::FromUint64(99224416);
+  openpit::accountadjustment::AccountAdjustment seed;
+  openpit::accountadjustment::BalanceOperation balanceOp;
   balanceOp.asset = ::openpit::param::Asset("USD");
-  seed.operation = Operation::OfBalance(std::move(balanceOp));
-  Amount seedAmount;
-  seedAmount.balance =
-      AdjustmentAmount::Absolute(PositionSize::FromString("1000"));
+  seed.operation =
+      openpit::accountadjustment::Operation::OfBalance(std::move(balanceOp));
+  openpit::accountadjustment::Amount seedAmount;
+  seedAmount.balance = openpit::param::AdjustmentAmount::Absolute(
+      openpit::param::PositionSize::FromString("1000"));
   seed.amount = std::move(seedAmount);
-  const openpit::AdjustmentResult seedResult = engine.ApplyAccountAdjustment(
-      accountId, std::vector<AccountAdjustment>{seed});
-  ASSERT_TRUE(seedResult.Passed());
+  const auto seedResult = engine.ApplyAccountAdjustment(
+      accountId,
+      std::vector<openpit::accountadjustment::AccountAdjustment>{seed});
+  if (!seedResult.Passed()) {
+    throw std::runtime_error("balance adjustment rejected");
+  }
 
   auto marketBuy = [&]() {
     return openpit::model::Order::Market(
         aapl, accountId, openpit::model::Side::Buy,
-        openpit::model::TradeAmount::OfQuantity(Quantity::FromString("1")));
+        openpit::model::TradeAmount::OfQuantity(
+            openpit::param::Quantity::FromString("1")));
   };
 
-  // Market buy (no price): priced at the ask 200.5, which the balance covers.
+  // With zero slippage, the market buy must lock only the ask of 200.5.
   openpit::pretrade::ExecuteResult first = engine.ExecutePreTrade(marketBuy());
-  ASSERT_TRUE(first.Passed());
+  if (!first.Passed()) {
+    throw std::runtime_error("market order rejected");
+  }
+  const auto prices = first.reservation->Lock().Prices();
+  ASSERT_TRUE(prices.size() == 1u);
+  ASSERT_TRUE(prices[0] == openpit::param::Price::FromString("200.5"));
   first.reservation->Commit();
 
   // Replace with a mark-only quote: bid and ask are gone, so BookTop can no
   // longer price a buy and the next market order is rejected.
-  ASSERT_EQ(
-      marketData.Push(aaplId, md::Quote().WithMark(Price::FromString("215")),
-                      std::chrono::nanoseconds::zero()),
-      md::RegisterStatus::Ok);
+  if (marketData.Push(aaplId,
+                      openpit::marketdata::Quote().WithMark(
+                          openpit::param::Price::FromString("215")),
+                      std::chrono::nanoseconds::zero()) !=
+      openpit::marketdata::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
   openpit::pretrade::ExecuteResult second = engine.ExecutePreTrade(marketBuy());
-  ASSERT_FALSE(second.Passed());
-  ASSERT_FALSE(second.rejects.empty());
-  EXPECT_EQ(second.rejects[0].code, RejectCode::MarkPriceUnavailable);
+  ASSERT_TRUE(!second.Passed());
+  ASSERT_TRUE(second.rejects.at(0).code ==
+              openpit::pretrade::RejectCode::MarkPriceUnavailable);
 }
 
 }  // namespace

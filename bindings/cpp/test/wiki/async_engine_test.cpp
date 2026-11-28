@@ -28,6 +28,7 @@
 
 #include <chrono>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -77,8 +78,7 @@ TEST(AsyncEngineWiki, ExclusiveMovesAccountsBetweenGroups) {
       },
       std::chrono::seconds(5));
   if (err || groupErr) {
-    // handle the section error or the group conflict
-    FAIL() << "the move must succeed for registered accounts";
+    throw std::runtime_error("could not move accounts");
   }
 
   for (const AccountId& member : members) {

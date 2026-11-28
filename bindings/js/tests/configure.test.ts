@@ -2586,7 +2586,11 @@ describe("runtime configurator", () => {
         account: retunedAccount,
         state: "-600",
       });
-    expect(seed.accountBlocks).toHaveLength(0);
+    if (seed.accountBlocks.length !== 0) {
+      throw new Error(
+        "expected the initial force-set to stay within the old barrier",
+      );
+    }
 
     // Tightening the barrier checks the known account and records the block
     // now.
@@ -2597,8 +2601,16 @@ describe("runtime configurator", () => {
           new SpotFundsPnlBoundsBarrier("USD", "-500", undefined),
         ],
       });
-    expect(retune.accountBlocks).toHaveLength(1);
-    expect(retune.accountBlocks[0]!.accountId.value).toBe(retunedAccount);
+    if (retune.accountBlocks.length !== 1) {
+      throw new Error(
+        "expected the tightened barrier to block stored account PnL",
+      );
+    }
+    if (retune.accountBlocks[0]!.accountId.value !== retunedAccount) {
+      throw new Error(
+        "expected the retune outcome to identify the stored account",
+      );
+    }
 
     // A force-set beyond the current barrier also returns its recorded block.
     const forced = engine
@@ -2607,7 +2619,9 @@ describe("runtime configurator", () => {
         account: forcedAccount,
         state: "-600",
       });
-    expect(forced.accountBlocks).toHaveLength(1);
+    if (forced.accountBlocks.length !== 1) {
+      throw new Error("expected the force-set to trip the PnL barrier");
+    }
   });
 
   it("pairs barrier-sweep blocks with engine-selected accounts", () => {

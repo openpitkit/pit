@@ -76,10 +76,7 @@ pub use order::{
     OrderMargin, OrderOperation, OrderPosition, OrderReview, WithOrderMargin, WithOrderOperation,
     WithOrderPosition, WithOrderReview,
 };
-pub use reference_book::{
-    ReferenceBook, ReferenceBookRegistrationError, SettlementLag, SettlementScheme, SettlementUnit,
-    UnknownReferenceBookInstrumentId,
-};
+pub use reference_book::{ReferenceBook, ReferenceBookRegistrationError};
 pub use request_trait::{
     HasAccountAdjustmentBalance, HasAccountAdjustmentBalanceAverageEntryPrice,
     HasAccountAdjustmentBalanceLowerBound, HasAccountAdjustmentBalanceUpperBound,

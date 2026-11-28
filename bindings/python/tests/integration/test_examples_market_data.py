@@ -21,6 +21,8 @@ import types
 from datetime import timedelta
 
 import openpit
+import openpit.marketdata
+import openpit.pretrade.policies
 import pytest
 
 # Mirrors public Python examples from:
@@ -28,23 +30,6 @@ import pytest
 # - https://wiki.openpit.dev/Market-Data-TTL/
 # - https://wiki.openpit.dev/Market-Data-Pricing/
 # If this file changes, update every linked documentation snippet.
-
-# Convenience aliases used throughout this file. account_info is the no-group
-# stand-in passed to reads; in policy code this is usually the pre-trade
-# context.
-_DEFAULT = openpit.marketdata.QuoteResolution.ACCOUNT_THEN_GROUP_THEN_DEFAULT
-_NO_GROUP = types.SimpleNamespace(account_group=None)
-
-
-def _seed_usd_balance(amount: int) -> openpit.AccountAdjustment:
-    return openpit.AccountAdjustment(
-        operation=openpit.AccountAdjustmentBalanceOperation(asset="USD"),
-        amount=openpit.AccountAdjustmentAmount(
-            balance=openpit.param.AdjustmentAmount.absolute(
-                openpit.param.PositionSize(amount)
-            )
-        ),
-    )
 
 
 @pytest.mark.integration
@@ -58,7 +43,6 @@ def test_example_wiki_market_data_register_push_get() -> None:
         .build()
     )
 
-    account_id = openpit.param.AccountId.from_int(1)
     aapl = openpit.Instrument("AAPL", "USD")
     aapl_id = service.register(aapl)
 
@@ -72,8 +56,17 @@ def test_example_wiki_market_data_register_push_get() -> None:
     )
 
     # Read for an account with no group: the lookup falls through to the
-    # default bucket.
-    quote = service.get(aapl_id, account_id, _NO_GROUP, _DEFAULT)
+    # default bucket. account_info exposes .account_group returning
+    # AccountGroupId | None. In policy code this is usually the pre-trade
+    # context; here we use a simple stand-in.
+    account_id = openpit.param.AccountId.from_int(1)
+    account_info = types.SimpleNamespace(account_group=None)
+    quote = service.get(
+        aapl_id,
+        account_id,
+        account_info,
+        openpit.marketdata.QuoteResolution.ACCOUNT_THEN_GROUP_THEN_DEFAULT,
+    )
     assert quote.mark == openpit.param.Price("150")
     assert quote.bid == openpit.param.Price("149.5")
 
@@ -90,7 +83,6 @@ def test_example_wiki_market_data_replace_vs_patch() -> None:
         .market_data(openpit.marketdata.QuoteTtl.infinite())
         .build()
     )
-    account_id = openpit.param.AccountId.from_int(1)
     aapl_id = service.register(openpit.Instrument("AAPL", "USD"))
 
     service.push(
@@ -100,13 +92,16 @@ def test_example_wiki_market_data_replace_vs_patch() -> None:
     )
 
     # A mark-only observation clears bid and ask.
-    service.push(
-        aapl_id,
-        openpit.marketdata.Quote(mark="105"),
-        timedelta(),
-    )
+    service.push(aapl_id, openpit.marketdata.Quote(mark="105"), timedelta())
 
-    quote = service.get(aapl_id, account_id, _NO_GROUP, _DEFAULT)
+    account_id = openpit.param.AccountId.from_int(1)
+    account_info = types.SimpleNamespace(account_group=None)
+    quote = service.get(
+        aapl_id,
+        account_id,
+        account_info,
+        openpit.marketdata.QuoteResolution.ACCOUNT_THEN_GROUP_THEN_DEFAULT,
+    )
     assert quote.mark == openpit.param.Price("105")
     assert quote.bid is None
     assert quote.ask is None
@@ -228,9 +223,15 @@ def test_example_wiki_market_data_market_orders_book_top_override() -> None:
     ).build()
 
     account_id = openpit.param.AccountId.from_int(99224416)
-    engine.apply_account_adjustment(
-        account_id=account_id, adjustments=[_seed_usd_balance(1000)]
+    seed = openpit.AccountAdjustment(
+        operation=openpit.AccountAdjustmentBalanceOperation(asset="USD"),
+        amount=openpit.AccountAdjustmentAmount(
+            balance=openpit.param.AdjustmentAmount.absolute(
+                openpit.param.PositionSize(1000)
+            )
+        ),
     )
+    engine.apply_account_adjustment(account_id=account_id, adjustments=[seed])
 
     def market_buy() -> openpit.Order:
         return openpit.Order(
@@ -243,10 +244,11 @@ def test_example_wiki_market_data_market_orders_book_top_override() -> None:
             ),
         )
 
-    # Market buy (no price): priced at the ask 200.5 because the override pins
-    # slippage to zero. The seeded balance covers it, so it passes.
+    # With zero slippage, the market buy must lock only the ask of 200.5.
     passed = engine.execute_pre_trade(order=market_buy())
     assert passed.ok
+    prices = [price for _, price in passed.reservation.lock.entries()]
+    assert prices == [openpit.param.Price("200.5")]
     passed.reservation.commit()
 
     # A full replace that carries only the mark drops bid and ask. With the

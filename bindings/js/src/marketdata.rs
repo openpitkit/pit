@@ -29,9 +29,11 @@
 //!
 //! `accountInfo` (the third argument to `get`/`getOrErr`) is any JS object
 //! exposing an `accountGroup` getter that returns an `AccountGroupId` or
-//! `null`/`undefined`. A probe keeps the lookup lazy while ensuring that an
-//! arbitrary JS getter runs only after the core releases its internal guards.
-//! The engine context types (stage 3) satisfy this shape.
+//! `null`/`undefined`. Outside an engine operation a probe keeps the lookup
+//! lazy while ensuring that an arbitrary JS getter runs only after the core
+//! releases its internal guards. Inside one, such as in a policy callback, the
+//! getter runs once before the lookup. The engine context types satisfy this
+//! shape.
 
 use std::{cell::Cell, time::Duration};
 
@@ -83,7 +85,7 @@ export interface QuoteInit {
  * `accountGroup` getter. The engine's policy contexts satisfy this shape.
  */
 export interface AccountInfo {
-  readonly accountGroup?: AccountGroupId | null;
+  readonly accountGroup?: AccountGroupId | null | undefined;
 }
 "#;
 
@@ -736,6 +738,11 @@ impl AccountInfo for AccountGroupProbe {
 }
 
 /// Reads a quote while keeping arbitrary JS outside core lock guards.
+///
+/// Inside an engine operation the core keeps the first result for each
+/// instrument, account and resolution until the operation ends, so a probe
+/// read without the group would be the answer to the real read as well. There
+/// the group is read before the single core read instead.
 fn get_with_account_info(
     service: &Service,
     instrument_id: openpit::marketdata::InstrumentId,
@@ -750,6 +757,11 @@ fn get_with_account_info(
             &None::<AccountGroupId>,
             resolution,
         ));
+    }
+
+    if CallbackErrorScope::engine_operation_active() {
+        let account_group = resolve_account_group(account_info)?;
+        return Ok(service.get(instrument_id, account_id, &account_group, resolution));
     }
 
     let probe = AccountGroupProbe::default();
@@ -768,8 +780,9 @@ fn get_with_account_info(
 ///
 /// Reads use `get(instrumentId, accountId, accountInfo, resolution)` and
 /// `getOrErr(...)`. `accountInfo` is any object exposing an `accountGroup`
-/// getter returning an `AccountGroupId` or `null`; the group is read only when
-/// the read needs it.
+/// getter returning an `AccountGroupId` or `null`. Outside an engine operation
+/// the group is read only when the read needs it; inside one, such as in a
+/// policy callback, it is read once before every lookup.
 ///
 /// Every method touches shared service state, so every one of them throws
 /// `InternalError` once a module panic has poisoned the module instance.
@@ -1252,9 +1265,10 @@ impl JsMarketDataService {
     /// `undefined`.
     ///
     /// `instrumentId`/`accountId` accept the wrapper or a numeric/string id.
-    /// `accountInfo` is any object exposing an `accountGroup` getter; the group
-    /// is consulted only when the read needs it. `resolution` is a
-    /// `QuoteResolution` or its wire string.
+    /// `accountInfo` is any object exposing an `accountGroup` getter. Outside
+    /// an engine operation the group is consulted only when the read needs it;
+    /// inside one, such as in a policy callback, it is read before the lookup.
+    /// `resolution` is a `QuoteResolution` or its wire string.
     /// Policy callbacks pass their context's cheaper snapshotted account/group;
     /// repeated pair/resolution queries share one result for the engine call.
     ///

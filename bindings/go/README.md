@@ -183,11 +183,15 @@ under a path that includes the SDK version and the `GOOS-GOARCH` target tuple.
 Subsequent process starts find the cached file and skip extraction.
 
 - Target selection uses `runtime.GOOS` and `runtime.GOARCH`.
-- Extraction cache path: `<user-cache>/pit-go/<version>/<goos>-<goarch>/`.
+- The cache directory is
+  `<user-cache>/pit-go/<version>/<goos>-<goarch>/<sha256>/`. The digest
+  identifies the embedded library. The loader reuses an existing file at that
+  path without hashing it again. Keep the directory private to trusted
+  processes.
 
 Environment overrides:
 
-- `OPENPIT_RUNTIME_LIBRARY_PATH` - use an explicit pre-extracted library path
+- `OPENPIT_RUNTIME_LIBRARY_PATH` - use an absolute path to a trusted library
   instead of the embedded copy; extraction is skipped entirely.
   `openpit.RuntimeLibraryPath()` reports which library the process loaded,
   override or extracted copy.

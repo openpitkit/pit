@@ -86,8 +86,6 @@ pub enum ErrorKind {
     UnknownInstrumentId,
     /// Reference-book registration that conflicts with an existing entry.
     ReferenceBookRegistration,
-    /// Reference-book operation referencing an unknown instrument id.
-    UnknownReferenceBookInstrumentId,
     /// Account-group register/unregister conflict.
     AccountGroupRegistration,
     /// Admin block/unblock/replace-reason failure.
@@ -124,7 +122,6 @@ impl ErrorKind {
             Self::Registration => "RegistrationError",
             Self::UnknownInstrumentId => "UnknownInstrumentId",
             Self::ReferenceBookRegistration => "ReferenceBookRegistrationError",
-            Self::UnknownReferenceBookInstrumentId => "UnknownReferenceBookInstrumentId",
             Self::AccountGroupRegistration => "AccountGroupRegistrationError",
             Self::AccountBlock => "AccountBlockError",
             Self::Lifecycle => "LifecycleError",

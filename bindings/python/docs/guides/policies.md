@@ -34,13 +34,6 @@ class BlockedAccountPolicy(openpit.pretrade.Policy):
                 ),
             )
         return ()
-
-    def apply_execution_report(
-        self,
-        report: openpit.ExecutionReport,
-    ) -> bool:
-        del report
-        return False
 ```
 
 Start-stage checks return an iterable of `PolicyReject` objects. An empty
@@ -67,7 +60,7 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx
         assert order.operation is not None
         amount = order.operation.trade_amount
@@ -78,7 +71,7 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
             requested = order.operation.price.calculate_volume(amount.as_quantity)
 
         if requested > self._max_notional:
-            return openpit.pretrade.PolicyDecision.reject(
+            return openpit.pretrade.PolicyPreTradeResult.reject(
                 rejects=[
                     openpit.pretrade.PolicyReject(
                         code=openpit.pretrade.RejectCode.RISK_LIMIT_EXCEEDED,
@@ -88,18 +81,11 @@ class NotionalCapPolicy(openpit.pretrade.Policy):
                     )
                 ]
             )
-        return openpit.pretrade.PolicyDecision.accept()
-
-    def apply_execution_report(
-        self,
-        report: openpit.ExecutionReport,
-    ) -> bool:
-        del report
-        return False
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 ```
 
-Use `PolicyDecision.accept(mutations=[...])` when the policy has reserved state
-that must be finalized or rolled back by the engine.
+Use `PolicyPreTradeResult.accept(mutations=[...])` when the policy has reserved
+state that must be finalized or rolled back by the engine.
 
 ## Mutations
 

@@ -109,127 +109,132 @@ using openpit::param::Volume;
 // Example: Build an Engine (the full end-to-end flow).
 
 TEST(GettingStartedWiki, BuildAnEngine) {
-  const Quantity brokerMaxQty = Quantity::FromString("500");
-  const Volume brokerMaxNotional = Volume::FromString("100000");
-  const Quantity assetMaxQty = Quantity::FromString("200");
-  const Volume assetMaxNotional = Volume::FromString("50000");
+  const auto run = []() {
+    const Quantity brokerMaxQty = Quantity::FromString("500");
+    const Volume brokerMaxNotional = Volume::FromString("100000");
+    const Quantity assetMaxQty = Quantity::FromString("200");
+    const Volume assetMaxNotional = Volume::FromString("50000");
 
-  // 1. Build the engine (one time at the platform initialization).
-  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+    // 1. Build the engine (one time at the platform initialization).
+    openpit::EngineBuilder builder(openpit::SyncPolicy::None);
 
-  builder.Add(policies::OrderValidationPolicy{});
+    builder.Add(policies::OrderValidationPolicy{});
 
-  policies::PnlBoundsBrokerBarrier pnlBarrier{openpit::param::Asset("USD")};
-  pnlBarrier.lowerBound = Pnl::FromString("-1000");
-  builder.Add(policies::PnlBoundsKillSwitchPolicy{}.BrokerBarrier(pnlBarrier));
+    policies::PnlBoundsBrokerBarrier pnlBarrier{openpit::param::Asset("USD")};
+    pnlBarrier.lowerBound = Pnl::FromString("-1000");
+    builder.Add(
+        policies::PnlBoundsKillSwitchPolicy{}.BrokerBarrier(pnlBarrier));
 
-  builder.Add(policies::RateLimitPolicy{}.BrokerBarrier(
-      policies::RateLimitBrokerBarrier(
-          policies::RateLimit(/*maxOrders=*/100,
-                              /*windowNanoseconds=*/1'000'000'000))));
+    builder.Add(policies::RateLimitPolicy{}.BrokerBarrier(
+        policies::RateLimitBrokerBarrier(
+            policies::RateLimit(/*maxOrders=*/100,
+                                /*windowNanoseconds=*/1'000'000'000))));
 
-  // Quantity is keyed by the underlying asset, notional by the
-  // settlement asset; broker caps apply on top.
-  builder.Add(
-      policies::OrderSizeLimitPolicy{}
-          .BrokerBarrier(policies::OrderSizeBrokerBarrier(
-              policies::OrderSizeLimit::Both(brokerMaxQty, brokerMaxNotional)))
-          .AssetBarrier(policies::OrderSizeAssetBarrier(
-              policies::OrderSizeLimit::Quantity(assetMaxQty),
-              openpit::param::Asset("AAPL")))
-          .AssetBarrier(policies::OrderSizeAssetBarrier(
-              policies::OrderSizeLimit::Notional(assetMaxNotional),
-              openpit::param::Asset("USD"))));
+    // Quantity is keyed by the underlying asset, notional by the
+    // settlement asset; broker caps apply on top.
+    builder.Add(policies::OrderSizeLimitPolicy{}
+                    .BrokerBarrier(policies::OrderSizeBrokerBarrier(
+                        policies::OrderSizeLimit::Both(brokerMaxQty,
+                                                       brokerMaxNotional)))
+                    .AssetBarrier(policies::OrderSizeAssetBarrier(
+                        policies::OrderSizeLimit::Quantity(assetMaxQty),
+                        openpit::param::Asset("AAPL")))
+                    .AssetBarrier(policies::OrderSizeAssetBarrier(
+                        policies::OrderSizeLimit::Notional(assetMaxNotional),
+                        openpit::param::Asset("USD"))));
 
-  const openpit::Engine engine = builder.Build();
+    const openpit::Engine engine = builder.Build();
 
-  // 2. Check an order.
-  openpit::model::Order order = openpit::model::Order::Limit(
-      openpit::model::Instrument(::openpit::param::Asset("AAPL"),
-                                 ::openpit::param::Asset("USD")),
-      ::openpit::param::AccountId::FromUint64(99224416),
-      openpit::model::Side::Buy,
-      openpit::model::TradeAmount::OfQuantity(Quantity::FromString("100")),
-      Price::FromString("185"));
+    // 2. Check an order.
+    openpit::model::Order order = openpit::model::Order::Limit(
+        openpit::model::Instrument(::openpit::param::Asset("AAPL"),
+                                   ::openpit::param::Asset("USD")),
+        openpit::param::AccountId::FromUint64(99224416),
+        openpit::model::Side::Buy,
+        openpit::model::TradeAmount::OfQuantity(Quantity::FromString("100")),
+        Price::FromString("185"));
 
-  openpit::pretrade::StartResult start = engine.StartPreTrade(order);
-  if (!start.Passed()) {
-    for (const openpit::pretrade::Reject& r : start.rejects) {
-      std::cout << "rejected by " << r.policy << " ["
-                << static_cast<int>(r.code) << "]: " << r.reason << " ("
-                << r.details << ")\n";
+    openpit::pretrade::StartResult start = engine.StartPreTrade(order);
+    if (!start.Passed()) {
+      for (const openpit::pretrade::Reject& r : start.rejects) {
+        std::cout << "rejected by " << r.policy << " ["
+                  << static_cast<int>(r.code) << "]: " << r.reason << " ("
+                  << r.details << ")\n";
+      }
+      return 1;
     }
-    FAIL() << "start stage unexpectedly rejected";
-  }
-  openpit::pretrade::Request request = std::move(*start.request);
+    openpit::pretrade::Request request = std::move(*start.request);
 
-  // 3. Quick, lightweight checks were performed during the start stage. The
-  // system state has not yet changed (except controls that must observe every
-  // request). Before the heavy-duty checks, other work on the request can be
-  // performed simply by holding the request object.
+    // 3. Quick, lightweight checks were performed during the start stage. The
+    // system state has not yet changed (except controls that must observe every
+    // request). Before the heavy-duty checks, other work on the request can be
+    // performed simply by holding the request object.
 
-  // 4. Real pre-trade and risk control.
-  openpit::pretrade::ExecuteResult executed = request.Execute();
+    // 4. Real pre-trade and risk control.
+    openpit::pretrade::ExecuteResult executed = request.Execute();
 
-  // Optional shortcut for the same two-stage flow:
-  // openpit::pretrade::ExecuteResult executed = engine.ExecutePreTrade(order);
+    // Optional shortcut for the same two-stage flow:
+    // openpit::pretrade::ExecuteResult executed =
+    // engine.ExecutePreTrade(order);
 
-  if (!executed.Passed()) {
-    for (const openpit::pretrade::Reject& r : executed.rejects) {
-      std::cout << "rejected by " << r.policy << " ["
-                << static_cast<int>(r.code) << "]: " << r.reason << " ("
-                << r.details << ")\n";
+    if (!executed.Passed()) {
+      for (const openpit::pretrade::Reject& r : executed.rejects) {
+        std::cout << "rejected by " << r.policy << " ["
+                  << static_cast<int>(r.code) << "]: " << r.reason << " ("
+                  << r.details << ")\n";
+      }
+      return 1;
     }
-    FAIL() << "main stage unexpectedly rejected";
-  }
-  openpit::pretrade::Reservation reservation = std::move(*executed.reservation);
+    openpit::pretrade::Reservation reservation =
+        std::move(*executed.reservation);
 
-  if (!reservation.Reviews().empty()) {
-    // Leave unsent. On approval, rerun with `order.review->confirmed` set.
-    // Add `alreadyHeld` only if Spot Funds kept its own hold in the committed
-    // review.
+    if (!reservation.Reviews().empty()) {
+      // Leave unsent. On approval, rerun with `order.review->confirmed` set.
+      // Add `alreadyHeld` only if Spot Funds kept its own hold in the committed
+      // review.
+      reservation.Commit();
+      return 0;
+    }
+
+    // 5. Commit after a successful venue handoff. Call Rollback() on a known
+    // failure; if an exception exits this scope first, Reservation destruction
+    // rolls the pending state back automatically.
     reservation.Commit();
-    return;
-  }
 
-  // 5. Commit after a successful venue handoff. Call Rollback() on a known
-  // failure; if an exception exits this scope first, Reservation destruction
-  // rolls the pending state back automatically.
-  reservation.Commit();
+    // 6. The order goes to the venue and returns with an execution report.
+    openpit::model::ExecutionReport report;
+    openpit::model::ExecutionReportOperation reportOp;
+    reportOp.instrument = openpit::model::Instrument(
+        ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD"));
+    reportOp.accountId = openpit::param::AccountId::FromUint64(99224416);
+    reportOp.side = openpit::model::Side::Buy;
+    report.operation = std::move(reportOp);
 
-  // 6. The order goes to the venue and returns with an execution report.
-  openpit::model::ExecutionReport report;
-  openpit::model::ExecutionReportOperation reportOp;
-  reportOp.instrument = openpit::model::Instrument(
-      ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD"));
-  reportOp.accountId = ::openpit::param::AccountId::FromUint64(99224416);
-  reportOp.side = openpit::model::Side::Buy;
-  report.operation = std::move(reportOp);
+    openpit::model::FinancialImpact impact;
+    impact.pnl = Pnl::FromString("-50");
+    impact.fee = Fee::FromString("3.4");
+    report.financialImpact = std::move(impact);
 
-  openpit::model::FinancialImpact impact;
-  impact.pnl = Pnl::FromString("-50");
-  impact.fee = Fee::FromString("3.4");
-  report.financialImpact = std::move(impact);
+    const openpit::PostTradeResult result = engine.ApplyExecutionReport(report);
 
-  const openpit::PostTradeResult result = engine.ApplyExecutionReport(report);
+    for (const auto& outcome : result.accountPnls) {
+      std::cout << "account P&L outcome for " << outcome.accountId.ToString()
+                << '\n';
+    }
+    for (const auto& outcome : result.accountAdjustments) {
+      std::cout << "account adjustment from group "
+                << outcome.policyGroupId.Value() << '\n';
+    }
 
-  for (const auto& outcome : result.accountPnls) {
-    std::cout << "account P&L outcome for " << outcome.accountId.ToString()
-              << '\n';
-  }
-  for (const auto& outcome : result.accountAdjustments) {
-    std::cout << "account adjustment from group "
-              << outcome.policyGroupId.Value() << '\n';
-  }
-
-  // 7. After each execution report is applied, the system may report that it
-  // has been determined in advance that all subsequent requests will be
-  // rejected if the account status does not change.
-  if (!result.accountBlocks.empty()) {
-    std::cout << "halt new orders until the blocked state is cleared\n";
-  }
-
-  EXPECT_TRUE(result.accountBlocks.empty());
+    // 7. After each execution report is applied, the system may report that it
+    // has been determined in advance that all subsequent requests will be
+    // rejected if the account status does not change.
+    if (!result.accountBlocks.empty()) {
+      std::cout << "halt new orders until the blocked state is cleared\n";
+    }
+    return result.accountBlocks.empty() ? 0 : 1;
+  };
+  EXPECT_EQ(run(), 0);
 }
 
 //------------------------------------------------------------------------------

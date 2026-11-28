@@ -33,7 +33,10 @@
 #include <gtest/gtest.h>
 #include <openpit.h>
 
+#include <cassert>
+#include <chrono>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -118,13 +121,14 @@ TEST(SpotFundsWiki, MarketBuyPricedFromMarkWithSlippage) {
   const openpit::model::Instrument aapl(::openpit::param::Asset("AAPL"),
                                         ::openpit::param::Asset("USD"));
   const md::RegisterResult registration = marketData.Register(aapl);
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
-  ASSERT_EQ(
-      marketData.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
-                      std::chrono::nanoseconds::zero()),
-      md::RegisterStatus::Ok);
+  if (marketData.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
+                      std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // Spot funds with market orders enabled at 1500 bps worst-case slippage,
   // priced from the quote mark.
@@ -144,9 +148,11 @@ TEST(SpotFundsWiki, MarketBuyPricedFromMarkWithSlippage) {
       AdjustmentAmount::Absolute(PositionSize::FromString("10000"));
   seed.amount = std::move(seedAmount);
 
-  const openpit::AdjustmentResult seedResult = engine.ApplyAccountAdjustment(
+  const auto seedResult = engine.ApplyAccountAdjustment(
       accountId, std::vector<aa::AccountAdjustment>{seed});
-  ASSERT_TRUE(seedResult.Passed());
+  if (!seedResult.Passed()) {
+    throw std::runtime_error("balance adjustment rejected");
+  }
 
   // Market buy (no price): priced at mark 200 + 15% = 230 per unit worst case.
   openpit::model::Order order = openpit::model::Order::Market(
@@ -202,8 +208,6 @@ TEST(SpotFundsWiki, PnlBoundsKillSwitchRuntimeReconfiguration) {
   using openpit::param::AccountId;
   using openpit::param::Pnl;
 
-  const AccountId retunedAccount = AccountId::FromUint64(99224416);
-  const AccountId forcedAccount = AccountId::FromUint64(99224417);
   policies::SpotFundsPnlBoundsBarrier initial(openpit::param::Asset("USD"));
   initial.lowerBound = Pnl::FromString("-1000");
 
@@ -212,10 +216,13 @@ TEST(SpotFundsWiki, PnlBoundsKillSwitchRuntimeReconfiguration) {
       std::move(initial)));
   openpit::Engine engine = builder.Build();
 
+  const AccountId retunedAccount = AccountId::FromUint64(99224416);
+  const AccountId forcedAccount = AccountId::FromUint64(99224417);
+
   // Seed live PnL inside the current -1000 barrier.
   const auto seed = engine.Configure().SetSpotFundsAccountPnl(
       policies::SpotFundsPolicyName, retunedAccount, Pnl::FromString("-600"));
-  EXPECT_TRUE(seed.accountBlocks.empty());
+  ASSERT_TRUE(seed.accountBlocks.empty());
 
   // Tightening the barrier checks the known account and records the block now.
   policies::SpotFundsPnlBoundsBarrier global(openpit::param::Asset("USD"));
@@ -223,13 +230,13 @@ TEST(SpotFundsWiki, PnlBoundsKillSwitchRuntimeReconfiguration) {
   const auto retune = engine.Configure().SpotFundsPnlBoundsKillSwitch(
       policies::SpotFundsPolicyName,
       std::vector<policies::SpotFundsPnlBoundsBarrier>{std::move(global)});
-  EXPECT_EQ(retune.accountBlocks.size(), 1U);
-  EXPECT_EQ(retune.accountBlocks[0].accountId, retunedAccount);
+  ASSERT_TRUE(retune.accountBlocks.size() == 1);
+  ASSERT_TRUE(retune.accountBlocks[0].accountId == retunedAccount);
 
   // A force-set beyond the current barrier also returns its recorded block.
   const auto forced = engine.Configure().SetSpotFundsAccountPnl(
       policies::SpotFundsPolicyName, forcedAccount, Pnl::FromString("-600"));
-  EXPECT_EQ(forced.accountBlocks.size(), 1U);
+  ASSERT_TRUE(forced.accountBlocks.size() == 1);
 
   // Harness assertion: the engine remains usable after both runtime calls.
   EXPECT_TRUE(static_cast<bool>(engine));

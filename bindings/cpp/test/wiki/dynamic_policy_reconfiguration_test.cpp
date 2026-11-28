@@ -28,6 +28,7 @@
 
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -74,7 +75,9 @@ TEST(DynamicPolicyReconfigurationWiki, RateLimit) {
   // The generous limit of 5 admits the first three orders.
   for (int i = 0; i < 3; ++i) {
     openpit::pretrade::ExecuteResult result = engine.ExecutePreTrade(order);
-    ASSERT_TRUE(result.Passed());
+    if (!result.Passed()) {
+      throw std::runtime_error("unexpected order rejection");
+    }
     result.reservation->Commit();
   }
 
@@ -90,29 +93,35 @@ TEST(DynamicPolicyReconfigurationWiki, RateLimit) {
   // of 2 rejects it, proving the live policy reads the retuned value.
   const openpit::pretrade::ExecuteResult rejected =
       engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_EQ(rejected.rejects.size(), 1u);
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason, "rate limit exceeded: broker barrier");
+  if (rejected.Passed() || rejected.rejects.size() != 1) {
+    throw std::logic_error("expected a single rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
+  EXPECT_EQ(rejected.rejects.front().reason,
+            "rate limit exceeded: broker barrier");
 }
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
 // - Force-set Accumulated P&L
 TEST(DynamicPolicyReconfigurationWiki, SetAccountPnl) {
-  const AccountId account = AccountId::FromUint64(99224416);
   const openpit::model::Order order = WikiOrder("1", "100");
+
+  const openpit::param::AccountId account =
+      openpit::param::AccountId::FromUint64(99224416);
 
   // Register the kill-switch policy through the builder so the engine keeps a
   // handle to its accumulator; built-in policies are configurable by name.
   openpit::EngineBuilder builder(openpit::SyncPolicy::None);
   policies::PnlBoundsBrokerBarrier barrier{openpit::param::Asset("USD")};
-  barrier.lowerBound = Pnl::FromString("-100");
+  barrier.lowerBound = openpit::param::Pnl::FromString("-100");
   builder.Add(policies::PnlBoundsKillSwitchPolicy{}.BrokerBarrier(barrier));
   openpit::Engine engine = builder.Build();
 
   // With no P&L history the order passes against the lower bound of -100.
   openpit::pretrade::ExecuteResult first = engine.ExecutePreTrade(order);
-  ASSERT_TRUE(first.Passed());
+  if (!first.Passed()) {
+    throw std::runtime_error("unexpected order rejection");
+  }
   first.reservation->Commit();
 
   // Force-set the account's accumulated P&L to -150 USD, below the bound.
@@ -120,16 +129,17 @@ TEST(DynamicPolicyReconfigurationWiki, SetAccountPnl) {
   // (PnlBoundsKillSwitchPolicyName).
   engine.Configure().SetAccountPnl(policies::PnlBoundsKillSwitchPolicyName,
                                    account, openpit::param::Asset("USD"),
-                                   Pnl::FromString("-150"));
+                                   openpit::param::Pnl::FromString("-150"));
 
   // The next order for that account breaches the lower bound and is rejected;
   // the breach also latches an engine-level block on the account.
   const openpit::pretrade::ExecuteResult rejected =
       engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_EQ(rejected.rejects.size(), 1u);
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason,
+  if (rejected.Passed() || rejected.rejects.size() != 1) {
+    throw std::logic_error("expected a single rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
+  EXPECT_EQ(rejected.rejects.front().reason,
             "pnl kill switch triggered: broker barrier");
 }
 
@@ -153,7 +163,9 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsGlobalLimitMode) {
 
   const openpit::AdjustmentResult seedResult = engine.ApplyAccountAdjustment(
       account, std::vector<aa::AccountAdjustment>{seed});
-  ASSERT_TRUE(seedResult.Passed());
+  if (!seedResult.Passed()) {
+    throw std::runtime_error("balance adjustment rejected");
+  }
 
   openpit::model::Order order;
   openpit::model::OrderOperation op;
@@ -168,27 +180,31 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsGlobalLimitMode) {
 
   // Default Enforce: 2 000 notional exceeds 1 000 available - rejected.
   openpit::pretrade::ExecuteResult rejected = engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_FALSE(rejected.rejects.empty());
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason, "spot funds insufficient");
+  if (rejected.Passed() || rejected.rejects.size() != 1 ||
+      rejected.rejects.front().reason != "spot funds insufficient") {
+    throw std::logic_error("expected an insufficient funds rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
 
   // Switch to TrackOnly: the same order now passes and reserves against
   // deficit.
   engine.Configure().SpotFundsGlobalLimitMode(
       policies::SpotFundsPolicyName, policies::SpotFundsLimitMode::TrackOnly);
   openpit::pretrade::ExecuteResult accepted = engine.ExecutePreTrade(order);
-  ASSERT_TRUE(accepted.Passed());
+  if (!accepted.Passed()) {
+    throw std::runtime_error("unexpected order rejection");
+  }
   accepted.reservation->Commit();  // available: 1 000 - 2 000 = -1 000
 
   // Restore Enforce: available is negative - still rejected.
   engine.Configure().SpotFundsGlobalLimitMode(
       policies::SpotFundsPolicyName, policies::SpotFundsLimitMode::Enforce);
   rejected = engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_FALSE(rejected.rejects.empty());
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason, "spot funds insufficient");
+  if (rejected.Passed() || rejected.rejects.size() != 1 ||
+      rejected.rejects.front().reason != "spot funds insufficient") {
+    throw std::logic_error("expected an insufficient funds rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
 }
 
 // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
@@ -211,7 +227,9 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsPerAccountLimitMode) {
 
   const openpit::AdjustmentResult seedResult = engine.ApplyAccountAdjustment(
       account, std::vector<aa::AccountAdjustment>{seed});
-  ASSERT_TRUE(seedResult.Passed());
+  if (!seedResult.Passed()) {
+    throw std::runtime_error("balance adjustment rejected");
+  }
 
   openpit::model::Order order;
   openpit::model::OrderOperation op;
@@ -226,10 +244,11 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsPerAccountLimitMode) {
 
   // Global Enforce: under-funded buy is rejected.
   openpit::pretrade::ExecuteResult rejected = engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_FALSE(rejected.rejects.empty());
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason, "spot funds insufficient");
+  if (rejected.Passed() || rejected.rejects.size() != 1 ||
+      rejected.rejects.front().reason != "spot funds insufficient") {
+    throw std::logic_error("expected an insufficient funds rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
 
   // Pin this account to TrackOnly: per-account override wins over global
   // Enforce.
@@ -237,7 +256,9 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsPerAccountLimitMode) {
       policies::SpotFundsPolicyName, account,
       policies::SpotFundsLimitMode::TrackOnly);
   openpit::pretrade::ExecuteResult accepted = engine.ExecutePreTrade(order);
-  ASSERT_TRUE(accepted.Passed());
+  if (!accepted.Passed()) {
+    throw std::runtime_error("unexpected order rejection");
+  }
   // Reservation recorded despite insufficient funds.
   accepted.reservation->Commit();
 
@@ -245,10 +266,11 @@ TEST(DynamicPolicyReconfigurationWiki, SpotFundsPerAccountLimitMode) {
   engine.Configure().SpotFundsAccountLimitMode(policies::SpotFundsPolicyName,
                                                account, std::nullopt);
   rejected = engine.ExecutePreTrade(order);
-  ASSERT_FALSE(rejected.Passed());
-  ASSERT_FALSE(rejected.rejects.empty());
-  std::cout << rejected.rejects[0].reason << "\n";
-  EXPECT_EQ(rejected.rejects[0].reason, "spot funds insufficient");
+  if (rejected.Passed() || rejected.rejects.size() != 1 ||
+      rejected.rejects.front().reason != "spot funds insufficient") {
+    throw std::logic_error("expected an insufficient funds rejection");
+  }
+  std::cout << rejected.rejects.front().reason << "\n";
 }
 
 }  // namespace

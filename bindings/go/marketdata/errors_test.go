@@ -44,6 +44,17 @@ func testInstrument(t *testing.T, underlying string) param.Instrument {
 	return param.NewInstrument(underlyingAsset, settlementAsset)
 }
 
+func TestReadyBuilderCannotDisableSynchronization(t *testing.T) {
+	for _, builder := range []*ReadyBuilder{
+		NewBuilder(InfiniteTTL()).FullSync(),
+		NewBuilder(InfiniteTTL()).NoSync().FullSync(),
+	} {
+		if _, ok := any(builder).(interface{ NoSync() *ReadyBuilder }); ok {
+			t.Fatal("a ready builder must not disable synchronization")
+		}
+	}
+}
+
 func TestRegistrationErrorsCarryVariantPayloads(t *testing.T) {
 	service, err := NewBuilder(InfiniteTTL()).NoSync().Build()
 	if err != nil {

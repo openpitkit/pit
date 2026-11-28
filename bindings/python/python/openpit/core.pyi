@@ -24,10 +24,6 @@ from ._openpit import (
     InstrumentId,
     ReferenceBook,
     ReferenceBookRegistrationError,
-    SettlementLag,
-    SettlementScheme,
-    SettlementUnit,
-    UnknownReferenceBookInstrumentId,
 )
 from .account_adjustment import (
     AccountPnlOperation as AccountAdjustmentAccountPnlOperation,
@@ -422,8 +418,4 @@ __all__ = [
     "OrderReview",
     "ReferenceBook",
     "ReferenceBookRegistrationError",
-    "SettlementLag",
-    "SettlementScheme",
-    "SettlementUnit",
-    "UnknownReferenceBookInstrumentId",
 ]

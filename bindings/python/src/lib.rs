@@ -72,9 +72,8 @@ use openpit::{AccountGroupError, Accounts, Configurator, PolicyGroupId, DEFAULT_
 use openpit::{
     ConfigureError, InstrumentId, MarketDataBuilder, MarketDataService, Quote, QuoteTtl,
     ReferenceBook, ReferenceBookRegistrationError as CoreReferenceBookRegistrationError,
-    SettlementLag, SettlementScheme, SettlementUnit, SpotFundsLimitMode, SpotFundsMarketData,
-    SpotFundsOverride, SpotFundsOverrideTarget, SpotFundsPricingSource,
-    UnknownReferenceBookInstrumentId as CoreUnknownReferenceBookInstrumentId,
+    SpotFundsLimitMode, SpotFundsMarketData, SpotFundsOverride, SpotFundsOverrideTarget,
+    SpotFundsPricingSource,
 };
 use openpit_interop::{
     AccountAdjustmentAmountAccess, AccountAdjustmentBoundsAccess, AccountAdjustmentOperationAccess,
@@ -103,7 +102,6 @@ create_exception!(openpit, AlreadyRegistered, PyException);
 create_exception!(openpit, RegistrationError, PyException);
 create_exception!(openpit, UnknownInstrumentId, PyException);
 create_exception!(openpit, ReferenceBookRegistrationError, PyException);
-create_exception!(openpit, UnknownReferenceBookInstrumentId, PyException);
 create_exception!(openpit, AccountGroupRegistrationError, PyException);
 create_exception!(openpit, AccountBlockError, PyException);
 create_exception!(openpit, PolicyConfigureError, PyException);
@@ -303,22 +301,6 @@ fn create_reference_book_registration_error(error: CoreReferenceBookRegistration
     err
 }
 
-fn create_unknown_reference_book_instrument_id_error(
-    error: CoreUnknownReferenceBookInstrumentId,
-) -> PyErr {
-    let message = error.to_string();
-    let err = UnknownReferenceBookInstrumentId::new_err(message);
-    Python::attach(|py| {
-        let _ = err.value(py).setattr(
-            "instrument_id",
-            PyInstrumentId {
-                inner: error.instrument_id,
-            },
-        );
-    });
-    err
-}
-
 fn create_market_data_error(error: openpit::MarketDataError) -> PyErr {
     let message = error.to_string();
     match error {
@@ -451,133 +433,6 @@ impl PyInstrumentId {
     }
 }
 
-#[pyclass(
-    name = "SettlementUnit",
-    module = "openpit.core",
-    frozen,
-    eq,
-    eq_int,
-    from_py_object
-)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PySettlementUnit {
-    #[pyo3(name = "BUSINESS_DAYS")]
-    BusinessDays = 0,
-    #[pyo3(name = "CALENDAR_DAYS")]
-    CalendarDays = 1,
-}
-
-impl From<PySettlementUnit> for SettlementUnit {
-    fn from(value: PySettlementUnit) -> Self {
-        match value {
-            PySettlementUnit::BusinessDays => SettlementUnit::BusinessDays,
-            PySettlementUnit::CalendarDays => SettlementUnit::CalendarDays,
-        }
-    }
-}
-
-impl From<SettlementUnit> for PySettlementUnit {
-    fn from(value: SettlementUnit) -> Self {
-        match value {
-            SettlementUnit::BusinessDays => Self::BusinessDays,
-            SettlementUnit::CalendarDays => Self::CalendarDays,
-        }
-    }
-}
-
-#[pyclass(
-    name = "SettlementLag",
-    module = "openpit.core",
-    frozen,
-    from_py_object
-)]
-#[derive(Clone, Copy)]
-struct PySettlementLag {
-    inner: SettlementLag,
-}
-
-#[pymethods]
-impl PySettlementLag {
-    #[new]
-    fn new(n: u64, unit: PySettlementUnit) -> Self {
-        Self {
-            inner: SettlementLag::new(n, unit.into()),
-        }
-    }
-
-    #[getter]
-    fn n(&self) -> u64 {
-        self.inner.n()
-    }
-
-    #[getter]
-    fn unit(&self) -> PySettlementUnit {
-        self.inner.unit().into()
-    }
-
-    fn __richcmp__(&self, other: &Self, op: CompareOp) -> PyResult<bool> {
-        match op {
-            CompareOp::Eq => Ok(self.inner == other.inner),
-            CompareOp::Ne => Ok(self.inner != other.inner),
-            _ => Err(PyTypeError::new_err(
-                "SettlementLag supports only == and !=",
-            )),
-        }
-    }
-}
-
-#[pyclass(
-    name = "SettlementScheme",
-    module = "openpit.core",
-    frozen,
-    from_py_object
-)]
-#[derive(Clone, Copy)]
-struct PySettlementScheme {
-    inner: SettlementScheme,
-}
-
-#[pymethods]
-impl PySettlementScheme {
-    #[new]
-    fn new(delivery: &PySettlementLag, payment: &PySettlementLag) -> Self {
-        Self {
-            inner: SettlementScheme::new(delivery.inner, payment.inner),
-        }
-    }
-
-    #[staticmethod]
-    fn uniform(n: u64) -> Self {
-        Self {
-            inner: SettlementScheme::uniform(n),
-        }
-    }
-
-    #[getter]
-    fn delivery(&self) -> PySettlementLag {
-        PySettlementLag {
-            inner: self.inner.delivery(),
-        }
-    }
-
-    #[getter]
-    fn payment(&self) -> PySettlementLag {
-        PySettlementLag {
-            inner: self.inner.payment(),
-        }
-    }
-
-    fn __richcmp__(&self, other: &Self, op: CompareOp) -> PyResult<bool> {
-        match op {
-            CompareOp::Eq => Ok(self.inner == other.inner),
-            CompareOp::Ne => Ok(self.inner != other.inner),
-            _ => Err(PyTypeError::new_err(
-                "SettlementScheme supports only == and !=",
-            )),
-        }
-    }
-}
-
 #[pyclass(name = "ReferenceBook", module = "openpit.core")]
 struct PyReferenceBook {
     inner: ReferenceBook,
@@ -615,32 +470,6 @@ impl PyReferenceBook {
             .inner
             .resolve(&parse_instrument_input(instrument)?)
             .map(|inner| PyInstrumentId { inner }))
-    }
-
-    fn set_settlement_scheme(
-        &mut self,
-        instrument_id: &PyInstrumentId,
-        settlement_scheme: &PySettlementScheme,
-    ) -> PyResult<()> {
-        self.inner
-            .set_settlement_scheme(instrument_id.inner, settlement_scheme.inner)
-            .map_err(create_unknown_reference_book_instrument_id_error)
-    }
-
-    fn clear_settlement_scheme(&mut self, instrument_id: &PyInstrumentId) -> PyResult<()> {
-        self.inner
-            .clear_settlement_scheme(instrument_id.inner)
-            .map_err(create_unknown_reference_book_instrument_id_error)
-    }
-
-    fn settlement_scheme(
-        &self,
-        instrument_id: &PyInstrumentId,
-    ) -> PyResult<Option<PySettlementScheme>> {
-        self.inner
-            .settlement_scheme(instrument_id.inner)
-            .map(|scheme| scheme.map(|inner| PySettlementScheme { inner }))
-            .map_err(create_unknown_reference_book_instrument_id_error)
     }
 }
 
@@ -780,49 +609,19 @@ impl PyQuote {
     }
 }
 
-/// Adapter that satisfies `openpit::marketdata::AccountInfo` for an arbitrary
-/// Python object that exposes an `account_group` attribute.
-///
-/// `group()` is called lazily by the core service only when the per-account
-/// bucket misses and the resolution/TTL-cascade needs the group.  Because the
-/// call reads back into Python, the GIL must be held for the entire duration of
-/// `MarketDataService::get` / `get_optional` - callers must NOT use
-/// `py.detach` around those calls.
-///
-/// The core trait answers with `Option<AccountGroupId>` and has no failure
-/// channel, so the resolution is really tri-state here: a group, no group, or a
-/// failed read. A failure (attribute missing, wrong type, throwing property) is
-/// parked in the caller's [`PythonCallbackScope`] frame and `group()` returns
-/// `None` only so the core call can unwind; `get`/`get_optional` then drain
-/// that frame and raise before interpreting the lookup, so a failed read never
-/// reaches the caller as a legitimate "this account has no group" answer.
-struct PyAccountInfo<'py> {
-    obj: &'py Bound<'py, PyAny>,
-}
-
-impl openpit::marketdata::AccountInfo for PyAccountInfo<'_> {
-    fn group(&self) -> Option<openpit::param::AccountGroupId> {
-        let attr = match self.obj.getattr("account_group") {
-            Ok(v) => v,
-            Err(err) => {
-                set_python_callback_error(err);
-                return None;
-            }
-        };
-        if attr.is_none() {
-            return None;
-        }
-        match attr.extract::<PyRef<'_, PyAccountGroupId>>() {
-            Ok(g) => Some(g.inner),
-            Err(err) => {
-                // identifier(approved): naming the accepted type is the point
-                set_python_callback_error(PyTypeError::new_err(format!(
-                    "account_info.account_group must be AccountGroupId or None, got: {err}"
-                )));
-                None
-            }
-        }
+fn resolve_account_group(account_info: &Bound<'_, PyAny>) -> PyResult<Option<AccountGroupId>> {
+    let attr = account_info.getattr("account_group")?;
+    if attr.is_none() {
+        return Ok(None);
     }
+    attr.extract::<PyRef<'_, PyAccountGroupId>>()
+        .map(|group| Some(group.inner))
+        .map_err(|err| {
+            // identifier(approved): naming the accepted type is the point
+            PyTypeError::new_err(format!(
+                "account_info.account_group must be AccountGroupId or None, got: {err}"
+            ))
+        })
 }
 
 #[pyclass(
@@ -1125,19 +924,12 @@ impl PyMarketDataService {
         resolution: PyQuoteResolution,
     ) -> PyResult<Option<PyQuote>> {
         let account_id = parse_account_id_input(account_id)?;
-        // GIL is held throughout so the adapter can read Python attributes
-        // lazily.
-        let scope = PythonCallbackScope::enter();
-        let adapter = PyAccountInfo { obj: account_info };
-        let result = self
-            .inner
-            .get(instrument_id.inner, account_id, &adapter, resolution.into());
-        // A failed group answer is not a "no group" answer, so the bucket it
-        // selected is not trustworthy either: fail the read instead of
-        // reporting its quote.
-        if let Some(err) = scope.finish() {
-            return Err(err);
-        }
+        let result = self.inner.get_with_group_resolver(
+            instrument_id.inner,
+            account_id,
+            || resolve_account_group(account_info),
+            resolution.into(),
+        )?;
         match result {
             Ok(inner) => Ok(Some(PyQuote { inner })),
             Err(openpit::MarketDataError::UnknownInstrument)
@@ -1157,19 +949,12 @@ impl PyMarketDataService {
         resolution: PyQuoteResolution,
     ) -> PyResult<PyQuote> {
         let account_id = parse_account_id_input(account_id)?;
-        // GIL is held throughout so the adapter can read Python attributes
-        // lazily.
-        let scope = PythonCallbackScope::enter();
-        let adapter = PyAccountInfo { obj: account_info };
-        let result = self
-            .inner
-            .get(instrument_id.inner, account_id, &adapter, resolution.into());
-        // A failed group answer is not a "no group" answer, so the bucket it
-        // selected is not trustworthy either: fail the read instead of
-        // reporting its quote.
-        if let Some(err) = scope.finish() {
-            return Err(err);
-        }
+        let result = self.inner.get_with_group_resolver(
+            instrument_id.inner,
+            account_id,
+            || resolve_account_group(account_info),
+            resolution.into(),
+        )?;
         result
             .map(|inner| PyQuote { inner })
             .map_err(create_market_data_error)
@@ -1202,15 +987,6 @@ struct PyMarketDataBuilder {
 
 #[pymethods]
 impl PyMarketDataBuilder {
-    /// Downgrades the builder to no-sync mode (no-op locks, zero overhead).
-    ///
-    /// Use only when the market-data service is written from a single thread
-    /// and never read concurrently. No-op when the builder is already None.
-    fn no_sync(mut slf: PyRefMut<'_, Self>) -> PyRefMut<'_, Self> {
-        slf.mode = SyncMode::None;
-        slf
-    }
-
     /// Upgrades the builder to use full synchronization.
     ///
     /// If the builder was derived from a `no_sync()` engine (no-sync mode),
@@ -3421,7 +3197,7 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     python_callback_rejects(&self.name)
                 })?;
 
-            python_pre_trade_result(&self.name, decision, mutations)
+            python_pre_trade_result(&self.name, "perform_pre_trade_check", decision, mutations)
         })
     }
 
@@ -3496,7 +3272,7 @@ impl PreTradePolicy<Order, ExecutionReport, AccountAdjustment, PyEngineSync>
                     set_python_callback_error(error);
                     python_callback_rejects(&self.name)
                 })?;
-            python_pre_trade_result(&self.name, decision, mutations)
+            python_pre_trade_result(&self.name, method, decision, mutations)
         })
     }
 
@@ -3921,15 +3697,17 @@ fn apply_policy_decision(
 
 fn python_pre_trade_result(
     policy_name: &str,
+    method: &str,
     decision: Bound<'_, PyAny>,
     mutations: &mut Mutations,
 ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
     let mut rejects = Vec::new();
-    let result = apply_policy_pre_trade_result(policy_name, decision, mutations, &mut rejects)
-        .map_err(|error| {
-            set_python_callback_error(error);
-            python_callback_rejects(policy_name)
-        })?;
+    let result =
+        apply_policy_pre_trade_result(policy_name, method, decision, mutations, &mut rejects)
+            .map_err(|error| {
+                set_python_callback_error(error);
+                python_callback_rejects(policy_name)
+            })?;
     if rejects.is_empty() {
         Ok(result)
     } else {
@@ -3943,6 +3721,7 @@ fn python_pre_trade_result(
 
 fn apply_policy_pre_trade_result(
     policy_name: &str,
+    method: &str,
     value: Bound<'_, PyAny>,
     mutations: &mut Mutations,
     rejects: &mut Vec<Reject>,
@@ -3951,13 +3730,24 @@ fn apply_policy_pre_trade_result(
         return Ok(None);
     }
 
-    if value.hasattr("rejects")? || value.hasattr("mutations")? {
+    // The decision is applied first: its mutations must be registered for
+    // rollback even when reading a later result field fails.
+    let has_decision = value.hasattr("rejects")? || value.hasattr("mutations")?;
+    if has_decision {
         apply_policy_decision(policy_name, value.clone(), mutations, rejects)?;
     }
 
     let has_account_adjustments = value.hasattr("account_adjustments")?;
     let has_lock_prices = value.hasattr("lock_prices")?;
     if !has_account_adjustments && !has_lock_prices {
+        if !has_decision {
+            // A bare PolicyReject or any other foreign value would otherwise
+            // accept the order silently.
+            return Err(PyTypeError::new_err(format!(
+                "{method} must return PolicyPreTradeResult or None, got {}",
+                value.get_type().qualname()?
+            )));
+        }
         return Ok(None);
     }
 
@@ -10444,10 +10234,6 @@ fn _openpit(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
         py.get_type::<ReferenceBookRegistrationError>(),
     )?;
     module.add(
-        "UnknownReferenceBookInstrumentId",
-        py.get_type::<UnknownReferenceBookInstrumentId>(),
-    )?;
-    module.add(
         "AccountGroupRegistrationError",
         py.get_type::<AccountGroupRegistrationError>(),
     )?;
@@ -10496,9 +10282,6 @@ fn _openpit(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyCashFlow>()?;
     module.add_class::<PyPositionSize>()?;
     module.add_class::<PyInstrumentId>()?;
-    module.add_class::<PySettlementUnit>()?;
-    module.add_class::<PySettlementLag>()?;
-    module.add_class::<PySettlementScheme>()?;
     module.add_class::<PyReferenceBook>()?;
     module.add_class::<PyQuoteTtl>()?;
     module.add_class::<PyQuote>()?;
@@ -10739,56 +10522,27 @@ mod field_access_tests {
             let policy_module = PyModule::from_code(
                 py,
                 cr#"
-from types import SimpleNamespace
+from openpit import Mutation
+from openpit.pretrade import Policy, PolicyAccountAdjustmentResult, PolicyPreTradeResult
 
-class StartCheck:
-    def __init__(self):
-        self.name = "PythonAdmissionCheck"
-
-    def check_pre_trade_start(self, ctx, order):
-        return None
-
-    def perform_pre_trade_check(self, ctx, order):
-        return SimpleNamespace(rejects=[], mutations=[])
-
-    def apply_execution_report(self, ctx, report):
-        return False
-
-    def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
-
-class ExecutionCheck:
-    def __init__(self):
-        self.name = "PythonExecutionCheck"
+class StartCheck(Policy):
+    name = "PythonAdmissionCheck"
 
     def check_pre_trade_start(self, ctx, order):
-        return None
+        return ()
+
+class ExecutionCheck(Policy):
+    name = "PythonExecutionCheck"
 
     def perform_pre_trade_check(self, ctx, order):
-        mutation = SimpleNamespace(commit=lambda: None, rollback=lambda: None)
-        return SimpleNamespace(rejects=[], mutations=[mutation])
+        mutation = Mutation(commit=lambda: None, rollback=lambda: None)
+        return PolicyPreTradeResult.accept(mutations=[mutation])
 
-    def apply_execution_report(self, ctx, report):
-        return False
-
-    def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
-
-class AdjustmentCheck:
-    def __init__(self):
-        self.name = "PythonAccountCheck"
-
-    def check_pre_trade_start(self, ctx, order):
-        return None
-
-    def perform_pre_trade_check(self, ctx, order):
-        return SimpleNamespace(rejects=[], mutations=[])
-
-    def apply_execution_report(self, ctx, report):
-        return False
+class AdjustmentCheck(Policy):
+    name = "PythonAccountCheck"
 
     def apply_account_adjustment(self, ctx, account_id, adjustment):
-        return SimpleNamespace(rejects=[], mutations=[], account_adjustments=[], account_blocks=[])
+        return PolicyAccountAdjustmentResult()
 "#,
                 c"test_python_policies.py",
                 c"test_python_policies",

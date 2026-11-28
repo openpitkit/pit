@@ -268,9 +268,9 @@ class AcceptingPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     def apply_execution_report(
         self,
@@ -330,18 +330,18 @@ class PolicyWithDryRunOverrides(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     def perform_pre_trade_check_dry_run(
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         _dry_run_check_called.append(True)
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     def apply_execution_report(
         self,

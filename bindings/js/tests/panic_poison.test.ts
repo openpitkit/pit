@@ -29,12 +29,7 @@ import { describe, expect, it } from "vitest";
 // its callback an `AccountControl` and reaches that callback before the engine
 // reads the clock, which the first successful read would cache for good.
 import { Engine, InternalError } from "@openpit/engine";
-import {
-  ReferenceBook,
-  SettlementLag,
-  SettlementScheme,
-  SettlementUnit,
-} from "@openpit/engine/core";
+import { ReferenceBook } from "@openpit/engine/core";
 import { AdjustmentAmount, TradeAmount } from "@openpit/engine/param";
 import { QuoteTtl } from "@openpit/engine/marketdata";
 import { type AccountAdjustmentContext } from "@openpit/engine/accountadjustment";
@@ -100,11 +95,7 @@ describe("panic boundary, poisoned surfaces", () => {
     const service = Engine.builder().marketData(QuoteTtl.infinite()).build();
     const instrumentId = service.register(INSTRUMENT);
     const book = new ReferenceBook();
-    const bookId = book.register(INSTRUMENT);
-    const scheme = new SettlementScheme(
-      new SettlementLag(2n, SettlementUnit.BusinessDays),
-      new SettlementLag(1n, SettlementUnit.CalendarDays),
-    );
+    book.register(INSTRUMENT);
 
     let caught: unknown;
     withoutPerformance(() => {
@@ -149,10 +140,6 @@ describe("panic boundary, poisoned surfaces", () => {
 
     expect(() => book.register(INSTRUMENT)).toThrow(InternalError);
     expect(() => book.registerWithId(INSTRUMENT, 77)).toThrow(InternalError);
-    expect(() => book.setSettlementScheme(bookId, scheme)).toThrow(
-      InternalError,
-    );
-    expect(() => book.clearSettlementScheme(bookId)).toThrow(InternalError);
-    expect(() => book.settlementScheme(bookId)).toThrow(InternalError);
+    expect(() => book.resolve(INSTRUMENT)).toThrow(InternalError);
   });
 });

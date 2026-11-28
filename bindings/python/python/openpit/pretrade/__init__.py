@@ -59,7 +59,6 @@ from .policy import (
     Context,
     Policy,
     PolicyAccountAdjustmentResult,
-    PolicyDecision,
     PolicyPreTradeResult,
     PolicyReject,
 )
@@ -396,7 +395,6 @@ __all__ = [
     "PolicyAccountAdjustmentResult",
     "Policy",
     "Context",
-    "PolicyDecision",
     "PolicyPreTradeResult",
     "PolicyReject",
     "PostTradeContext",

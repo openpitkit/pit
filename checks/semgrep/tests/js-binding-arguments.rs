@@ -78,13 +78,6 @@ pub fn from_string(value: &str) {}
 pub fn set_final(&mut self, value: Option<bool>) {}
 
 // ruleid: js-binding-arguments
-#[wasm_bindgen(constructor)]
-pub fn new(
-    n: BigIntLike,
-    unit: JsSettlementUnit,
-) {}
-
-// ruleid: js-binding-arguments
 #[wasm_bindgen]
 pub fn decode(bytes: &[u8]) {}
 

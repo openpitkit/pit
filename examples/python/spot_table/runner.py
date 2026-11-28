@@ -181,9 +181,7 @@ def build_spot_engine_sync(
     registered up front so live TICK pushes resolve.
     """
     builder_ = openpit.Engine.builder().no_sync()
-    service = (
-        builder_.market_data(openpit.marketdata.QuoteTtl.infinite()).no_sync().build()
-    )
+    service = builder_.market_data(openpit.marketdata.QuoteTtl.infinite()).build()
     feed = MarketFeed(service)
     feed.register_instruments(rows)
     engine = builder_.builtin(

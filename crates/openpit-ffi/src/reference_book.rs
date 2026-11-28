@@ -15,90 +15,15 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-//! FFI surface for core instrument reference data.
+//! FFI surface for the core instrument ID registry.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-use openpit::{
-    InstrumentId, ReferenceBook, ReferenceBookRegistrationError, SettlementLag, SettlementScheme,
-    SettlementUnit, UnknownReferenceBookInstrumentId,
-};
+use openpit::{InstrumentId, ReferenceBook, ReferenceBookRegistrationError};
 
 use crate::instrument::{import_instrument, import_required_instrument, OpenPitInstrument};
 use crate::last_error::{write_error, OpenPitOutError};
 use crate::marketdata::OpenPitInstrumentId;
-
-/// Raw settlement-unit code for FFI payloads.
-///
-/// The value is validated before conversion to a settlement-unit value.
-pub type OpenPitSettlementUnit = u8;
-
-/// Business-day settlement delay.
-pub const OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS: OpenPitSettlementUnit = 0;
-/// Calendar-day settlement delay.
-pub const OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS: OpenPitSettlementUnit = 1;
-
-/// Flat settlement delay payload.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct OpenPitSettlementLag {
-    /// Number of elapsed settlement units.
-    pub n: u64,
-    /// One of the `OPENPIT_SETTLEMENT_UNIT_*` codes.
-    pub unit: OpenPitSettlementUnit,
-}
-
-/// Flat settlement payload with independent delivery and payment legs.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct OpenPitSettlementScheme {
-    /// Settlement delay for delivery of the traded asset.
-    pub delivery: OpenPitSettlementLag,
-    /// Settlement delay for payment in the settlement asset.
-    pub payment: OpenPitSettlementLag,
-}
-
-impl OpenPitSettlementScheme {
-    fn to_scheme(self) -> Result<SettlementScheme, String> {
-        Ok(SettlementScheme::new(
-            settlement_lag_from_raw(self.delivery, "delivery")?,
-            settlement_lag_from_raw(self.payment, "payment")?,
-        ))
-    }
-
-    fn from_scheme(value: SettlementScheme) -> Self {
-        Self {
-            delivery: settlement_lag_to_raw(value.delivery()),
-            payment: settlement_lag_to_raw(value.payment()),
-        }
-    }
-}
-
-fn settlement_lag_from_raw(
-    value: OpenPitSettlementLag,
-    field: &str,
-) -> Result<SettlementLag, String> {
-    let unit = match value.unit {
-        OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS => SettlementUnit::BusinessDays,
-        OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS => SettlementUnit::CalendarDays,
-        raw => {
-            return Err(format!(
-                "{field}.unit has invalid settlement-unit value {raw}"
-            ))
-        }
-    };
-    Ok(SettlementLag::new(value.n, unit))
-}
-
-fn settlement_lag_to_raw(value: SettlementLag) -> OpenPitSettlementLag {
-    OpenPitSettlementLag {
-        n: value.n(),
-        unit: match value.unit() {
-            SettlementUnit::BusinessDays => OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS,
-            SettlementUnit::CalendarDays => OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS,
-        },
-    }
-}
 
 /// Registration result for a reference book.
 #[repr(u8)]
@@ -110,18 +35,6 @@ pub enum OpenPitReferenceBookRegisterStatus {
     DuplicateId = 1,
     /// The supplied instrument is already registered.
     DuplicateInstrument = 2,
-    /// The input payload or handle was invalid.
-    Error = 255,
-}
-
-/// Result for reference-book attribute updates.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenPitReferenceBookStatus {
-    /// The operation completed successfully.
-    Ok = 0,
-    /// The requested instrument ID is not registered.
-    UnknownInstrument = 1,
     /// The input payload or handle was invalid.
     Error = 255,
 }
@@ -272,120 +185,14 @@ pub extern "C" fn openpit_reference_book_resolve(
     true
 }
 
-/// Sets the settlement scheme for a registered instrument.
-///
-/// Invalid raw settlement-unit codes are rejected before a core enum is
-/// constructed. `UnknownInstrument` means the book has no matching ID.
-#[no_mangle]
-pub extern "C" fn openpit_reference_book_set_settlement_scheme(
-    book: *mut OpenPitReferenceBook,
-    instrument_id: OpenPitInstrumentId,
-    settlement_scheme: OpenPitSettlementScheme,
-    out_error: OpenPitOutError,
-) -> OpenPitReferenceBookStatus {
-    if book.is_null() {
-        write_error(out_error, "reference book is null");
-        return OpenPitReferenceBookStatus::Error;
-    }
-    let scheme = match settlement_scheme.to_scheme() {
-        Ok(scheme) => scheme,
-        Err(error) => {
-            write_error(out_error, error.as_str());
-            return OpenPitReferenceBookStatus::Error;
-        }
-    };
-    match unsafe { &mut *book }
-        .inner
-        .set_settlement_scheme(InstrumentId::new(instrument_id), scheme)
-    {
-        Ok(()) => OpenPitReferenceBookStatus::Ok,
-        Err(UnknownReferenceBookInstrumentId { .. }) => {
-            OpenPitReferenceBookStatus::UnknownInstrument
-        }
-    }
-}
-
-/// Clears the settlement scheme for a registered instrument.
-#[no_mangle]
-pub extern "C" fn openpit_reference_book_clear_settlement_scheme(
-    book: *mut OpenPitReferenceBook,
-    instrument_id: OpenPitInstrumentId,
-    out_error: OpenPitOutError,
-) -> OpenPitReferenceBookStatus {
-    if book.is_null() {
-        write_error(out_error, "reference book is null");
-        return OpenPitReferenceBookStatus::Error;
-    }
-    match unsafe { &mut *book }
-        .inner
-        .clear_settlement_scheme(InstrumentId::new(instrument_id))
-    {
-        Ok(()) => OpenPitReferenceBookStatus::Ok,
-        Err(UnknownReferenceBookInstrumentId { .. }) => {
-            OpenPitReferenceBookStatus::UnknownInstrument
-        }
-    }
-}
-
-/// Retrieves the settlement scheme for a registered instrument.
-///
-/// `Ok` with `out_is_set == false` means that the instrument is registered but
-/// has no settlement scheme. `UnknownInstrument` means that `instrument_id`
-/// is not registered. On `Ok` with `out_is_set == true`, `out_scheme` receives
-/// the configured value.
-#[no_mangle]
-pub extern "C" fn openpit_reference_book_get_settlement_scheme(
-    book: *const OpenPitReferenceBook,
-    instrument_id: OpenPitInstrumentId,
-    out_scheme: *mut OpenPitSettlementScheme,
-    out_is_set: *mut bool,
-    out_error: OpenPitOutError,
-) -> OpenPitReferenceBookStatus {
-    if book.is_null() {
-        write_error(out_error, "reference book is null");
-        return OpenPitReferenceBookStatus::Error;
-    }
-    if out_scheme.is_null() {
-        write_error(out_error, "out_scheme is null");
-        return OpenPitReferenceBookStatus::Error;
-    }
-    if out_is_set.is_null() {
-        write_error(out_error, "out_is_set is null");
-        return OpenPitReferenceBookStatus::Error;
-    }
-    match unsafe { &*book }
-        .inner
-        .settlement_scheme(InstrumentId::new(instrument_id))
-    {
-        Ok(Some(scheme)) => {
-            unsafe {
-                *out_scheme = OpenPitSettlementScheme::from_scheme(scheme);
-                *out_is_set = true;
-            }
-            OpenPitReferenceBookStatus::Ok
-        }
-        Ok(None) => {
-            unsafe { *out_is_set = false };
-            OpenPitReferenceBookStatus::Ok
-        }
-        Err(UnknownReferenceBookInstrumentId { .. }) => {
-            OpenPitReferenceBookStatus::UnknownInstrument
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::ptr;
 
     use super::{
         openpit_create_reference_book, openpit_destroy_reference_book,
-        openpit_reference_book_get_settlement_scheme, openpit_reference_book_register,
-        openpit_reference_book_register_with_id, openpit_reference_book_resolve,
-        openpit_reference_book_set_settlement_scheme, OpenPitInstrumentId,
-        OpenPitReferenceBookRegisterStatus, OpenPitReferenceBookStatus, OpenPitSettlementLag,
-        OpenPitSettlementScheme, OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS,
-        OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS,
+        openpit_reference_book_register, openpit_reference_book_register_with_id,
+        openpit_reference_book_resolve, OpenPitInstrumentId, OpenPitReferenceBookRegisterStatus,
     };
     use crate::instrument::OpenPitInstrument;
     use crate::last_error::OpenPitOutError;
@@ -398,21 +205,8 @@ mod tests {
         }
     }
 
-    fn scheme() -> OpenPitSettlementScheme {
-        OpenPitSettlementScheme {
-            delivery: OpenPitSettlementLag {
-                n: 2,
-                unit: OPENPIT_SETTLEMENT_UNIT_BUSINESS_DAYS,
-            },
-            payment: OpenPitSettlementLag {
-                n: 1,
-                unit: OPENPIT_SETTLEMENT_UNIT_CALENDAR_DAYS,
-            },
-        }
-    }
-
     #[test]
-    fn reference_book_round_trips_ids_and_typed_settlement() {
+    fn reference_book_round_trips_ids() {
         let book = openpit_create_reference_book();
         let instrument = instrument();
         let mut id: OpenPitInstrumentId = 0;
@@ -433,86 +227,11 @@ mod tests {
             &mut resolved
         ));
         assert_eq!(resolved, id);
-        assert_eq!(
-            openpit_reference_book_set_settlement_scheme(
-                book,
-                id,
-                scheme(),
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::Ok
-        );
-
-        let mut exported = OpenPitSettlementScheme::default();
-        let mut is_set = false;
-        assert_eq!(
-            openpit_reference_book_get_settlement_scheme(
-                book,
-                id,
-                &mut exported,
-                &mut is_set,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::Ok
-        );
-        assert!(is_set);
-        assert_eq!(exported, scheme());
-        assert_eq!(
-            openpit_reference_book_get_settlement_scheme(
-                book,
-                id + 1,
-                &mut exported,
-                &mut is_set,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::UnknownInstrument
-        );
         openpit_destroy_reference_book(book);
     }
 
     #[test]
-    fn reference_book_distinguishes_missing_scheme_from_unknown_instrument() {
-        let book = openpit_create_reference_book();
-        let instrument = instrument();
-        let mut id: OpenPitInstrumentId = 0;
-        assert_eq!(
-            openpit_reference_book_register(
-                book,
-                &instrument,
-                &mut id,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookRegisterStatus::Ok
-        );
-
-        let mut exported = OpenPitSettlementScheme::default();
-        let mut is_set = true;
-        assert_eq!(
-            openpit_reference_book_get_settlement_scheme(
-                book,
-                id,
-                &mut exported,
-                &mut is_set,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::Ok
-        );
-        assert!(!is_set);
-        assert_eq!(
-            openpit_reference_book_get_settlement_scheme(
-                book,
-                id + 1,
-                &mut exported,
-                &mut is_set,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::UnknownInstrument
-        );
-        openpit_destroy_reference_book(book);
-    }
-
-    #[test]
-    fn reference_book_rejects_duplicate_and_invalid_inputs() {
+    fn reference_book_rejects_duplicate_instrument() {
         let book = openpit_create_reference_book();
         let instrument = instrument();
         let mut id = 0;
@@ -535,26 +254,6 @@ mod tests {
                 ptr::null_mut::<_>() as OpenPitOutError,
             ),
             OpenPitReferenceBookRegisterStatus::DuplicateInstrument
-        );
-        let mut invalid = scheme();
-        invalid.payment.unit = 99;
-        assert_eq!(
-            openpit_reference_book_set_settlement_scheme(
-                book,
-                42,
-                invalid,
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::Error
-        );
-        assert_eq!(
-            openpit_reference_book_set_settlement_scheme(
-                book,
-                99,
-                scheme(),
-                ptr::null_mut::<_>() as OpenPitOutError,
-            ),
-            OpenPitReferenceBookStatus::UnknownInstrument
         );
         openpit_destroy_reference_book(book);
     }

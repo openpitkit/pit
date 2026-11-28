@@ -16,29 +16,20 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 /**
- * `@openpit/engine/core` - global instrument reference data.
+ * `@openpit/engine/core` - stable instrument IDs.
  *
- * Exposes stable instrument identifiers and the caller-owned reference book,
- * including typed delivery and payment settlement schemes. `InstrumentId`
- * remains re-exported from `@openpit/engine/marketdata` for compatibility.
+ * Exposes stable instrument identifiers and the caller-owned reference book.
  *
  * @packageDocumentation
  */
 
 import "#runtime";
 
-export {
-  InstrumentId,
-  ReferenceBook,
-  SettlementLag,
-  SettlementScheme,
-  SettlementUnit,
-} from "../wasm/openpit_js.js";
+export { InstrumentId, ReferenceBook } from "../wasm/openpit_js.js";
 
 export type { InstrumentInit } from "../wasm/openpit_js.js";
 
 export {
   ReferenceBookRegistrationError,
   ReferenceBookRegistrationErrorKind,
-  UnknownReferenceBookInstrumentId,
 } from "../errors.js";

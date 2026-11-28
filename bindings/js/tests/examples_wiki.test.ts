@@ -38,7 +38,7 @@
 // Imports are hoisted because TypeScript forbids in-body imports; everything
 // after the imports is the verbatim snippet body.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Engine } from "@openpit/engine";
 import {
@@ -145,31 +145,46 @@ describe("Review-Rules.md wiki example", () => {
         },
       });
 
+    // A group member: no rejects and one ReviewWithHold mark.
     const review = run(1001, aapl);
-    expect(review.isPass).toBe(true);
-    expect(review.rejects).toEqual([]);
-    expect(review.reviews.map((mark) => mark.mode)).toEqual([
-      RuleMode.ReviewWithHold,
-    ]);
+    console.log(review.isPass, review.rejects.length, review.reviews[0]?.mode);
 
+    // A restricted pair: one ComplianceRestriction reject and no marks.
     const checkRejected = (accountId: number, instrument: Instrument) => {
       const result = run(accountId, instrument);
-      expect(result.rejects.map((reject) => reject.code)).toEqual([
-        "ComplianceRestriction",
-      ]);
-      expect(result.reviews).toEqual([]);
+      console.log(
+        result.rejects.map((reject) => reject.code),
+        result.reviews.length,
+      );
+      if (
+        result.rejects.length !== 1 ||
+        result.rejects[0]?.code !== "ComplianceRestriction" ||
+        result.reviews.length !== 0
+      ) {
+        throw new Error(
+          "expected a single compliance rejection without review marks",
+        );
+      }
     };
     checkRejected(1002, msft);
+    // The same account on another instrument passes with no marks.
     const passed = run(1002, aapl);
-    expect(passed.isPass).toBe(true);
-    expect(passed.rejects).toEqual([]);
-    expect(passed.reviews).toEqual([]);
+    console.log(passed.isPass, passed.rejects.length, passed.reviews.length);
 
     engine.configure().reviewRule("restricted-instruments", {
       globalRule: new ReviewRule({ instruments: [tsla] }),
     });
     checkRejected(1003, tsla);
     checkRejected(1002, msft);
+
+    expect(review.isPass).toBe(true);
+    expect(review.rejects).toEqual([]);
+    expect(review.reviews.map((mark) => mark.mode)).toEqual([
+      RuleMode.ReviewWithHold,
+    ]);
+    expect(passed.isPass).toBe(true);
+    expect(passed.rejects).toEqual([]);
+    expect(passed.reviews).toEqual([]);
   });
 });
 
@@ -488,8 +503,11 @@ describe("Pre-trade-Pipeline.md wiki examples", () => {
 });
 
 describe("Getting-Started.md wiki examples", () => {
-  it("builds an engine and runs the end-to-end flow", () => {
+  it("builds an engine and runs the end-to-end flow", ({ onTestFinished }) => {
     // Source: https://wiki.openpit.dev/Getting-Started/ - Build an Engine
+    const reportSpy = vi.spyOn(Engine.prototype, "applyExecutionReport");
+    onTestFinished(() => reportSpy.mockRestore());
+
     // 1. Build the engine (one time at the platform initialization). The WASM
     //    engine is single-threaded and has no user-selectable sync mode. The
     //    first builtin() advances the staged builder to the ready builder;
@@ -615,12 +633,13 @@ describe("Getting-Started.md wiki examples", () => {
       if (result.accountBlocks.length > 0) {
         console.log("halt new orders until the blocked state is cleared");
       }
-
-      expect(result.accountBlocks).toHaveLength(0);
     }
 
-    expect(start.ok).toBe(true);
-    expect(execute.ok).toBe(true);
+    const result = reportSpy.mock.results[0];
+    if (result?.type !== "return") {
+      throw new Error("expected an execution report result");
+    }
+    expect(result.value.accountBlocks).toHaveLength(0);
   });
 
   it("runs the start + main shortcut", () => {
@@ -765,10 +784,12 @@ describe("Account-Adjustments.md wiki examples", () => {
       .builtin(buildOrderValidation())
       .build();
     const result = engine.applyAccountAdjustment(accountId, adjustments);
-    // result.ok is true: the whole batch was accepted.
-
-    expect(result.ok).toBe(true);
-    expect(result.accountBlocks).toHaveLength(0);
+    if (!result.ok) {
+      throw new Error("account-adjustment batch must be accepted");
+    }
+    if (result.accountBlocks.length !== 0) {
+      throw new Error("unexpected account block");
+    }
   });
 
   it("drives a balance-limit policy from the adjustment path", () => {
@@ -1127,26 +1148,42 @@ describe("Policies.md wiki examples", () => {
 
     // The first order is accepted without review marks.
     const first = engine.startPreTrade(order);
-    expect(first.ok).toBe(true);
-    expect(first.reviews).toEqual([]);
+    if (!first.ok) {
+      throw new Error("unexpected rejects");
+    }
+    console.log(first.reviews.length); // 0
 
     // The second order is accepted with one review mark.
     const second = engine.startPreTrade(order);
-    expect(second.ok).toBe(true);
-    expect(second.reviews).toHaveLength(1);
-    expect(second.reviews[0]?.code).toBe("RateLimitExceeded");
-    expect(second.reviews[0]?.mode).toBe(RuleMode.ReviewWithoutHold);
+    if (!second.ok) {
+      throw new Error("unexpected rejects");
+    }
+    console.log(second.reviews.length); // 1
+    console.log(second.reviews[0]?.code); // "RateLimitExceeded"
+    console.log(second.reviews[0]?.mode === RuleMode.ReviewWithoutHold); // true
 
     // Confirm the second order: no mark, but the attempt still counts.
     order.review = { confirmed: true };
     const confirmed = engine.startPreTrade(order);
-    expect(confirmed.ok).toBe(true);
-    expect(confirmed.reviews).toEqual([]);
+    if (!confirmed.ok) {
+      throw new Error("unexpected rejects");
+    }
+    console.log(confirmed.reviews.length); // 0
 
     // The third order is rejected after the confirmed attempt spent a unit.
     order.review = { confirmed: false };
     const third = engine.startPreTrade(order);
-    expect(third.ok).toBe(false);
+    if (third.ok) {
+      throw new Error("expected a rate-limit reject");
+    }
+    console.log(third.rejects[0]?.code); // "RateLimitExceeded"
+    console.log(third.rejects[0]?.mode === RuleMode.Reject); // true
+
+    expect(first.reviews).toEqual([]);
+    expect(second.reviews).toHaveLength(1);
+    expect(second.reviews[0]?.code).toBe("RateLimitExceeded");
+    expect(second.reviews[0]?.mode).toBe(RuleMode.ReviewWithoutHold);
+    expect(confirmed.reviews).toEqual([]);
     expect(third.rejects[0]?.code).toBe("RateLimitExceeded");
     expect(third.rejects[0]?.mode).toBe(RuleMode.Reject);
   });
@@ -1612,14 +1649,7 @@ describe("Policy-API.md wiki examples", () => {
         return null;
       },
 
-      applyAccountAdjustment(
-        _ctx: AccountAdjustmentContext,
-        _accountId: AccountId,
-        _adjustment: AccountAdjustment,
-      ): PolicyAccountAdjustmentResult {
-        void _ctx;
-        void _accountId;
-        void _adjustment;
+      applyAccountAdjustment(): PolicyAccountAdjustmentResult {
         return {
           accountBlocks: [
             new AccountBlock(
@@ -1665,8 +1695,5 @@ describe("Policy-API.md wiki examples", () => {
     if (blocked.rejects[0]!.code !== "AccountBlocked") {
       throw new Error("expected AccountBlocked");
     }
-
-    expect(blocked.ok).toBe(false);
-    expect(blocked.rejects[0]!.code).toBe("AccountBlocked");
   });
 });

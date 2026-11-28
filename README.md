@@ -146,6 +146,10 @@ Before the `1.0` release OpenPit follows a relaxed Semantic Versioning:
 Breaking API changes can appear in minor releases before `1.0`. Pick version
 constraints that tolerate API evolution during the pre-stable phase.
 
+See [API compatibility](https://wiki.openpit.dev/API-Compatibility/) for the
+public packages and headers, changes to make before upgrading, and the
+compatibility policy from `1.0` onward.
+
 ## Where To Start
 
 - [Integration route for AI coding assistants](https://wiki.openpit.dev/Getting-Started/#integration-route)

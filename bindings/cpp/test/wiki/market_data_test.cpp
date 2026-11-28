@@ -30,8 +30,12 @@
 #include "openpit/param/param.hpp"
 
 #include <gtest/gtest.h>
+#include <openpit/openpit.hpp>
 
+#include <cassert>
+#include <chrono>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -57,7 +61,7 @@ struct NoGroupInfo {
 
 TEST(MarketDataWiki, PushReadAndResolve) {
   // The engine builder fixes the sync mode; the market-data service derives it
-  // via the engine-builder path. Here a no-sync engine yields a no-sync,
+  // via the engine-builder path. A no-sync engine yields a no-sync,
   // single-threaded service whose locks are a free no-op.
   md::Service service = md::Builder::FromEngineSyncPolicy(
                             md::QuoteTtl::Infinite(), openpit::SyncPolicy::None)
@@ -66,7 +70,7 @@ TEST(MarketDataWiki, PushReadAndResolve) {
   const openpit::model::Instrument aapl(::openpit::param::Asset("AAPL"),
                                         ::openpit::param::Asset("USD"));
   const md::RegisterResult registration = service.Register(aapl);
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
@@ -76,24 +80,23 @@ TEST(MarketDataWiki, PushReadAndResolve) {
   const Price ask = Price::FromString("150.5");
   // Caller computes feed-observation-to-call age; the SDK cannot know it.
   const std::chrono::milliseconds quoteSourceAge(20);
-  ASSERT_EQ(
-      service.Push(aaplId, md::Quote().WithMark(mark).WithBid(bid).WithAsk(ask),
-                   quoteSourceAge),
-      md::RegisterStatus::Ok);
+  if (service.Push(aaplId, md::Quote().WithMark(mark).WithBid(bid).WithAsk(ask),
+                   quoteSourceAge) != md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // Read for an account with no group: the lookup falls through to the default
   // bucket. Pass any AccountInfo; in policy code this is usually the pre-trade
-  // context. The mirror uses a no-group stub.
+  // context. Here we use a no-group stub.
   const AccountId accountId = AccountId::FromUint64(1);
   const std::optional<md::Quote> quote =
       service.Find(aaplId, accountId, NoGroupInfo{},
                    md::QuoteResolution::AccountThenGroupThenDefault);
   ASSERT_TRUE(quote.has_value());
-  EXPECT_EQ(quote->Mark(), mark);
-  EXPECT_EQ(quote->Bid(), bid);
+  ASSERT_TRUE(quote->Mark() == mark && quote->Bid() == bid);
 
   // Resolve recovers the id from the instrument name.
-  EXPECT_EQ(service.Resolve(aapl), aaplId);
+  ASSERT_TRUE(service.Resolve(aapl) == aaplId);
 }
 
 //------------------------------------------------------------------------------
@@ -106,7 +109,7 @@ TEST(MarketDataWiki, PushForFansOutToAccountsAndGroup) {
   const md::RegisterResult registration =
       service.Register(openpit::model::Instrument(
           ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD")));
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
@@ -114,18 +117,23 @@ TEST(MarketDataWiki, PushForFansOutToAccountsAndGroup) {
   const AccountGroupId groupId = AccountGroupId::FromUint32(7);
 
   // Fan out to two accounts and one group simultaneously.
-  ASSERT_EQ(
-      service.PushFor(
-          aaplId, md::Quote().WithMark(mark), std::chrono::nanoseconds::zero(),
-          {AccountId::FromUint64(10), AccountId::FromUint64(11)}, {groupId}),
-      md::RegisterStatus::Ok);
+  if (service.PushFor(aaplId, md::Quote().WithMark(mark),
+                      std::chrono::nanoseconds::zero(),
+                      {AccountId::FromUint64(10), AccountId::FromUint64(11)},
+                      {groupId}) != md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // Read back for account 10 under AccountOnly - hits the per-account bucket.
   const std::optional<md::Quote> quote =
       service.Find(aaplId, AccountId::FromUint64(10), NoGroupInfo{},
                    md::QuoteResolution::AccountOnly);
-  ASSERT_TRUE(quote.has_value());
-  EXPECT_EQ(quote->Mark(), mark);
+  ASSERT_TRUE(quote.has_value() && quote->Mark() == mark);
+
+  ASSERT_TRUE(service
+                  .Find(aaplId, AccountId::FromUint64(11), NoGroupInfo{},
+                        md::QuoteResolution::AccountOnly)
+                  .has_value());
 }
 
 //------------------------------------------------------------------------------
@@ -138,34 +146,38 @@ TEST(MarketDataWiki, PushReplacesUnsetFields) {
   const md::RegisterResult registration =
       service.Register(openpit::model::Instrument(
           ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD")));
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
   const Price bid = Price::FromString("99");
   const Price ask = Price::FromString("101");
-  ASSERT_EQ(service.Push(aaplId,
-                         md::Quote()
-                             .WithMark(Price::FromString("100"))
-                             .WithBid(bid)
-                             .WithAsk(ask),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  if (service.Push(aaplId,
+                   md::Quote()
+                       .WithMark(Price::FromString("100"))
+                       .WithBid(bid)
+                       .WithAsk(ask),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // A mark-only observation clears bid and ask.
   const Price newMark = Price::FromString("105");
-  ASSERT_EQ(service.Push(aaplId, md::Quote().WithMark(newMark),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  if (service.Push(aaplId, md::Quote().WithMark(newMark),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   const AccountId accountId = AccountId::FromUint64(1);
   const std::optional<md::Quote> quote =
       service.Find(aaplId, accountId, NoGroupInfo{},
                    md::QuoteResolution::AccountThenGroupThenDefault);
   ASSERT_TRUE(quote.has_value());
-  EXPECT_EQ(quote->Mark(), newMark);
-  EXPECT_FALSE(quote->Bid().has_value());
-  EXPECT_FALSE(quote->Ask().has_value());
+  ASSERT_TRUE(quote->Mark() == newMark);
+  ASSERT_TRUE(!quote->Bid().has_value());
+  ASSERT_TRUE(!quote->Ask().has_value());
 }
 
 //------------------------------------------------------------------------------
@@ -178,27 +190,31 @@ TEST(MarketDataWiki, ClearHidesQuoteThenPushRestores) {
   const md::RegisterResult registration =
       service.Register(openpit::model::Instrument(
           ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD")));
-  ASSERT_EQ(registration.status, md::RegisterStatus::Ok);
+  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
   ASSERT_TRUE(registration.instrumentId.has_value());
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
   const AccountId accountId = AccountId::FromUint64(1);
-  ASSERT_EQ(service.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
+  if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("200")),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
 
   // Clear hides the quote but keeps the instrument registered.
   service.Clear(aaplId);
-  EXPECT_FALSE(service
+  ASSERT_TRUE(!service
                    .Find(aaplId, accountId, NoGroupInfo{},
                          md::QuoteResolution::AccountThenGroupThenDefault)
                    .has_value());
 
   // Pushing again restores a quote for the same id.
-  ASSERT_EQ(service.Push(aaplId, md::Quote().WithMark(Price::FromString("210")),
-                         std::chrono::nanoseconds::zero()),
-            md::RegisterStatus::Ok);
-  EXPECT_TRUE(service
+  if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("210")),
+                   std::chrono::nanoseconds::zero()) !=
+      md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
+  ASSERT_TRUE(service
                   .Find(aaplId, accountId, NoGroupInfo{},
                         md::QuoteResolution::AccountThenGroupThenDefault)
                   .has_value());

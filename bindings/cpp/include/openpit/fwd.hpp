@@ -38,12 +38,9 @@ struct AdjustmentResult;
 struct AccountBlockOutcomes;
 struct PostTradeResult;
 struct PolicyConfigurationResult;
-struct SettlementLag;
-struct SettlementScheme;
 
 enum class ConfigureErrorKind : std::uint32_t;
 enum class ParamErrorCode : std::uint32_t;
-enum class SettlementUnit : std::uint8_t;
 enum class SyncPolicy : std::uint8_t;
 enum class EngineBuildErrorCode : std::uint8_t;
 

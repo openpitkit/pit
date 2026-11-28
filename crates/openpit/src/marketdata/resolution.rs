@@ -52,9 +52,10 @@ pub enum QuoteResolution {
 /// account group to consult for group-level quote and TTL resolution.
 ///
 /// Reads take `&impl AccountInfo` so the group can be resolved lazily: the
-/// service calls [`group`](Self::group) only when the per-account bucket misses
-/// and the [`QuoteResolution`] (or a TTL cascade tier) actually needs the
-/// group. A pre-resolved group can be passed directly via the
+/// service calls [`group`](Self::group) under its read guards when selection
+/// or the TTL cascade needs the group. Even an account quote can require a
+/// group TTL. Do not re-enter this service from the callback. A pre-resolved
+/// group can be passed directly via the
 /// `Option<AccountGroupId>` / [`AccountGroupId`] impls; engine callers pass a
 /// lazy lookup such as
 /// [`PreTradeContext`](crate::pretrade::PreTradeContext).

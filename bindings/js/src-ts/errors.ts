@@ -390,20 +390,6 @@ export class ReferenceBookRegistrationError extends OpenpitError {
   }
 }
 
-/** Reference-book operation targeting an unregistered instrument id. */
-export class UnknownReferenceBookInstrumentId extends OpenpitError {
-  readonly instrumentId: InstrumentId;
-
-  constructor(
-    message: string,
-    options: { instrumentId: InstrumentId; cause?: unknown },
-  ) {
-    super(message, options);
-    this.name = "UnknownReferenceBookInstrumentId";
-    this.instrumentId = options.instrumentId;
-  }
-}
-
 /** Account-group register/unregister conflict. */
 export class AccountGroupRegistrationError extends OpenpitError {
   readonly kind: AccountGroupRegistrationErrorKind;
@@ -653,11 +639,6 @@ export function makeError(
         kind: (payload?.kind ?? code) as ReferenceBookRegistrationErrorKind,
         instrumentId: payload?.instrumentId,
         instrument: payload?.instrument,
-        cause,
-      });
-    case "UnknownReferenceBookInstrumentId":
-      return new UnknownReferenceBookInstrumentId(message, {
-        instrumentId: payload?.instrumentId as InstrumentId,
         cause,
       });
     case "AccountGroupRegistrationError":

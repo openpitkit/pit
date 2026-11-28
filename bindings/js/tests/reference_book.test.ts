@@ -22,35 +22,19 @@ import {
   ReferenceBook,
   ReferenceBookRegistrationError,
   ReferenceBookRegistrationErrorKind,
-  SettlementLag,
-  SettlementScheme,
-  SettlementUnit,
-  UnknownReferenceBookInstrumentId,
 } from "@openpit/engine/core";
 import { Instrument } from "@openpit/engine/param";
 
 describe("ReferenceBook", () => {
-  it("stores independent delivery and payment settlement legs", () => {
+  it("resolves the registered instrument ID", () => {
     const book = new ReferenceBook();
     const instrument = new Instrument("AAPL", "USD");
     const id = book.registerWithId(instrument, 42);
-    const scheme = new SettlementScheme(
-      new SettlementLag(2n, SettlementUnit.BusinessDays),
-      new SettlementLag(1n, SettlementUnit.CalendarDays),
-    );
 
     expect(book.resolve(instrument)?.value).toBe(id.value);
-    expect(book.settlementScheme(id)).toBeUndefined();
-
-    book.setSettlementScheme(id, scheme);
-    const stored = book.settlementScheme(id);
-    expect(stored?.delivery.n).toBe(2n);
-    expect(stored?.delivery.unit).toBe(SettlementUnit.BusinessDays);
-    expect(stored?.payment.n).toBe(1n);
-    expect(stored?.payment.unit).toBe(SettlementUnit.CalendarDays);
   });
 
-  it("preserves typed registration and unknown-id errors", () => {
+  it("preserves typed registration errors", () => {
     const book = new ReferenceBook();
     const id = new InstrumentId(42n);
     book.registerWithId(
@@ -93,16 +77,5 @@ describe("ReferenceBook", () => {
         ?.underlyingAsset,
     ).toBe("AAPL");
     expect(ReferenceBookRegistrationErrorKind.Unknown).toBe("Unknown");
-
-    let caught: unknown;
-    try {
-      book.settlementScheme(99n);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeInstanceOf(UnknownReferenceBookInstrumentId);
-    expect(
-      (caught as UnknownReferenceBookInstrumentId).instrumentId.value,
-    ).toBe(99n);
   });
 });

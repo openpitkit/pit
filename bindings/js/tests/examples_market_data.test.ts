@@ -150,15 +150,11 @@ describe("Market-Data.md wiki examples", () => {
       throw new Error("unexpected mark after replacement");
     }
     if (quote.bid !== undefined) {
-      throw new Error("bid must be cleared by replacement");
+      throw new Error("bid must be unset after replacement");
     }
     if (quote.ask !== undefined) {
-      throw new Error("ask must be cleared by replacement");
+      throw new Error("ask must be unset after replacement");
     }
-
-    expect(quote.mark!.equals(Price.fromString("105"))).toBe(true);
-    expect(quote.bid).toBeUndefined();
-    expect(quote.ask).toBeUndefined();
   });
 
   it("clears a quote and recovers it with a fresh push", () => {
@@ -288,7 +284,7 @@ describe("Market-Data-Pricing.md wiki examples", () => {
       },
     });
 
-    // Market buy (no price): priced at the ask 200.5, which the balance covers.
+    // With zero slippage, the market buy must lock only the ask of 200.5.
     const passed = engine.executePreTrade(marketBuy());
     if (!passed.ok) {
       throw new Error("market buy must pass with a complete book quote");
@@ -296,6 +292,10 @@ describe("Market-Data-Pricing.md wiki examples", () => {
     const reservation = passed.reservation;
     if (reservation === undefined) {
       throw new Error("accepted execute result is missing its reservation");
+    }
+    const prices = reservation.lock().prices();
+    if (prices.length !== 1 || !prices[0]?.equals(Price.fromString("200.5"))) {
+      throw new Error("market buy must lock only the ask of 200.5");
     }
     reservation.commit();
 
@@ -306,9 +306,5 @@ describe("Market-Data-Pricing.md wiki examples", () => {
     if (rejected.ok || rejected.rejects[0]?.code !== "MarkPriceUnavailable") {
       throw new Error("BookTop must reject a quote without bid and ask");
     }
-
-    expect(passed.ok).toBe(true);
-    expect(rejected.ok).toBe(false);
-    expect(rejected.rejects[0].code).toBe("MarkPriceUnavailable");
   });
 });

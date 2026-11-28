@@ -23,8 +23,10 @@ namespace openpit::marketdata {
 //
 // `Service::Get` accepts any object exposing
 //   std::optional<param::AccountGroupId> AccountGroup() const;
-// The core invokes it lazily, only when the fallback chain reaches the
-// per-group bucket; an empty optional means the account belongs to no group.
+// During an engine call it runs before every lookup. Outside an engine call
+// it runs only when selection or TTL resolution needs a group.
+// Do not re-enter the service while it holds its read guards.
+// An empty optional means the account belongs to no group.
 // In policy code the pre-trade context already satisfies this shape.
 
 }  // namespace openpit::marketdata

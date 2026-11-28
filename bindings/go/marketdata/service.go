@@ -604,53 +604,26 @@ func (s *Service) PushByInstrument(
 // resolution.
 // Policy callbacks pass their context's cheaper snapshotted account/group;
 // identical pair/resolution queries share one result for the engine call.
-// accountID is the requesting account; accountInfo supplies the account's group
-// on demand - the core invokes it lazily, only when the fallback chain reaches
-// the per-group bucket. resolution controls the fallback chain.
+// See [AccountInfo] for group resolution timing and callback restrictions.
 //
-// The returned option is set only when a usable quote was found. An
-// unavailable, expired, or unknown instrument yields optional.None, and so does
-// a failing accountInfo. Use Get when the reason matters: it reports a failed
-// group resolution as ErrAccountGroupResolution instead of hiding it.
+// An unknown instrument or an unavailable or expired quote yields an empty
+// option without an error. Other errors, including ErrAccountGroupResolution,
+// are returned as by [Service.Get].
 func (s *Service) GetOptional(
 	instrumentID InstrumentID,
 	accountID param.AccountID,
 	accountInfo AccountInfo,
 	resolution QuoteResolution,
-) optional.Option[Quote] {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.handle == nil {
-		return optional.None[Quote]()
+) (optional.Option[Quote], error) {
+	quote, err := s.Get(instrumentID, accountID, accountInfo, resolution)
+	if err == nil {
+		return optional.Some(quote), nil
 	}
-	status, quote, _ := s.get(instrumentID, accountID, accountInfo, resolution)
-	if status != native.MarketDataGetStatusFound {
-		return optional.None[Quote]()
+	if errors.Is(err, ErrUnknownInstrument) || errors.Is(err, ErrQuoteUnavailable) ||
+		errors.Is(err, ErrQuoteExpired) {
+		return optional.None[Quote](), nil
 	}
-	return optional.Some(newQuoteFromHandle(quote))
-}
-
-// get performs the native read, keeping the caller's AccountInfo reachable for
-// the duration of the call and returning the resolver state that carries
-// whatever the account-group resolver failed with.
-func (s *Service) get(
-	instrumentID InstrumentID,
-	accountID param.AccountID,
-	accountInfo AccountInfo,
-	resolution QuoteResolution,
-) (native.MarketDataGetStatus, native.MarketDataQuote, *resolverState) {
-	state := &resolverState{info: accountInfo}
-	stateHandle := cgo.NewHandle(state)
-	status, quote := native.MarketDataServiceGet(
-		s.handle,
-		instrumentID.Handle(),
-		accountID.Handle(),
-		accountGroupResolverFnAddr(),
-		callback.NewUserDataFromHandle(stateHandle),
-		resolution,
-	)
-	stateHandle.Delete()
-	return status, quote, state
+	return optional.None[Quote](), err
 }
 
 // Get reads the latest quote for instrumentID with account-aware resolution,
@@ -682,10 +655,22 @@ func (s *Service) Get(
 	if s.handle == nil {
 		return Quote{}, ErrServiceClosed
 	}
-	status, quote, state := s.get(instrumentID, accountID, accountInfo, resolution)
+	state := &resolverState{info: accountInfo}
+	stateHandle := cgo.NewHandle(state)
+	status, quote := native.MarketDataServiceGet(
+		s.handle,
+		instrumentID.Handle(),
+		accountID.Handle(),
+		accountGroupResolverFnAddr(),
+		callback.NewUserDataFromHandle(stateHandle),
+		resolution,
+	)
+	stateHandle.Delete()
 	switch status {
 	case native.MarketDataGetStatusFound:
 		return newQuoteFromHandle(quote), nil
+	case native.MarketDataGetStatusUnavailable:
+		return Quote{}, ErrQuoteUnavailable
 	case native.MarketDataGetStatusUnknownInstrument:
 		return Quote{}, ErrUnknownInstrument
 	case native.MarketDataGetStatusQuoteExpired:
@@ -695,7 +680,7 @@ func (s *Service) Get(
 	case native.MarketDataGetStatusError:
 		return Quote{}, ErrInvalidQuoteResolution
 	default:
-		return Quote{}, ErrQuoteUnavailable
+		return Quote{}, fmt.Errorf("openpit_marketdata_service_get: unexpected status %d", status)
 	}
 }
 
@@ -718,8 +703,10 @@ func (s *Service) Resolve(instrument param.Instrument) (InstrumentID, bool) {
 //------------------------------------------------------------------------------
 // Builder
 
-// Builder builds a market-data Service. Obtain one via
-// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData].
+// Builder starts a standalone market-data Service. Obtain one via
+// [NewBuilder] and choose its sync mode with [Builder.NoSync] or
+// [Builder.FullSync]. An engine-shared service starts from
+// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData] instead.
 type Builder struct {
 	defaultTTL QuoteTTL
 }
@@ -740,7 +727,9 @@ func (b *Builder) FullSync() *ReadyBuilder {
 	return newReadyBuilder(native.SyncPolicyFull, b.defaultTTL)
 }
 
-// ReadyBuilder builds a market-data Service.
+// ReadyBuilder builds a market-data Service once its sync mode is set. It is
+// returned by [Builder.NoSync], [Builder.FullSync] and
+// [go.openpit.dev/openpit.SyncedEngineBuilder.MarketData].
 type ReadyBuilder struct {
 	syncPolicy native.SyncPolicy
 	defaultTTL QuoteTTL
@@ -748,11 +737,6 @@ type ReadyBuilder struct {
 
 func newReadyBuilder(syncPolicy native.SyncPolicy, defaultTTL QuoteTTL) *ReadyBuilder {
 	return &ReadyBuilder{syncPolicy: syncPolicy, defaultTTL: defaultTTL}
-}
-
-// NoSync upgrades the builder to not synchronize with the engine.
-func (b *ReadyBuilder) NoSync() *ReadyBuilder {
-	return newReadyBuilder(native.SyncPolicyNone, b.defaultTTL)
 }
 
 // FullSync upgrades the builder to use full synchronization, making the

@@ -44,5 +44,5 @@ rules:
       pub\s+(?:(?:async|unsafe|const)\s+)*fn\s+(?:r\#)?\w+\s*\(
       (?:[^\[\](){}]|\#\[(?&attribute_body)\])*?
       \b(?:r\#)?\w+\s*:\s*(?:Option\s*<\s*)?
-      (?:&\s*(?:str|\[\s*u8\s*\])|String|bool|f(?:32|64)|[iu](?:8|16|32|64|size)|JsSettlementUnit)
+      (?:&\s*(?:str|\[\s*u8\s*\])|String|bool|f(?:32|64)|[iu](?:8|16|32|64|size))
       (?=\s*[,>)])

@@ -301,9 +301,10 @@ class Service {
   // Reading
 
   // Reads the latest quote for `instrumentId` with account-aware resolution.
-  // `accountInfo` supplies the reading account's group lazily - the core
-  // invokes its `AccountGroup()` only when the fallback chain reaches the
-  // per-group bucket. `resolution` selects the fallback chain.
+  // During an engine call, Get and Find call `accountInfo.AccountGroup()`
+  // once before each lookup, even on cache hits. Otherwise they call it
+  // only when selection or TTL needs the group, under service read locks.
+  // The callback must not re-enter this service.
   // Policy callbacks pass their context's snapshotted account/group; identical
   // pair/resolution queries share one result for the engine call.
   //
@@ -346,7 +347,7 @@ class Service {
   // Reads the latest quote for `instrumentId`, returning `std::nullopt` for
   // every non-`Found` outcome (unknown instrument, unavailable quote, or
   // expired quote). Use `Get` when those cases or a stale quote must be
-  // inspected.
+  // inspected. AccountGroup exceptions propagate as in Get.
   template <typename AccountInfo>
   [[nodiscard]] std::optional<Quote> Find(InstrumentId instrumentId,
                                           param::AccountId accountId,
@@ -613,13 +614,6 @@ class Builder {
   // safe for concurrent access. Always valid.
   Builder& FullSync() noexcept {
     m_syncPolicy = SyncPolicy::Full;
-    return *this;
-  }
-
-  // Selects no synchronization. Valid only before any upgrade; a service built
-  // for a multi-threaded engine must not be downgraded.
-  Builder& NoSync() noexcept {
-    m_syncPolicy = SyncPolicy::None;
     return *this;
   }
 

@@ -14,18 +14,18 @@ class AcceptPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     # @typing.override
     def apply_execution_report(
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         _ = ctx, report
-        return False
+        return None
 
 
 class NamedRejectPolicy(openpit.pretrade.Policy):
@@ -43,18 +43,18 @@ class NamedRejectPolicy(openpit.pretrade.Policy):
         self,
         ctx: openpit.pretrade.Context,
         order: openpit.Order,
-    ) -> openpit.pretrade.PolicyDecision:
+    ) -> openpit.pretrade.PolicyPreTradeResult:
         del ctx, order
-        return openpit.pretrade.PolicyDecision.accept()
+        return openpit.pretrade.PolicyPreTradeResult.accept()
 
     # @typing.override
     def apply_execution_report(
         self,
         ctx: openpit.pretrade.PostTradeContext,
         report: openpit.ExecutionReport,
-    ) -> bool:
+    ) -> None:
         del ctx, report
-        return False
+        return None
 
 
 class TaggedOrder(openpit.Order):

@@ -40,7 +40,7 @@ import {
   UnknownInstrument as MarketDataUnknownInstrument,
   UnknownInstrumentId as MarketDataUnknownInstrumentId,
 } from "@openpit/engine/marketdata";
-import { Price } from "@openpit/engine/param";
+import { AccountGroupId, Price, TradeAmount } from "@openpit/engine/param";
 
 describe("QuoteExpired", () => {
   it("surfaces the stale quote through the typed market-data error", async () => {
@@ -245,6 +245,104 @@ describe("MarketDataService reads", () => {
       expect(caught).toBe(getterError);
     },
   );
+
+  it.each(["context", "plain object"] as const)(
+    "returns the group quote to a policy callback reading with a %s",
+    (source) => {
+      const account = 99224416;
+      const group = AccountGroupId.fromInt(7);
+      const builder = Engine.builder();
+      const service = builder.marketData(QuoteTtl.infinite()).build();
+      const instrumentId = service.register({
+        underlyingAsset: "AAPL",
+        settlementAsset: "USD",
+      }).value;
+      service.push(instrumentId, { mark: "100" }, 0);
+      service.pushFor(instrumentId, { mark: "150" }, 0, [], [group]);
+
+      const seen: (string | undefined)[] = [];
+      const engine = builder
+        .preTrade({
+          name: "group-quote-reader",
+          checkPreTradeStart: () => [],
+          performPreTradeCheck(ctx) {
+            const accountInfo =
+              source === "context" ? ctx : { accountGroup: group };
+            seen.push(
+              service
+                .get(
+                  instrumentId,
+                  account,
+                  accountInfo,
+                  "ACCOUNT_THEN_GROUP_THEN_DEFAULT",
+                )
+                ?.mark?.toString(),
+            );
+            return {};
+          },
+        })
+        .build();
+      engine.accounts().registerGroup([account], group);
+
+      const result = engine.executePreTrade({
+        operation: {
+          underlyingAsset: "AAPL",
+          settlementAsset: "USD",
+          accountId: account,
+          side: "BUY",
+          tradeAmount: TradeAmount.quantity("1"),
+          price: "100",
+        },
+      });
+      expect(result.ok).toBe(true);
+      result.reservation!.rollback();
+      expect(seen).toEqual(["150"]);
+    },
+  );
+
+  it("applies the group TTL to an account quote read in a policy callback", () => {
+    const account = 99224416;
+    const group = AccountGroupId.fromInt(7);
+    const builder = Engine.builder();
+    const service = builder.marketData(QuoteTtl.infinite()).build();
+    const instrumentId = service.register({
+      underlyingAsset: "AAPL",
+      settlementAsset: "USD",
+    }).value;
+    service.pushFor(instrumentId, { mark: "100" }, 0, [account], []);
+    service.setAccountGroupTtl(group, QuoteTtl.within(0));
+
+    const seen: (string | undefined)[] = [];
+    const engine = builder
+      .preTrade({
+        name: "group-ttl-reader",
+        checkPreTradeStart: () => [],
+        performPreTradeCheck(ctx) {
+          seen.push(
+            service
+              .get(instrumentId, account, ctx, "ACCOUNT_ONLY")
+              ?.mark?.toString(),
+          );
+          return {};
+        },
+      })
+      .build();
+    engine.accounts().registerGroup([account], group);
+
+    const result = engine.executePreTrade({
+      operation: {
+        underlyingAsset: "AAPL",
+        settlementAsset: "USD",
+        accountId: account,
+        side: "BUY",
+        tradeAmount: TradeAmount.quantity("1"),
+        price: "100",
+      },
+    });
+    expect(result.ok).toBe(true);
+    result.reservation!.rollback();
+    expect(seen).toEqual([undefined]);
+  });
 });
 
 describe("QuoteTtl.within", () => {

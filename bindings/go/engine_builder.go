@@ -140,11 +140,11 @@ type SyncedEngineBuilder struct {
 }
 
 // MarketData creates a market-data builder whose sync mode is derived from
-// the engine sync policy. The resulting [marketdata.Builder] must be built
-// before the engine itself.
+// the engine sync policy. The resulting [marketdata.ReadyBuilder] must be
+// built before the engine itself.
 //
-// Call [marketdata.Builder.FullSync] afterwards to upgrade a no-sync builder
-// to Full if the resulting service must be accessed concurrently.
+// Call [marketdata.ReadyBuilder.FullSync] afterwards to upgrade a no-sync
+// builder to Full if the resulting service must be accessed concurrently.
 func (b *SyncedEngineBuilder) MarketData(defaultTTL marketdata.QuoteTTL) *marketdata.ReadyBuilder {
 	result := marketdata.NewBuilder(defaultTTL)
 	if b.syncPolicy == native.SyncPolicyNone {

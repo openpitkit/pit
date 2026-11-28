@@ -27,7 +27,7 @@ import (
 	"go.openpit.dev/openpit/param"
 )
 
-// Errors returned by ReferenceBook registration and settlement configuration.
+// Errors returned by ReferenceBook registration.
 var (
 	// ErrReferenceBookDuplicateID reports an instrument ID that is already
 	// registered in this book.
@@ -37,12 +37,6 @@ var (
 	ErrReferenceBookDuplicateInstrument = errors.New(
 		"reference book: instrument is already registered",
 	)
-	// ErrReferenceBookUnknownInstrument reports an ID that has no entry in this
-	// book.
-	ErrReferenceBookUnknownInstrument = errors.New("reference book: unknown instrument")
-	// ErrInvalidSettlementUnit reports a settlement scheme with an unsupported
-	// unit value.
-	ErrInvalidSettlementUnit = errors.New("reference book: invalid settlement unit")
 	// ErrReferenceBookClosed reports an operation attempted after Close.
 	ErrReferenceBookClosed = errors.New("reference book: already closed")
 )
@@ -92,47 +86,7 @@ func (e *ReferenceBookRegistrationError) Unwrap() error {
 	}
 }
 
-// SettlementUnit specifies how a settlement lag is measured.
-type SettlementUnit uint8
-
-const (
-	// SettlementUnitBusinessDays measures lags in calendar-defined business days.
-	SettlementUnitBusinessDays SettlementUnit = iota
-	// SettlementUnitCalendarDays measures lags in consecutive calendar days.
-	SettlementUnitCalendarDays
-)
-
-// SettlementLag is the delay for one settlement leg.
-type SettlementLag struct {
-	N    uint64
-	Unit SettlementUnit
-}
-
-// NewSettlementLag creates a settlement lag.
-func NewSettlementLag(n uint64, unit SettlementUnit) SettlementLag {
-	return SettlementLag{N: n, Unit: unit}
-}
-
-// SettlementScheme configures independent delivery and payment settlement lags.
-type SettlementScheme struct {
-	Delivery SettlementLag
-	Payment  SettlementLag
-}
-
-// NewSettlementScheme creates a settlement scheme with independent legs.
-func NewSettlementScheme(delivery SettlementLag, payment SettlementLag) SettlementScheme {
-	return SettlementScheme{Delivery: delivery, Payment: payment}
-}
-
-// UniformSettlementScheme creates a scheme where both legs settle after n
-// business days.
-func UniformSettlementScheme(n uint64) SettlementScheme {
-	lag := NewSettlementLag(n, SettlementUnitBusinessDays)
-	return NewSettlementScheme(lag, lag)
-}
-
-// ReferenceBook stores stable instrument identities and typed per-instrument
-// reference attributes independently from market data.
+// ReferenceBook assigns instrument IDs independently of market data.
 //
 // Lifecycle and concurrency: the caller owns this handle and releases it with
 // Close. Close is idempotent and may be called concurrently with itself and
@@ -228,106 +182,4 @@ func (b *ReferenceBook) Resolve(instrument param.Instrument) (InstrumentID, bool
 	id, ok := native.ReferenceBookResolve(b.handle, instrument.Handle())
 	runtime.KeepAlive(instrument)
 	return newInstrumentIDFromHandle(id), ok
-}
-
-// SetSettlementScheme sets settlement configuration for a registered
-// instrument.
-func (b *ReferenceBook) SetSettlementScheme(id InstrumentID, scheme SettlementScheme) error {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	if b.handle == nil {
-		return ErrReferenceBookClosed
-	}
-	raw, err := scheme.toNative()
-	if err != nil {
-		return err
-	}
-	status, err := native.ReferenceBookSetSettlementScheme(b.handle, id.Handle(), raw)
-	if status == native.ReferenceBookStatusOK {
-		return nil
-	}
-	if status == native.ReferenceBookStatusUnknownInstrument {
-		return ErrReferenceBookUnknownInstrument
-	}
-	return err
-}
-
-// ClearSettlementScheme removes settlement configuration from a registered
-// instrument.
-func (b *ReferenceBook) ClearSettlementScheme(id InstrumentID) error {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	if b.handle == nil {
-		return ErrReferenceBookClosed
-	}
-	status, err := native.ReferenceBookClearSettlementScheme(b.handle, id.Handle())
-	if status == native.ReferenceBookStatusOK {
-		return nil
-	}
-	if status == native.ReferenceBookStatusUnknownInstrument {
-		return ErrReferenceBookUnknownInstrument
-	}
-	return err
-}
-
-// SettlementScheme returns configured settlement data. A nil error and false
-// result mean that id is registered but has no scheme. An unknown id returns
-// ErrReferenceBookUnknownInstrument.
-func (b *ReferenceBook) SettlementScheme(id InstrumentID) (SettlementScheme, bool, error) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	if b.handle == nil {
-		return SettlementScheme{}, false, ErrReferenceBookClosed
-	}
-	status, raw, ok, err := native.ReferenceBookGetSettlementScheme(b.handle, id.Handle())
-	switch status {
-	case native.ReferenceBookStatusOK:
-		if !ok {
-			return SettlementScheme{}, false, nil
-		}
-		return settlementSchemeFromNative(raw), true, nil
-	case native.ReferenceBookStatusUnknownInstrument:
-		return SettlementScheme{}, false, ErrReferenceBookUnknownInstrument
-	default:
-		return SettlementScheme{}, false, err
-	}
-}
-
-func (scheme SettlementScheme) toNative() (native.SettlementScheme, error) {
-	delivery, err := settlementLagToNative(scheme.Delivery)
-	if err != nil {
-		return native.SettlementScheme{}, err
-	}
-	payment, err := settlementLagToNative(scheme.Payment)
-	if err != nil {
-		return native.SettlementScheme{}, err
-	}
-	return native.NewSettlementScheme(delivery, payment), nil
-}
-
-func settlementLagToNative(lag SettlementLag) (native.SettlementLag, error) {
-	unit, err := settlementUnitToNative(lag.Unit)
-	if err != nil {
-		return native.SettlementLag{}, err
-	}
-	return native.NewSettlementLag(lag.N, unit), nil
-}
-
-func settlementUnitToNative(unit SettlementUnit) (native.SettlementUnit, error) {
-	switch unit {
-	case SettlementUnitBusinessDays:
-		return native.SettlementUnitBusinessDays, nil
-	case SettlementUnitCalendarDays:
-		return native.SettlementUnitCalendarDays, nil
-	default:
-		return 0, ErrInvalidSettlementUnit
-	}
-}
-
-func settlementSchemeFromNative(raw native.SettlementScheme) SettlementScheme {
-	deliveryN, deliveryUnit, paymentN, paymentUnit := native.SettlementSchemeParts(raw)
-	return NewSettlementScheme(
-		SettlementLag{N: deliveryN, Unit: SettlementUnit(deliveryUnit)},
-		SettlementLag{N: paymentN, Unit: SettlementUnit(paymentUnit)},
-	)
 }

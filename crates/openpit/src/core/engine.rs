@@ -30,7 +30,7 @@ use super::{
     AccountCurrencies, AccountGroups, BlockedAccounts, ConfigRegistry, Configurator, HasAccountId,
 };
 use crate::param::AccountId;
-use crate::pretrade::handle::{RequestHandleImpl, ReservationHandleImpl};
+use crate::pretrade::handle::ReservationHandleImpl;
 use crate::pretrade::start_pre_trade_time::with_start_pre_trade_now;
 use crate::pretrade::PostTradeContext;
 use crate::pretrade::PreTradePolicy;
@@ -334,6 +334,29 @@ impl<Trait: EngineTrait> Engine<Trait> {
     where
         Trait::Order: HasAccountId,
     {
+        let (ctx, reviews, confirmed) = self.prepare_pre_trade(&order)?;
+        let engine = <Trait::Sync as SyncMode>::downgrade(&self.inner);
+        Ok(PreTradeRequest::new(reviews, move |reviews| {
+            let Some(engine_ref) = <Trait::Sync as SyncMode>::upgrade(&engine) else {
+                return Err(Rejects::new(vec![Reject::new(
+                    "Engine",
+                    RejectScope::Order,
+                    RejectCode::SystemUnavailable,
+                    "engine is no longer available",
+                    "request handle outlived engine instance".to_owned(),
+                )]));
+            };
+            execute_pre_trade_request::<Trait>(&engine_ref, ctx, order, reviews, confirmed)
+        }))
+    }
+
+    fn prepare_pre_trade(
+        &self,
+        order: &Trait::Order,
+    ) -> Result<(PreTradeContextOf<Trait>, Vec<Reject>, bool), Rejects>
+    where
+        Trait::Order: HasAccountId,
+    {
         #[cfg(debug_assertions)]
         let _call = self.inner.config_registry.engine_calls.enter();
         let _quotes = crate::pretrade::start_pre_trade_time::call_quotes();
@@ -358,7 +381,7 @@ impl<Trait: EngineTrait> Engine<Trait> {
             return Err(rejects);
         }
 
-        let (confirmed, already_held) = validated_order_review(&self.inner, &order)?;
+        let (confirmed, already_held) = validated_order_review(&self.inner, order)?;
         let account_control = known_account.map(|id| {
             let handle = AccountBlockHandle::from_inner(self.inner.blocked_accounts.clone());
             AccountControl::new(handle, id)
@@ -376,7 +399,7 @@ impl<Trait: EngineTrait> Engine<Trait> {
             run_pre_trade_start_stage::<Trait, _>(
                 &self.inner,
                 &ctx,
-                &order,
+                order,
                 confirmed,
                 |policy, ctx, order| policy.check_pre_trade_start(ctx, order),
             )
@@ -392,15 +415,7 @@ impl<Trait: EngineTrait> Engine<Trait> {
             return Err(rejects);
         }
 
-        let engine = <Trait::Sync as SyncMode>::downgrade(&self.inner);
-        let request_handle = RequestHandleImpl::<Trait::Order>::new(Box::new(move |reviews| {
-            execute_pre_trade_request::<Trait>(engine, ctx, order, reviews, confirmed)
-        }));
-
-        Ok(PreTradeRequest::from_handle(
-            Box::new(request_handle),
-            reviews,
-        ))
+        Ok((ctx, reviews, confirmed))
     }
 
     /// Runs start-stage checks and executes main-stage checks immediately.
@@ -434,8 +449,8 @@ impl<Trait: EngineTrait> Engine<Trait> {
     where
         Trait::Order: HasAccountId,
     {
-        self.start_pre_trade(order)
-            .and_then(PreTradeRequest::execute)
+        let (ctx, reviews, confirmed) = self.prepare_pre_trade(&order)?;
+        execute_pre_trade_request::<Trait>(&self.inner, ctx, order, reviews, confirmed)
     }
 
     /// Applies a drop-copy operation without enforcing policy rejects.
@@ -1471,22 +1486,12 @@ fn finish_pre_trade_stage(
 }
 
 fn execute_pre_trade_request<Trait: EngineTrait>(
-    engine: <Trait::Sync as SyncMode>::Weak<EngineInner<Trait>>,
+    inner: &EngineInner<Trait>,
     ctx: PreTradeContext<<Trait::Sync as SyncMode>::StorageLockingPolicyFactory>,
     order: Trait::Order,
     mut reviews: Vec<Reject>,
     confirmed: bool,
 ) -> Result<PreTradeReservation, Rejects> {
-    let Some(engine_ref) = <Trait::Sync as SyncMode>::upgrade(&engine) else {
-        return Err(Rejects::new(vec![Reject::new(
-            "Engine",
-            RejectScope::Order,
-            RejectCode::SystemUnavailable,
-            "engine is no longer available",
-            "request handle outlived engine instance".to_owned(),
-        )]));
-    };
-    let inner: &EngineInner<Trait> = &engine_ref;
     #[cfg(debug_assertions)]
     let _call = inner.config_registry.engine_calls.enter();
     let _quotes = crate::pretrade::start_pre_trade_time::call_quotes();

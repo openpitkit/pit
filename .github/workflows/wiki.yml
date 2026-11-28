@@ -20,11 +20,25 @@ name: Wiki
 on:
   gollum:
   workflow_dispatch:
+  # A change to a test mirror must keep the published wiki examples in sync.
   push:
     branches:
       - main
     paths:
       - .github/workflows/wiki.yml
+      - bindings/go/examples_*_test.go
+      - bindings/cpp/test/wiki/**
+      - bindings/python/tests/integration/test_examples_*.py
+      - bindings/js/tests/*.test.ts
+      - crates/openpit/tests/examples_*.rs
+  pull_request:
+    paths:
+      - .github/workflows/wiki.yml
+      - bindings/go/examples_*_test.go
+      - bindings/cpp/test/wiki/**
+      - bindings/python/tests/integration/test_examples_*.py
+      - bindings/js/tests/*.test.ts
+      - crates/openpit/tests/examples_*.rs
 
 permissions:
   contents: read
@@ -69,15 +83,17 @@ jobs:
         working-directory: ${{ runner.temp }}/pit.wiki
         run: python -m unittest discover -s .site/scripts/tests -v
 
-      - name: Prepare wiki source
+      - name: Check SDK examples and prepare wiki source
         working-directory: ${{ runner.temp }}/pit.wiki
-        run: python .site/scripts/prepare_wiki_source.py --source .
+        run: python .site/scripts/prepare_wiki_source.py --source . --sdk "$GITHUB_WORKSPACE"
 
       - name: Build wiki
         working-directory: ${{ runner.temp }}/pit.wiki
         run: mkdocs build --strict --config-file .site/mkdocs.yml
 
+      # A pull request only checks the examples; it never deploys.
       - name: Check Cloudflare configuration
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -94,6 +110,7 @@ jobs:
           exit "$missing"
 
       - name: Deploy wiki to Cloudflare Pages
+        if: github.event_name != 'pull_request'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

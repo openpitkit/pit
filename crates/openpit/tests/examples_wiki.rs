@@ -15,19 +15,14 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use openpit::param::{AccountId, Asset, Fee, Pnl, Price, Quantity, Side, TradeAmount, Volume};
+use openpit::param::{AccountId, Asset, Fee, Pnl, Price, Quantity, Side, TradeAmount};
 use openpit::pretrade::policies::OrderValidationPolicy;
 use openpit::pretrade::{
-    AccountBlock, PolicyAccountAdjustmentResult, PolicyPreTradeResult, PostTradeContext,
-    PreTradeContext, PreTradePolicy, Reject, RejectCode, RejectScope, Rejects,
+    AccountBlock, PolicyAccountAdjustmentResult, PreTradePolicy, RejectCode, Rejects,
 };
 use openpit::{
-    AccountAdjustmentContext, Engine, ExecutionReportOperation, FinancialImpact, HasOrderPrice,
-    HasTradeAmount, Instrument, Mutation, Mutations, OrderOperation, WithExecutionReportOperation,
-    WithFinancialImpact,
+    AccountAdjustmentContext, Engine, ExecutionReportOperation, FinancialImpact, Instrument,
+    Mutations, OrderOperation, WithExecutionReportOperation, WithFinancialImpact,
 };
 
 // Mirrors public Rust examples from:
@@ -93,8 +88,7 @@ mod review_mode_example {
         }
     }
 
-    #[test]
-    fn example_wiki_review_mode() -> Result<(), Box<dyn std::error::Error>> {
+    fn main() -> Result<(), Box<dyn std::error::Error>> {
         let engine = Engine::builder::<ReviewOrder, (), ()>()
             .with_order_review()
             .no_sync()
@@ -148,106 +142,117 @@ mod review_mode_example {
         assert_eq!(sent.get(), 1);
         Ok(())
     }
+
+    #[test]
+    fn example_wiki_review_mode() -> Result<(), Box<dyn std::error::Error>> {
+        main()
+    }
 }
 
 #[test]
 fn example_wiki_review_rules() -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Review-Rules/#rust
     // Keep this example in sync with the matching wiki example.
-    use openpit::param::AccountGroupId;
+    use openpit::param::{AccountGroupId, AccountId, Asset, Price, Quantity, Side, TradeAmount};
     use openpit::pretrade::policies::{
         ReviewRuleAccountGroupRule, ReviewRuleAccountRule, ReviewRuleInstruments, ReviewRulePolicy,
         ReviewRuleSettings,
     };
-    use openpit::pretrade::RuleMode;
-    use openpit::{OrderReview, PolicyInstance, WithOrderReview};
-
-    let group = AccountGroupId::from_u32(7)?;
-    let new_client = AccountId::from_u64(1001);
-    let restricted = AccountId::from_u64(1002);
-    let usd = Asset::new("USD")?;
-    let aapl = Instrument::new(Asset::new("AAPL")?, usd.clone());
-    let msft = Instrument::new(Asset::new("MSFT")?, usd.clone());
-    let tsla = Instrument::new(Asset::new("TSLA")?, usd);
-    let client_rules = ReviewRuleSettings::new(
-        None,
-        [ReviewRuleAccountGroupRule {
-            account_group_id: group,
-            instruments: ReviewRuleInstruments::All,
-        }],
-        [],
-    )?;
-    let instrument_rules = ReviewRuleSettings::new(
-        None,
-        [],
-        [ReviewRuleAccountRule {
-            account_id: restricted,
-            instruments: ReviewRuleInstruments::Exact(vec![msft.clone()]),
-        }],
-    )?;
-
-    let engine = Engine::builder::<WithOrderReview<OrderOperation>, (), ()>()
-        .with_order_review()
-        .no_sync()
-        .pre_trade_instance(
-            ReviewRulePolicy::new(client_rules),
-            PolicyInstance {
-                name: Some("new-clients-review".to_owned()),
-                mode: RuleMode::ReviewWithHold,
-            },
-        )
-        .pre_trade_instance(
-            ReviewRulePolicy::new(instrument_rules),
-            PolicyInstance {
-                name: Some("restricted-instruments".to_owned()),
-                mode: RuleMode::Reject,
-            },
-        )
-        .build()?;
-    engine.accounts().register_group(&[new_client], group)?;
-
-    let quantity = Quantity::from_str("10")?;
-    let price = Price::from_str("25")?;
-    let run = |account_id, instrument| {
-        engine.execute_pre_trade_dry_run(WithOrderReview {
-            inner: OrderOperation {
-                account_id,
-                instrument,
-                side: Side::Buy,
-                trade_amount: TradeAmount::Quantity(quantity),
-                price: Some(price),
-            },
-            review: OrderReview {
-                confirmed: false,
-                already_held: false,
-            },
-        })
+    use openpit::pretrade::{RejectCode, RuleMode};
+    use openpit::{
+        Engine, Instrument, OrderOperation, OrderReview, PolicyInstance, WithOrderReview,
     };
-    let review = run(new_client, aapl.clone());
-    assert!(review.is_pass());
-    assert_eq!(review.reviews().len(), 1);
-    assert_eq!(review.reviews()[0].mode, RuleMode::ReviewWithHold);
 
-    let check_rejected = |account, instrument| {
-        let result = run(account, instrument);
-        let rejects = result.rejects().expect("order must be rejected");
-        assert_eq!(rejects.len(), 1);
-        assert_eq!(rejects[0].code, RejectCode::ComplianceRestriction);
-        assert!(result.reviews().is_empty());
-    };
-    check_rejected(restricted, msft.clone());
-    let pass = run(restricted, aapl);
-    assert!(pass.is_pass());
-    assert!(pass.reviews().is_empty());
+    fn main() -> Result<(), Box<dyn std::error::Error>> {
+        let group = AccountGroupId::from_u32(7)?;
+        let new_client = AccountId::from_u64(1001);
+        let restricted = AccountId::from_u64(1002);
+        let usd = Asset::new("USD")?;
+        let aapl = Instrument::new(Asset::new("AAPL")?, usd.clone());
+        let msft = Instrument::new(Asset::new("MSFT")?, usd.clone());
+        let tsla = Instrument::new(Asset::new("TSLA")?, usd);
+        let client_rules = ReviewRuleSettings::new(
+            None,
+            [ReviewRuleAccountGroupRule {
+                account_group_id: group,
+                instruments: ReviewRuleInstruments::All,
+            }],
+            [],
+        )?;
+        let instrument_rules = ReviewRuleSettings::new(
+            None,
+            [],
+            [ReviewRuleAccountRule {
+                account_id: restricted,
+                instruments: ReviewRuleInstruments::Exact(vec![msft.clone()]),
+            }],
+        )?;
 
-    engine
-        .configure()
-        .review_rule("restricted-instruments", |settings| {
-            settings.set_global(Some(ReviewRuleInstruments::Exact(vec![tsla.clone()])))
-        })?;
-    check_rejected(AccountId::from_u64(1003), tsla);
-    check_rejected(restricted, msft);
-    Ok(())
+        let engine = Engine::builder::<WithOrderReview<OrderOperation>, (), ()>()
+            .with_order_review()
+            .no_sync()
+            .pre_trade_instance(
+                ReviewRulePolicy::new(client_rules),
+                PolicyInstance {
+                    name: Some("new-clients-review".to_owned()),
+                    mode: RuleMode::ReviewWithHold,
+                },
+            )
+            .pre_trade_instance(
+                ReviewRulePolicy::new(instrument_rules),
+                PolicyInstance {
+                    name: Some("restricted-instruments".to_owned()),
+                    mode: RuleMode::Reject,
+                },
+            )
+            .build()?;
+        engine.accounts().register_group(&[new_client], group)?;
+
+        let quantity = Quantity::from_str("10")?;
+        let price = Price::from_str("25")?;
+        let run = |account_id, instrument| {
+            engine.execute_pre_trade_dry_run(WithOrderReview {
+                inner: OrderOperation {
+                    account_id,
+                    instrument,
+                    side: Side::Buy,
+                    trade_amount: TradeAmount::Quantity(quantity),
+                    price: Some(price),
+                },
+                review: OrderReview {
+                    confirmed: false,
+                    already_held: false,
+                },
+            })
+        };
+        let review = run(new_client, aapl.clone());
+        assert!(review.is_pass());
+        assert_eq!(review.reviews().len(), 1);
+        assert_eq!(review.reviews()[0].mode, RuleMode::ReviewWithHold);
+
+        let check_rejected = |account, instrument| {
+            let result = run(account, instrument);
+            let rejects = result.rejects().expect("order must be rejected");
+            assert_eq!(rejects.len(), 1);
+            assert_eq!(rejects[0].code, RejectCode::ComplianceRestriction);
+            assert!(result.reviews().is_empty());
+        };
+        check_rejected(restricted, msft.clone());
+        let pass = run(restricted, aapl);
+        assert!(pass.is_pass());
+        assert!(pass.reviews().is_empty());
+
+        engine
+            .configure()
+            .review_rule("restricted-instruments", |settings| {
+                settings.set_global(Some(ReviewRuleInstruments::Exact(vec![tsla.clone()])))
+            })?;
+        check_rejected(AccountId::from_u64(1003), tsla);
+        check_rejected(restricted, msft);
+        Ok(())
+    }
+
+    main()
 }
 
 fn aapl_usd_order(quantity: &str, price: &str) -> OrderOperation {
@@ -271,12 +276,6 @@ fn historical_order_metadata(_order: &OrderOperation) -> HistoricalOrderMetadata
     HistoricalOrderMetadata
 }
 
-fn persist_historical_order_metadata(
-    _metadata: &HistoricalOrderMetadata,
-) -> Result<(), std::io::Error> {
-    Ok(())
-}
-
 #[allow(dead_code)]
 fn aapl_usd_report(pnl: &str, fee: &str) -> PitExecutionReport {
     PitExecutionReport {
@@ -295,191 +294,6 @@ fn aapl_usd_report(pnl: &str, fee: &str) -> PitExecutionReport {
             account_id: AccountId::from_u64(99224416),
             side: Side::Buy,
         },
-    }
-}
-
-// --- Policy-API: Rollback Safety Pattern ---
-
-struct ReserveThenValidatePolicy {
-    reserved: Rc<RefCell<Volume>>,
-    next: Volume,
-    limit: Volume,
-}
-
-impl<Order, ExecutionReport, AccountAdjustment, Sync>
-    PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync> for ReserveThenValidatePolicy
-where
-    Sync: openpit::SyncMode,
-{
-    fn name(&self) -> &str {
-        "ReserveThenValidatePolicy"
-    }
-
-    fn perform_pre_trade_check(
-        &self,
-        _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _order: &Order,
-        mutations: &mut Mutations,
-    ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
-        let prev = *self.reserved.borrow();
-        let rollback_reserved = Rc::clone(&self.reserved);
-        let next = self.next;
-        *self.reserved.borrow_mut() = next;
-
-        mutations.push(Mutation::new(
-            || {
-                // Commit is empty: state was applied eagerly.
-            },
-            move || {
-                *rollback_reserved.borrow_mut() = prev;
-            },
-        ));
-
-        if next > self.limit {
-            return Err(Rejects::from(Reject::new(
-                <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                    self,
-                ),
-                RejectScope::Order,
-                RejectCode::RiskLimitExceeded,
-                "temporary reservation exceeds limit",
-                format!("reserved {}, limit: {}", next, self.limit),
-            )));
-        }
-        Ok(None)
-    }
-
-    fn apply_execution_report(
-        &self,
-        _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _report: &ExecutionReport,
-    ) -> Option<openpit::PostTradeResult> {
-        None
-    }
-}
-
-// --- Policy-API: Custom Main-Stage Policy ---
-
-struct NotionalCapPolicy {
-    // Policy-local config: reject any order above this absolute notional.
-    max_abs_notional: Volume,
-}
-
-impl<Order, ExecutionReport, AccountAdjustment, Sync>
-    PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync> for NotionalCapPolicy
-where
-    Order: HasTradeAmount + HasOrderPrice,
-    Sync: openpit::SyncMode,
-{
-    fn name(&self) -> &str {
-        "NotionalCapPolicy"
-    }
-
-    fn perform_pre_trade_check(
-        &self,
-        _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        order: &Order,
-        _mutations: &mut Mutations,
-    ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
-        // Translate the public order surface into one number that this policy
-        // can reason about: requested notional.
-        let trade_amount = match order.trade_amount() {
-            Ok(trade_amount) => trade_amount,
-            Err(error) => {
-                return Err(Rejects::from(Reject::new(
-                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                        self,
-                    ),
-                    RejectScope::Order,
-                    RejectCode::MissingRequiredField,
-                    "required order field missing",
-                    error.to_string(),
-                )));
-            }
-        };
-        let price = match order.price() {
-            Ok(price) => price,
-            Err(error) => {
-                return Err(Rejects::from(Reject::new(
-                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                        self,
-                    ),
-                    RejectScope::Order,
-                    RejectCode::MissingRequiredField,
-                    "required order field missing",
-                    error.to_string(),
-                )));
-            }
-        };
-        let requested_notional = match (trade_amount, price) {
-            (TradeAmount::Volume(volume), _) => volume,
-            (TradeAmount::Quantity(quantity), Some(price)) => {
-                match price.calculate_volume(quantity) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        return Err(Rejects::from(Reject::new(
-                            <Self as PreTradePolicy<
-                                Order,
-                                ExecutionReport,
-                                AccountAdjustment,
-                                Sync,
-                            >>::name(self),
-                            RejectScope::Order,
-                            RejectCode::OrderValueCalculationFailed,
-                            "order value calculation failed",
-                            "price and quantity could not be used to evaluate notional",
-                        )));
-                    }
-                }
-            }
-            (TradeAmount::Quantity(_), None) => {
-                return Err(Rejects::from(Reject::new(
-                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                        self,
-                    ),
-                    RejectScope::Order,
-                    RejectCode::OrderValueCalculationFailed,
-                    "order value calculation failed",
-                    "price not provided for evaluating cash flow/notional/volume",
-                )));
-            }
-            _ => {
-                return Err(Rejects::from(Reject::new(
-                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                        self,
-                    ),
-                    RejectScope::Order,
-                    RejectCode::UnsupportedOrderType,
-                    "unsupported order type",
-                    "custom trade amount variant is not supported by this policy",
-                )));
-            }
-        };
-
-        if requested_notional > self.max_abs_notional {
-            // Business validation failures should become explicit rejects.
-            return Err(Rejects::from(Reject::new(
-                <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
-                    self,
-                ),
-                RejectScope::Order,
-                RejectCode::RiskLimitExceeded,
-                "strategy cap exceeded",
-                format!(
-                    "requested notional {}, max allowed: {}",
-                    requested_notional, self.max_abs_notional
-                ),
-            )));
-        }
-        Ok(None)
-    }
-
-    fn apply_execution_report(
-        &self,
-        _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _report: &ExecutionReport,
-    ) -> Option<openpit::PostTradeResult> {
-        None
     }
 }
 
@@ -584,178 +398,184 @@ fn example_wiki_getting_started_build_engine() -> Result<(), Box<dyn std::error:
         RateLimitPolicy, RateLimitSettings,
     };
     use openpit::storage::NoLocking;
+    use openpit::{Engine, Instrument};
     use openpit::{
-        Engine, ExecutionReportOperation, FinancialImpact, Instrument, OrderOperation,
-        WithExecutionReportOperation, WithFinancialImpact,
+        ExecutionReportOperation, FinancialImpact, OrderOperation, WithExecutionReportOperation,
+        WithFinancialImpact,
     };
 
-    let aapl = Asset::new("AAPL")?;
-    let usd = Asset::new("USD")?;
+    fn main() -> Result<(), Box<dyn std::error::Error>> {
+        let aapl = Asset::new("AAPL")?;
+        let usd = Asset::new("USD")?;
 
-    // 1. Build the engine builder.
-    type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
-    let builder = Engine::builder::<OrderOperation, Report, ()>().no_sync();
+        // 1. Build the engine builder.
+        type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
+        let builder = Engine::builder::<OrderOperation, Report, ()>().no_sync();
 
-    // 2. Configure policies.
-    let pnl_policy = PnlBoundsKillSwitchPolicy::new(
-        PnlBoundsKillSwitchSettings::new(
-            [PnlBoundsBrokerBarrier {
-                mode: openpit::pretrade::RuleMode::Reject,
-                settlement_asset: usd.clone(),
-                lower_bound: Some(Pnl::from_str("-1000")?),
-                upper_bound: None,
-            }],
-            [],
-        )?,
-        builder.storage_builder(),
-    );
-
-    let rate_limit_policy = RateLimitPolicy::new(
-        RateLimitSettings::new(
-            [RateLimitBrokerBarrier {
-                mode: openpit::pretrade::RuleMode::Reject,
-                limit: RateLimit {
-                    max_orders: 100,
-                    window: Duration::from_secs(1),
-                },
-            }],
-            [],
-            [],
-            [],
-        )?,
-        builder.storage_builder(),
-    );
-
-    // 3. Build the engine (one time at the platform initialization).
-    let engine = builder
-        .pre_trade(OrderValidationPolicy::new())
-        .pre_trade(pnl_policy)
-        .pre_trade(rate_limit_policy)
-        // Quantity is keyed by the underlying asset, notional by the
-        // settlement asset; broker caps apply on top.
-        .pre_trade(OrderSizeLimitPolicy::<NoLocking>::new(
-            OrderSizeLimitSettings::new(
-                Some(OrderSizeBrokerBarrier {
-                    limit: OrderSizeLimit {
-                        max_quantity: Some(Quantity::from_str("500")?),
-                        max_notional: Some(Volume::from_str("100000")?),
-                    },
-                }),
-                [
-                    OrderSizeAssetBarrier {
-                        limit: OrderSizeLimit {
-                            max_quantity: Some(Quantity::from_str("200")?),
-                            max_notional: None,
-                        },
-                        asset: aapl.clone(),
-                    },
-                    OrderSizeAssetBarrier {
-                        limit: OrderSizeLimit {
-                            max_quantity: None,
-                            max_notional: Some(Volume::from_str("50000")?),
-                        },
-                        asset: usd.clone(),
-                    },
-                ],
+        // 2. Configure policies.
+        let pnl_policy = PnlBoundsKillSwitchPolicy::new(
+            PnlBoundsKillSwitchSettings::new(
+                [PnlBoundsBrokerBarrier {
+                    mode: openpit::pretrade::RuleMode::Reject,
+                    settlement_asset: usd.clone(),
+                    lower_bound: Some(Pnl::from_str("-1000")?),
+                    upper_bound: None,
+                }],
                 [],
             )?,
-        ))
-        .build()?;
+            builder.storage_builder(),
+        );
 
-    // 4. Check an order.
-    let order = OrderOperation {
-        instrument: Instrument::new(aapl.clone(), usd.clone()),
-        account_id: AccountId::from_u64(99224416),
-        side: Side::Buy,
-        trade_amount: TradeAmount::Quantity(Quantity::from_str("100")?),
-        price: Some(Price::from_str("185")?),
-    };
+        let rate_limit_policy = RateLimitPolicy::new(
+            RateLimitSettings::new(
+                [RateLimitBrokerBarrier {
+                    mode: openpit::pretrade::RuleMode::Reject,
+                    limit: RateLimit {
+                        max_orders: 100,
+                        window: Duration::from_secs(1),
+                    },
+                }],
+                [],
+                [],
+                [],
+            )?,
+            builder.storage_builder(),
+        );
 
-    let request = engine.start_pre_trade(order).map_err(|rejects| {
-        let message = rejects
-            .iter()
-            .map(|r| {
-                format!(
-                    "rejected by {} [{}]: {} ({})",
-                    r.policy, r.code, r.reason, r.details,
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        std::io::Error::other(message)
-    })?;
+        // 3. Build the engine (one time at the platform initialization).
+        let engine = builder
+            .pre_trade(OrderValidationPolicy::new())
+            .pre_trade(pnl_policy)
+            .pre_trade(rate_limit_policy)
+            // Quantity is keyed by the underlying asset, notional by the
+            // settlement asset; broker caps apply on top.
+            .pre_trade(OrderSizeLimitPolicy::<NoLocking>::new(
+                OrderSizeLimitSettings::new(
+                    Some(OrderSizeBrokerBarrier {
+                        limit: OrderSizeLimit {
+                            max_quantity: Some(Quantity::from_str("500")?),
+                            max_notional: Some(Volume::from_str("100000")?),
+                        },
+                    }),
+                    [
+                        OrderSizeAssetBarrier {
+                            limit: OrderSizeLimit {
+                                max_quantity: Some(Quantity::from_str("200")?),
+                                max_notional: None,
+                            },
+                            asset: aapl.clone(),
+                        },
+                        OrderSizeAssetBarrier {
+                            limit: OrderSizeLimit {
+                                max_quantity: None,
+                                max_notional: Some(Volume::from_str("50000")?),
+                            },
+                            asset: usd.clone(),
+                        },
+                    ],
+                    [],
+                )?,
+            ))
+            .build()?;
 
-    // 5. Quick, lightweight checks, such as fat-finger scope or enabled
-    //    killswitch, were performed during pre-trade request creation. The
-    //    system state has not yet changed, except in cases where each request,
-    //    even rejected ones, must be considered (for example, to prevent
-    //    frequent transfers). Before the heavy-duty checks, other work on the
-    //    request can be performed simply by holding the request object.
-
-    // 6. Real pre-trade and risk control.
-    let mut reservation = request.execute().map_err(|rejects| {
-        let message = rejects
-            .iter()
-            .map(|r| {
-                format!(
-                    "rejected by {} [{}]: {} ({})",
-                    r.policy, r.code, r.reason, r.details,
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        std::io::Error::other(message)
-    })?;
-
-    // Optional shortcut for the same two-stage flow:
-    // let reservation = engine.execute_pre_trade(order)?;
-
-    if !reservation.reviews().is_empty() {
-        // Leave unsent. On approval, rerun with the order-review reader enabled
-        // and `confirmed` set.
-        // Add `already_held` only if Spot Funds kept its own hold in the
-        // committed review.
-        reservation.commit();
-        return Ok(());
-    }
-
-    // 7. If the request is successfully sent to the venue, it must be
-    //    committed. The rollback must be called otherwise to revert all
-    //    performed reservations.
-    reservation.commit();
-
-    // 8. The order goes to the venue and returns with an execution report.
-    let report = WithExecutionReportOperation {
-        inner: WithFinancialImpact {
-            inner: (),
-            financial_impact: FinancialImpact {
-                pnl: Pnl::from_str("-50")?,
-                fee: Fee::from_str("3.4")?,
-            },
-        },
-        operation: ExecutionReportOperation {
-            instrument: Instrument::new(aapl, usd),
+        // 4. Check an order.
+        let order = OrderOperation {
+            instrument: Instrument::new(aapl.clone(), usd.clone()),
             account_id: AccountId::from_u64(99224416),
             side: Side::Buy,
-        },
-    };
+            trade_amount: TradeAmount::Quantity(Quantity::from_str("100")?),
+            price: Some(Price::from_str("185")?),
+        };
 
-    let result = engine.apply_execution_report(&report);
-    for outcome in &result.account_pnls {
-        eprintln!("account P&L outcome for {}", outcome.account_id);
-    }
-    for outcome in &result.account_adjustments {
-        eprintln!(
-            "account adjustment from group {}",
-            outcome.policy_group_id.value()
-        );
+        let request = engine.start_pre_trade(order).map_err(|rejects| {
+            let message = rejects
+                .iter()
+                .map(|r| {
+                    format!(
+                        "rejected by {} [{}]: {} ({})",
+                        r.policy, r.code, r.reason, r.details,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            std::io::Error::other(message)
+        })?;
+
+        // 5. Quick, lightweight checks, such as fat-finger scope or enabled
+        //    killswitch, were performed during pre-trade request creation. The
+        //    system state has not yet changed, except in cases where each
+        //    request, even rejected ones, must be considered (for example,
+        //    to prevent frequent transfers). Before the heavy-duty checks,
+        //    other work on the request can be performed simply by holding
+        //    the request object.
+
+        // 6. Real pre-trade and risk control.
+        let mut reservation = request.execute().map_err(|rejects| {
+            let message = rejects
+                .iter()
+                .map(|r| {
+                    format!(
+                        "rejected by {} [{}]: {} ({})",
+                        r.policy, r.code, r.reason, r.details,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            std::io::Error::other(message)
+        })?;
+
+        // Optional shortcut for the same two-stage flow:
+        // let reservation = engine.execute_pre_trade(order)?;
+
+        if !reservation.reviews().is_empty() {
+            // Leave unsent. On approval, rerun with the order-review reader
+            // enabled and `confirmed` set.
+            // Add `already_held` only if Spot Funds kept its own hold in the
+            // committed review.
+            reservation.commit();
+            return Ok(());
+        }
+
+        // 7. If the request is successfully sent to the venue, it must be
+        //    committed. The rollback must be called otherwise to revert all
+        //    performed reservations.
+        reservation.commit();
+
+        // 8. The order goes to the venue and returns with an execution report.
+        let report = WithExecutionReportOperation {
+            inner: WithFinancialImpact {
+                inner: (),
+                financial_impact: FinancialImpact {
+                    pnl: Pnl::from_str("-50")?,
+                    fee: Fee::from_str("3.4")?,
+                },
+            },
+            operation: ExecutionReportOperation {
+                instrument: Instrument::new(aapl, usd),
+                account_id: AccountId::from_u64(99224416),
+                side: Side::Buy,
+            },
+        };
+
+        let result = engine.apply_execution_report(&report);
+        for outcome in &result.account_pnls {
+            eprintln!("account P&L outcome for {}", outcome.account_id);
+        }
+        for outcome in &result.account_adjustments {
+            eprintln!(
+                "account adjustment from group {}",
+                outcome.policy_group_id.value()
+            );
+        }
+
+        // 9. After each execution report is applied, the system may report
+        //    that it has been determined in advance that all subsequent
+        //    requests will be rejected if the account status does not change.
+        assert!(result.account_blocks.is_empty());
+        Ok(())
     }
 
-    // 9. After each execution report is applied, the system may report that it
-    //    has been determined in advance that all subsequent requests will be
-    //    rejected if the account status does not change.
-    assert!(result.account_blocks.is_empty());
-    Ok(())
+    main()
 }
 
 #[test]
@@ -907,6 +727,10 @@ fn example_wiki_pipeline_apply_drop_copy() -> Result<(), Box<dyn std::error::Err
         .build()?;
     let order = aapl_usd_order("100", "185");
     let mut applied = false;
+    let mut persist_historical_order_metadata = |_: &HistoricalOrderMetadata| {
+        applied = true;
+        Ok::<(), std::io::Error>(())
+    };
 
     let metadata = historical_order_metadata(&order);
     match engine.apply_drop_copy(order) {
@@ -915,7 +739,6 @@ fn example_wiki_pipeline_apply_drop_copy() -> Result<(), Box<dyn std::error::Err
                 "applied; account blocked: {}",
                 operation.is_account_blocked()
             );
-            applied = true;
             // Store the historical order, then make the bookkeeping durable.
             match persist_historical_order_metadata(&metadata) {
                 Ok(()) => operation.commit(),
@@ -978,21 +801,19 @@ fn example_wiki_account_adjustments() -> Result<(), Box<dyn std::error::Error>> 
     // Source: https://wiki.openpit.dev/Account-Adjustments/
     // - Examples → Rust
     // Keep this example in sync with the matching wiki example.
-    use openpit::param::{AdjustmentAmount, PositionMode, PositionSize};
+    use openpit::param::{AccountId, AdjustmentAmount, Asset, PositionMode, PositionSize, Price};
     use openpit::{
         AccountAdjustmentAmount, AccountAdjustmentBalanceOperation,
         AccountAdjustmentPositionOperation, Engine, Instrument,
     };
 
     #[derive(Clone)]
-    #[allow(dead_code)]
     enum AccountAdjustmentOperation {
         Balance(AccountAdjustmentBalanceOperation),
         Position(AccountAdjustmentPositionOperation),
     }
 
     #[derive(Clone)]
-    #[allow(dead_code)]
     struct AccountAdjustment {
         operation: AccountAdjustmentOperation,
         amount: AccountAdjustmentAmount,
@@ -1064,6 +885,18 @@ fn example_wiki_account_adjustments() -> Result<(), Box<dyn std::error::Error>> 
         .build()?;
     let result = engine.apply_account_adjustment(account_id, &adjustments)?;
     assert!(result.account_blocks.is_empty());
+
+    for adjustment in &adjustments {
+        assert!(adjustment.amount.balance.is_some());
+        match &adjustment.operation {
+            AccountAdjustmentOperation::Balance(balance) => {
+                assert_eq!(balance.asset, Asset::new("USD")?);
+            }
+            AccountAdjustmentOperation::Position(position) => {
+                assert_eq!(position.mode, PositionMode::Hedged);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1075,13 +908,11 @@ fn example_wiki_account_adjustments_balance_limit_policy() -> Result<(), Box<dyn
     // Keep this example in sync with the matching wiki example.
     use std::sync::Arc;
 
+    use openpit::param::{AccountId, Volume};
+    use openpit::pretrade::PreTradePolicy;
+    use openpit::pretrade::{Reject, RejectCode, RejectScope, Rejects};
     use openpit::storage::{CreateStorageFor, LockingPolicyFactory, Storage, StorageBuilder};
-
-    /// Adjustment type must expose an asset and a delta amount.
-    trait HasAssetDelta {
-        fn asset_id(&self) -> &str;
-        fn delta(&self) -> Volume;
-    }
+    use openpit::{AccountAdjustmentContext, Mutation, Mutations};
 
     struct BalanceLimitPolicy<StorageLockingPolicyFactory>
     where
@@ -1106,6 +937,12 @@ fn example_wiki_account_adjustments_balance_limit_policy() -> Result<(), Box<dyn
         }
     }
 
+    /// Adjustment type must expose an asset and a delta amount.
+    trait HasAssetDelta {
+        fn asset_id(&self) -> &str;
+        fn delta(&self) -> Volume;
+    }
+
     impl<Order, ExecutionReport, AccountAdjustment, Sync, StorageLockingPolicyFactory>
         PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>
         for BalanceLimitPolicy<StorageLockingPolicyFactory>
@@ -1127,7 +964,7 @@ fn example_wiki_account_adjustments_balance_limit_policy() -> Result<(), Box<dyn
             _account_id: AccountId,
             adjustment: &AccountAdjustment,
             mutations: &mut Mutations,
-        ) -> Result<PolicyAccountAdjustmentResult, Rejects> {
+        ) -> Result<openpit::pretrade::PolicyAccountAdjustmentResult, Rejects> {
             let asset_id = adjustment.asset_id().to_owned();
             let delta = adjustment.delta();
 
@@ -1188,7 +1025,7 @@ fn example_wiki_account_adjustments_balance_limit_policy() -> Result<(), Box<dyn
                 },
             ));
 
-            Ok(PolicyAccountAdjustmentResult {
+            Ok(openpit::pretrade::PolicyAccountAdjustmentResult {
                 account_adjustments: Vec::new(),
                 account_blocks: Vec::new(),
             })
@@ -1229,6 +1066,75 @@ fn example_wiki_policy_rollback_safety() -> Result<(), Box<dyn std::error::Error
     // Source: https://wiki.openpit.dev/Policy-API/
     // - Rollback Safety Pattern → Rust
     // Keep this example in sync with the matching wiki example.
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use openpit::param::Volume;
+    use openpit::pretrade::{
+        PolicyPreTradeResult, PostTradeContext, PreTradeContext, PreTradePolicy, Reject,
+        RejectCode, RejectScope, Rejects,
+    };
+    use openpit::{Mutation, Mutations};
+
+    struct ReserveThenValidatePolicy {
+        reserved: Rc<RefCell<Volume>>,
+        next: Volume,
+        limit: Volume,
+    }
+
+    impl<Order, ExecutionReport, AccountAdjustment, Sync>
+        PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>
+        for ReserveThenValidatePolicy
+    where
+        Sync: openpit::SyncMode,
+    {
+        fn name(&self) -> &str {
+            "ReserveThenValidatePolicy"
+        }
+
+        fn perform_pre_trade_check(
+            &self,
+            _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _order: &Order,
+            mutations: &mut Mutations,
+        ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
+            let prev = *self.reserved.borrow();
+            let rollback_reserved = Rc::clone(&self.reserved);
+            let next = self.next;
+            *self.reserved.borrow_mut() = next;
+
+            mutations.push(Mutation::new(
+                || {
+                    // Commit is empty: state was applied eagerly.
+                },
+                move || {
+                    *rollback_reserved.borrow_mut() = prev;
+                },
+            ));
+
+            if next > self.limit {
+                return Err(Rejects::from(Reject::new(
+                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
+                        self,
+                    ),
+                    RejectScope::Order,
+                    RejectCode::RiskLimitExceeded,
+                    "temporary reservation exceeds limit",
+                    format!("reserved {}, limit: {}", next, self.limit),
+                )));
+            }
+            Ok(None)
+        }
+
+        fn apply_execution_report(
+            &self,
+            _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _report: &ExecutionReport,
+        ) -> Option<openpit::PostTradeResult> {
+            None
+        }
+    }
+
     let reserved = Rc::new(RefCell::new(Volume::from_str("0")?));
 
     let reserve_policy = ReserveThenValidatePolicy {
@@ -1257,6 +1163,152 @@ fn example_wiki_policy_notional_cap() -> Result<(), Box<dyn std::error::Error>> 
     // Source: https://wiki.openpit.dev/Policy-API/
     // - Custom Main-Stage Policy → Rust
     // Keep this example in sync with the matching wiki example.
+    use openpit::param::{TradeAmount, Volume};
+    use openpit::pretrade::{
+        PolicyPreTradeResult, PostTradeContext, PreTradeContext, PreTradePolicy, Reject,
+        RejectCode, RejectScope, Rejects,
+    };
+    use openpit::Mutations;
+    use openpit::{HasOrderPrice, HasTradeAmount};
+
+    struct NotionalCapPolicy {
+        // Policy-local config: reject any order above this absolute notional.
+        max_abs_notional: Volume,
+    }
+
+    impl<Order, ExecutionReport, AccountAdjustment, Sync>
+        PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync> for NotionalCapPolicy
+    where
+        Order: HasTradeAmount + HasOrderPrice,
+        Sync: openpit::SyncMode,
+    {
+        fn name(&self) -> &str {
+            "NotionalCapPolicy"
+        }
+
+        fn perform_pre_trade_check(
+            &self,
+            _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            order: &Order,
+            _mutations: &mut Mutations,
+        ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
+            // Translate the public order surface into one number that
+            // this policy can reason about: requested notional.
+            let trade_amount =
+                match order.trade_amount() {
+                    Ok(trade_amount) => trade_amount,
+                    Err(error) => {
+                        return Err(Rejects::from(Reject::new(
+                            <Self as PreTradePolicy<
+                                Order,
+                                ExecutionReport,
+                                AccountAdjustment,
+                                Sync,
+                            >>::name(self),
+                            RejectScope::Order,
+                            RejectCode::MissingRequiredField,
+                            "required order field missing",
+                            error.to_string(),
+                        )));
+                    }
+                };
+            let price =
+                match order.price() {
+                    Ok(price) => price,
+                    Err(error) => {
+                        return Err(Rejects::from(Reject::new(
+                            <Self as PreTradePolicy<
+                                Order,
+                                ExecutionReport,
+                                AccountAdjustment,
+                                Sync,
+                            >>::name(self),
+                            RejectScope::Order,
+                            RejectCode::MissingRequiredField,
+                            "required order field missing",
+                            error.to_string(),
+                        )));
+                    }
+                };
+            let requested_notional =
+                match (trade_amount, price) {
+                    (TradeAmount::Volume(volume), _) => volume,
+                    (TradeAmount::Quantity(quantity), Some(price)) => {
+                        match price.calculate_volume(quantity) {
+                            Ok(v) => v,
+                            Err(_) => {
+                                return Err(Rejects::from(Reject::new(
+                                    <Self as PreTradePolicy<
+                                        Order,
+                                        ExecutionReport,
+                                        AccountAdjustment,
+                                        Sync,
+                                    >>::name(self),
+                                    RejectScope::Order,
+                                    RejectCode::OrderValueCalculationFailed,
+                                    "order value calculation failed",
+                                    "price and quantity could not be used to evaluate notional",
+                                )));
+                            }
+                        }
+                    }
+                    (TradeAmount::Quantity(_), None) => {
+                        return Err(Rejects::from(Reject::new(
+                            <Self as PreTradePolicy<
+                                Order,
+                                ExecutionReport,
+                                AccountAdjustment,
+                                Sync,
+                            >>::name(self),
+                            RejectScope::Order,
+                            RejectCode::OrderValueCalculationFailed,
+                            "order value calculation failed",
+                            "price not provided for evaluating cash flow/notional/volume",
+                        )));
+                    }
+                    _ => {
+                        return Err(Rejects::from(Reject::new(
+                            <Self as PreTradePolicy<
+                                Order,
+                                ExecutionReport,
+                                AccountAdjustment,
+                                Sync,
+                            >>::name(self),
+                            RejectScope::Order,
+                            RejectCode::UnsupportedOrderType,
+                            "unsupported order type",
+                            "custom trade amount variant is not supported by this policy",
+                        )));
+                    }
+                };
+
+            if requested_notional > self.max_abs_notional {
+                // Business validation failures should become explicit rejects.
+                return Err(Rejects::from(Reject::new(
+                    <Self as PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync>>::name(
+                        self,
+                    ),
+                    RejectScope::Order,
+                    RejectCode::RiskLimitExceeded,
+                    "strategy cap exceeded",
+                    format!(
+                        "requested notional {}, max allowed: {}",
+                        requested_notional, self.max_abs_notional
+                    ),
+                )));
+            }
+            Ok(None)
+        }
+
+        fn apply_execution_report(
+            &self,
+            _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _report: &ExecutionReport,
+        ) -> Option<openpit::PostTradeResult> {
+            None
+        }
+    }
+
     let engine = Engine::builder::<OrderOperation, PitExecutionReport, ()>()
         .no_sync()
         .pre_trade(NotionalCapPolicy {
@@ -1355,8 +1407,9 @@ fn example_wiki_policies_order_validation() -> Result<(), Box<dyn std::error::Er
     // Source: https://wiki.openpit.dev/Policies/ - OrderValidationPolicy
     // Keep this example in sync with the matching wiki example.
     use openpit::pretrade::policies::OrderValidationPolicy;
+    use openpit::{Engine, OrderOperation};
 
-    let engine = Engine::builder::<OrderOperation, PitExecutionReport, ()>()
+    let engine = Engine::builder::<OrderOperation, (), ()>()
         .no_sync()
         .pre_trade(OrderValidationPolicy::new())
         .build()?;
@@ -1375,8 +1428,10 @@ fn example_wiki_policies_rate_limit() -> Result<(), Box<dyn std::error::Error>> 
     use openpit::pretrade::policies::{
         RateLimit, RateLimitBrokerBarrier, RateLimitPolicy, RateLimitSettings,
     };
+    use openpit::{Engine, OrderOperation, WithExecutionReportOperation, WithFinancialImpact};
 
-    let builder = Engine::builder::<OrderOperation, PitExecutionReport, ()>().no_sync();
+    type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
+    let builder = Engine::builder::<OrderOperation, Report, ()>().no_sync();
     let policy = RateLimitPolicy::new(
         RateLimitSettings::new(
             [RateLimitBrokerBarrier {
@@ -1386,9 +1441,9 @@ fn example_wiki_policies_rate_limit() -> Result<(), Box<dyn std::error::Error>> 
                     window: Duration::from_secs(1),
                 },
             }],
-            [],
-            [],
-            [],
+            [], // asset barriers
+            [], // account barriers
+            [], // account+asset barriers
         )?,
         builder.storage_builder(),
     );
@@ -1488,8 +1543,10 @@ fn example_wiki_policies_order_size_limit() -> Result<(), Box<dyn std::error::Er
         OrderSizeLimitSettings,
     };
     use openpit::storage::NoLocking;
+    use openpit::{Engine, OrderOperation, WithExecutionReportOperation, WithFinancialImpact};
 
-    let engine = Engine::builder::<OrderOperation, PitExecutionReport, ()>()
+    type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
+    let engine = Engine::builder::<OrderOperation, Report, ()>()
         .no_sync()
         // Quantity is keyed by the underlying asset, notional by the
         // settlement asset; broker caps apply on top.
@@ -1536,8 +1593,10 @@ fn example_wiki_policies_pnl_bounds_killswitch() -> Result<(), Box<dyn std::erro
     use openpit::pretrade::policies::{
         PnlBoundsBrokerBarrier, PnlBoundsKillSwitchPolicy, PnlBoundsKillSwitchSettings,
     };
+    use openpit::{Engine, OrderOperation, WithExecutionReportOperation, WithFinancialImpact};
 
-    let builder = Engine::builder::<OrderOperation, PitExecutionReport, ()>().no_sync();
+    type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
+    let builder = Engine::builder::<OrderOperation, Report, ()>().no_sync();
     let policy = PnlBoundsKillSwitchPolicy::new(
         PnlBoundsKillSwitchSettings::new(
             [PnlBoundsBrokerBarrier {
@@ -1618,6 +1677,8 @@ fn example_wiki_storage_engine_builder() -> Result<(), Box<dyn std::error::Error
     // Source: https://wiki.openpit.dev/Storage/
     // - Engine-Owned Builder Use
     // Keep this example in sync with the matching wiki example.
+    use openpit::Engine;
+
     let builder = Engine::builder::<(), (), ()>().full_sync();
     let counters = builder
         .storage_builder()
@@ -1662,7 +1723,8 @@ fn example_wiki_policies_spot_funds() -> Result<(), Box<dyn std::error::Error>> 
         None::<SpotFundsMarketData<FullSync>>,
         builder.storage_builder(),
     );
-    let _engine = builder.pre_trade(policy).build()?;
+    let engine = builder.pre_trade(policy).build()?;
+    drop(engine);
     Ok(())
 }
 
@@ -1876,14 +1938,9 @@ fn example_wiki_spot_funds_pnl_kill_switch_builder() -> Result<(), Box<dyn std::
 fn example_wiki_spot_funds_pnl_kill_switch_reconfigure() -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Spot-Funds/
     // - Self-Computed PnL Kill Switch / Runtime Reconfiguration
-    // Keep this example in sync with the matching wiki example. The engine and
-    // account below are harness scaffolding built to match the snippet's world.
-    use openpit::param::{AccountId, Asset, Pnl};
-    use openpit::pretrade::policies::{
-        SpotFundsConfigError, SpotFundsPnlBoundsBarrier, SpotFundsPolicy,
-    };
+    // Keep this example in sync with the matching wiki example.
     use openpit::{
-        Engine, FullSync, OrderOperation, SpotFundsMarketData, WithAccountAdjustmentAmount,
+        Engine, OrderOperation, SpotFundsMarketData, WithAccountAdjustmentAmount,
         WithAccountAdjustmentBalanceOperation, WithAccountAdjustmentBounds,
         WithExecutionReportFillDetails, WithExecutionReportOperation,
     };
@@ -1895,13 +1952,10 @@ fn example_wiki_spot_funds_pnl_kill_switch_reconfigure() -> Result<(), Box<dyn s
         >,
     >;
 
-    let retuned_account = AccountId::from_u64(99224416);
-    let forced_account = AccountId::from_u64(99224417);
-    let usd = Asset::new("USD")?;
     let builder = Engine::builder::<OrderOperation, SpotReport, SpotAdjustment>().full_sync();
     let policy = SpotFundsPolicy::<FullSync, FullSync>::pnl_bounds_kill_switch(
         [SpotFundsPnlBoundsBarrier {
-            currency: usd.clone(),
+            currency: Asset::new("USD")?,
             lower_bound: Some(Pnl::from_str("-1000")?),
             upper_bound: None,
             mode: openpit::pretrade::RuleMode::Reject,
@@ -1913,6 +1967,15 @@ fn example_wiki_spot_funds_pnl_kill_switch_reconfigure() -> Result<(), Box<dyn s
     )?;
     let engine = builder.pre_trade(policy).build()?;
 
+    use openpit::param::{AccountId, Asset, Pnl};
+    use openpit::pretrade::policies::{
+        SpotFundsConfigError, SpotFundsPnlBoundsBarrier, SpotFundsPolicy,
+    };
+    use openpit::FullSync;
+
+    let retuned_account = AccountId::from_u64(99224416);
+    let forced_account = AccountId::from_u64(99224417);
+    let usd = Asset::new("USD")?;
     let name = SpotFundsPolicy::<FullSync, FullSync>::NAME;
     let new_lower = Pnl::from_str("-500")?;
     let outside = Pnl::from_str("-600")?;
@@ -2517,9 +2580,8 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
 {
     // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     // - Retune a Built-in Policy
-    // This mirror is intentionally wider than the wiki snippet: it adds the
-    // test harness (the fn -> Result wrapper and `order` helper) so the example
-    // runs. Keep this example in sync with the wiki.
+    let order = aapl_usd_order("100", "185");
+
     use std::time::Duration;
 
     use openpit::pretrade::policies::{
@@ -2529,11 +2591,6 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
     use openpit::{Engine, OrderOperation, WithExecutionReportOperation, WithFinancialImpact};
 
     type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
-
-    // Harness helper: the AAPL/USD order from Getting Started.
-    fn order() -> OrderOperation {
-        aapl_usd_order("1", "100")
-    }
 
     // Register the rate-limit policy so the engine keeps a handle to its
     // settings cell; built-in policies are configurable by name.
@@ -2558,7 +2615,7 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
     // The generous limit of 5 admits the first three orders. `order` is the
     // AAPL/USD order built in Getting Started.
     for _ in 0..3 {
-        engine.execute_pre_trade(order())?.commit();
+        engine.execute_pre_trade(order.clone())?.commit();
     }
 
     // Tighten the broker limit to 2 at runtime, without rebuilding the engine.
@@ -2579,7 +2636,7 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
     // The next order would have passed under the old limit of 5; the new limit
     // of 2 rejects it, proving the live policy reads the retuned value.
     let rejects = engine
-        .execute_pre_trade(order())
+        .execute_pre_trade(order)
         .err()
         .expect("order beyond the tightened limit must be rejected");
     assert_eq!(rejects[0].reason, "rate limit exceeded: broker barrier");
@@ -2591,11 +2648,9 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     // - Force-set Accumulated P&L
-    // This mirror is intentionally wider than the wiki snippet: it adds the
-    // test harness (the fn -> Result wrapper, the `order` helper, and the
-    // `account` binding) so the example runs. Keep this example in sync with
-    // the wiki.
-    use openpit::param::{AccountId, Asset, Pnl};
+    let order = aapl_usd_order("100", "185");
+
+    use openpit::param::{Asset, Pnl};
     use openpit::pretrade::policies::{
         PnlBoundsBrokerBarrier, PnlBoundsKillSwitchPolicy, PnlBoundsKillSwitchSettings,
     };
@@ -2603,12 +2658,6 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
     use openpit::{Engine, OrderOperation, WithExecutionReportOperation, WithFinancialImpact};
 
     type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
-
-    // Harness: the AAPL/USD order from Getting Started and its account.
-    let account = AccountId::from_u64(99224416);
-    fn order() -> OrderOperation {
-        aapl_usd_order("1", "100")
-    }
 
     // Register the kill-switch policy so the engine keeps a handle to its
     // accumulator; built-in policies are configurable by name.
@@ -2629,7 +2678,8 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
 
     // With no P&L history the order passes against the lower bound of -100.
     // `order` is the AAPL/USD order built in Getting Started.
-    engine.execute_pre_trade(order())?.commit();
+    let account = order.account_id;
+    engine.execute_pre_trade(order.clone())?.commit();
 
     // Force-set the account's accumulated P&L to -150 USD, below the bound.
     // Built-in policies register under their own name
@@ -2645,7 +2695,7 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
     // The next order for that account breaches the lower bound and is rejected;
     // the breach also latches an engine-level block on the account.
     let rejects = engine
-        .execute_pre_trade(order())
+        .execute_pre_trade(order)
         .err()
         .expect("order beyond the breached bound must be rejected");
     assert_eq!(
@@ -2711,66 +2761,65 @@ fn example_wiki_dry_run_before_real_call() -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-// --- Non-Mutating-Dry-Run: Custom Policy with Dry-Run Hook ---
-
-struct MyCountingPolicy {
-    count: std::cell::Cell<u64>,
-}
-
-impl<Order, ExecutionReport, AccountAdjustment, Sync>
-    PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync> for MyCountingPolicy
-where
-    Sync: openpit::SyncMode,
-{
-    fn name(&self) -> &str {
-        "MyCountingPolicy"
-    }
-
-    fn check_pre_trade_start(
-        &self,
-        _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _order: &Order,
-    ) -> Result<(), Rejects> {
-        self.count.set(self.count.get() + 1); // side effect
-        Ok(())
-    }
-
-    // Dry-run variant: read-only, no counter increment.
-    fn check_pre_trade_start_dry_run(
-        &self,
-        _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _order: &Order,
-    ) -> Result<(), Rejects> {
-        Ok(()) // inspect state without spending budget
-    }
-
-    fn perform_pre_trade_check(
-        &self,
-        _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _order: &Order,
-        _mutations: &mut Mutations,
-    ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
-        Ok(None)
-    }
-
-    fn apply_execution_report(
-        &self,
-        _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
-        _report: &ExecutionReport,
-    ) -> Option<openpit::PostTradeResult> {
-        None
-    }
-}
-
 #[test]
 fn example_wiki_dry_run_custom_policy_hook() -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Non-Mutating-Dry-Run/
     // - Read-Only Custom Start-Stage Hook
-    // This mirror is intentionally wider than the wiki snippet: it defines the
-    // full MyCountingPolicy struct above (the snippet shows only the hook
-    // bodies) and exercises the dry-run and real-call paths to confirm
-    // compilation and correct routing. Keep the shared user-code flow in sync
-    // with the wiki.
+    // Keep this example in sync with the matching wiki example.
+    use openpit::pretrade::{
+        PolicyPreTradeResult, PostTradeContext, PreTradeContext, PreTradePolicy, Rejects,
+    };
+    use openpit::Mutations;
+
+    struct MyCountingPolicy {
+        count: std::cell::Cell<u64>,
+    }
+
+    impl<Order, ExecutionReport, AccountAdjustment, Sync>
+        PreTradePolicy<Order, ExecutionReport, AccountAdjustment, Sync> for MyCountingPolicy
+    where
+        Sync: openpit::SyncMode,
+    {
+        fn name(&self) -> &str {
+            "MyCountingPolicy"
+        }
+
+        fn check_pre_trade_start(
+            &self,
+            _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _order: &Order,
+        ) -> Result<(), Rejects> {
+            self.count.set(self.count.get() + 1); // side effect
+            Ok(())
+        }
+
+        // Dry-run variant: read-only, no counter increment.
+        fn check_pre_trade_start_dry_run(
+            &self,
+            _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _order: &Order,
+        ) -> Result<(), Rejects> {
+            Ok(()) // inspect state without spending budget
+        }
+
+        fn perform_pre_trade_check(
+            &self,
+            _ctx: &PreTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _order: &Order,
+            _mutations: &mut Mutations,
+        ) -> Result<Option<PolicyPreTradeResult>, Rejects> {
+            Ok(None)
+        }
+
+        fn apply_execution_report(
+            &self,
+            _ctx: &PostTradeContext<<Sync as openpit::SyncMode>::StorageLockingPolicyFactory>,
+            _report: &ExecutionReport,
+        ) -> Option<openpit::PostTradeResult> {
+            None
+        }
+    }
+
     let engine = Engine::builder::<OrderOperation, PitExecutionReport, ()>()
         .no_sync()
         .pre_trade(MyCountingPolicy {

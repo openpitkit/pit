@@ -169,7 +169,7 @@ func buildSpotEngineSync(
 	fm Frontmatter, rows []Row,
 ) (*openpit.Engine, *MarketFeed, error) {
 	eb := openpit.NewEngineBuilder().NoSync()
-	service, err := eb.MarketData(marketdata.InfiniteTTL()).NoSync().Build()
+	service, err := eb.MarketData(marketdata.InfiniteTTL()).Build()
 	if err != nil {
 		return nil, nil, fmt.Errorf("build market data: %w", err)
 	}

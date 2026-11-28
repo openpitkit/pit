@@ -48,23 +48,6 @@ class PolicyReject:
     user_data: int = 0
 
 @dataclasses.dataclass(frozen=True)
-class PolicyDecision:
-    rejects: tuple[PolicyReject, ...] = ()
-    mutations: tuple[Mutation, ...] = ()
-
-    @classmethod
-    def accept(
-        cls,
-        mutations: collections.abc.Iterable[Mutation] = (),
-    ) -> PolicyDecision: ...
-    @classmethod
-    def reject(
-        cls,
-        rejects: collections.abc.Iterable[PolicyReject],
-        mutations: collections.abc.Iterable[Mutation] = (),
-    ) -> PolicyDecision: ...
-
-@dataclasses.dataclass(frozen=True)
 class PolicyPreTradeResult:
     rejects: tuple[PolicyReject, ...] = ()
     mutations: tuple[Mutation, ...] = ()
@@ -109,7 +92,7 @@ class Policy(abc.ABC):
         self,
         ctx: Context,
         order: Order,
-    ) -> PolicyPreTradeResult: ...
+    ) -> PolicyPreTradeResult | None: ...
     def apply_execution_report(
         self,
         ctx: PostTradeContext,

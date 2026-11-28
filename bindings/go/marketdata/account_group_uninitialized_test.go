@@ -222,12 +222,17 @@ func TestGetFailsWhenAccountGroupIsUninitialized(t *testing.T) {
 	if quote.Mark().IsSet() {
 		t.Fatal("Get() returned a default-bucket quote for an uninitialized account group")
 	}
-	if service.GetOptional(
+	result, err := service.GetOptional(
 		id,
 		account,
 		unset,
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
-	).IsSet() {
+	)
+	if !errors.Is(err, marketdata.ErrAccountGroupResolution) ||
+		!errors.Is(err, param.ErrUninitializedAccountGroupID) {
+		t.Fatalf("GetOptional() lost the uninitialized group error: %v", err)
+	}
+	if result.IsSet() {
 		t.Fatal("GetOptional() returned a quote for an uninitialized account group")
 	}
 
