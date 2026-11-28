@@ -2517,9 +2517,6 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
 {
     // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     // - Retune a Built-in Policy
-    // This mirror is intentionally wider than the wiki snippet: it adds the
-    // test harness (the fn -> Result wrapper and `order` helper) so the example
-    // runs. Keep this example in sync with the wiki.
     use std::time::Duration;
 
     use openpit::pretrade::policies::{
@@ -2530,10 +2527,7 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
 
     type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
 
-    // Harness helper: the AAPL/USD order from Getting Started.
-    fn order() -> OrderOperation {
-        aapl_usd_order("1", "100")
-    }
+    let order = aapl_usd_order("100", "185");
 
     // Register the rate-limit policy so the engine keeps a handle to its
     // settings cell; built-in policies are configurable by name.
@@ -2558,7 +2552,7 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
     // The generous limit of 5 admits the first three orders. `order` is the
     // AAPL/USD order built in Getting Started.
     for _ in 0..3 {
-        engine.execute_pre_trade(order())?.commit();
+        engine.execute_pre_trade(order.clone())?.commit();
     }
 
     // Tighten the broker limit to 2 at runtime, without rebuilding the engine.
@@ -2579,7 +2573,7 @@ fn example_wiki_dynamic_policy_reconfiguration_rate_limit() -> Result<(), Box<dy
     // The next order would have passed under the old limit of 5; the new limit
     // of 2 rejects it, proving the live policy reads the retuned value.
     let rejects = engine
-        .execute_pre_trade(order())
+        .execute_pre_trade(order)
         .err()
         .expect("order beyond the tightened limit must be rejected");
     assert_eq!(rejects[0].reason, "rate limit exceeded: broker barrier");
@@ -2591,11 +2585,7 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
 ) -> Result<(), Box<dyn std::error::Error>> {
     // Source: https://wiki.openpit.dev/Dynamic-Policy-Reconfiguration/
     // - Force-set Accumulated P&L
-    // This mirror is intentionally wider than the wiki snippet: it adds the
-    // test harness (the fn -> Result wrapper, the `order` helper, and the
-    // `account` binding) so the example runs. Keep this example in sync with
-    // the wiki.
-    use openpit::param::{AccountId, Asset, Pnl};
+    use openpit::param::{Asset, Pnl};
     use openpit::pretrade::policies::{
         PnlBoundsBrokerBarrier, PnlBoundsKillSwitchPolicy, PnlBoundsKillSwitchSettings,
     };
@@ -2604,11 +2594,7 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
 
     type Report = WithExecutionReportOperation<WithFinancialImpact<()>>;
 
-    // Harness: the AAPL/USD order from Getting Started and its account.
-    let account = AccountId::from_u64(99224416);
-    fn order() -> OrderOperation {
-        aapl_usd_order("1", "100")
-    }
+    let order = aapl_usd_order("100", "185");
 
     // Register the kill-switch policy so the engine keeps a handle to its
     // accumulator; built-in policies are configurable by name.
@@ -2629,7 +2615,8 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
 
     // With no P&L history the order passes against the lower bound of -100.
     // `order` is the AAPL/USD order built in Getting Started.
-    engine.execute_pre_trade(order())?.commit();
+    let account = order.account_id;
+    engine.execute_pre_trade(order.clone())?.commit();
 
     // Force-set the account's accumulated P&L to -150 USD, below the bound.
     // Built-in policies register under their own name
@@ -2645,7 +2632,7 @@ fn example_wiki_dynamic_policy_reconfiguration_set_account_pnl(
     // The next order for that account breaches the lower bound and is rejected;
     // the breach also latches an engine-level block on the account.
     let rejects = engine
-        .execute_pre_trade(order())
+        .execute_pre_trade(order)
         .err()
         .expect("order beyond the breached bound must be rejected");
     assert_eq!(
