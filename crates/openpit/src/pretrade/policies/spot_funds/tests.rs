@@ -1570,6 +1570,194 @@ fn buy_volume_without_price_or_mark_rejects_as_unsupported() {
 
 // ── Buy market + mark ─────────────────────────────────────────────────────
 
+fn reserve_market_buy_by_volume(
+    slip_bps: u16,
+    budget: &str,
+    lock_price: Price,
+    available: &str,
+    incoming: &str,
+) -> (TestPolicy, TestOrder, PreTradeLock) {
+    let acc = account(99224416);
+    let instrument = instr("BTC", "USD");
+    let policy = build_policy_with_market_data(instrument.clone(), px("32000"), slip_bps);
+    seed(&policy, acc, asset("USD"), "100000");
+    let order = make_order(
+        acc,
+        instrument,
+        Side::Buy,
+        TradeAmount::Volume(vol(budget)),
+        None,
+    );
+    let mut mutations = Mutations::with_capacity(2);
+    let result = pre_trade_full(&policy, &order, &mut mutations).expect("funded buy");
+    let _ = mutations.commit_all();
+    assert_eq!(result.lock_prices.as_slice(), &[lock_price]);
+    assert_balance(&policy, acc, "USD", available, budget);
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps(incoming));
+
+    let lock = PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, lock_price)]);
+    (policy, order, lock)
+}
+
+fn apply_market_buy_report(
+    policy: &TestPolicy,
+    order: &TestOrder,
+    lock: &PreTradeLock,
+    trade: Option<Trade>,
+    remainder: Quantity,
+    is_final: bool,
+) {
+    let report = make_report(
+        order.account_id,
+        order.instrument.clone(),
+        Side::Buy,
+        trade,
+        remainder,
+        is_final,
+        Some(lock.clone()),
+    );
+    assert!(report_blocks(policy, &report).is_empty());
+}
+
+/// Without slippage, a full fill at the mark spends exactly the hold.
+#[test]
+fn buy_market_volume_full_fill_without_slippage_spends_the_budget() {
+    let (policy, order, lock) =
+        reserve_market_buy_by_volume(0, "1000", px("32000"), "99000", "0.03125");
+    let acc = order.account_id;
+
+    let fill = Trade {
+        price: px("32000"),
+        quantity: qty("0.03125"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
+    assert_balance(&policy, acc, "USD", "99000", "0");
+    assert_balance(&policy, acc, "BTC", "0.03125", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
+/// Without slippage, half the budget stays held until cancellation.
+#[test]
+fn buy_market_volume_partial_fill_and_cancel_without_slippage_release_the_rest() {
+    let (policy, order, lock) =
+        reserve_market_buy_by_volume(0, "1000", px("32000"), "99000", "0.03125");
+    let acc = order.account_id;
+    let remainder = qty("0.015625");
+
+    let fill = Trade {
+        price: px("32000"),
+        quantity: qty("0.015625"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
+    assert_balance(&policy, acc, "USD", "99000", "500");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0.015625"));
+
+    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
+    assert_balance(&policy, acc, "USD", "99500", "0");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
+/// A fill at the mark exceeds the projected BTC quantity but drains only
+/// the USD held for the order.
+#[test]
+fn buy_market_volume_full_fill_at_mark_with_slippage_spends_the_budget() {
+    let (policy, order, lock) = reserve_market_buy_by_volume(
+        1500,
+        "1000",
+        px("36800"),
+        "99000",
+        "0.0271739130434782608695652174",
+    );
+    let acc = order.account_id;
+
+    let fill = Trade {
+        price: px("32000"),
+        quantity: qty("0.03125"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
+    assert_balance(&policy, acc, "USD", "99000", "0");
+    assert_balance(&policy, acc, "BTC", "0.03125", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
+/// Today the partial fill returns 75 USD to available. Holding the unspent
+/// budget as proposed below would change this first report's balances.
+/// Cancellation caps the rounded remainder's release at the 425 USD held.
+#[test]
+fn buy_market_volume_partial_fill_with_slippage_returns_the_price_improvement() {
+    let (policy, order, lock) = reserve_market_buy_by_volume(
+        1500,
+        "1000",
+        px("36800"),
+        "99000",
+        "0.0271739130434782608695652174",
+    );
+    let acc = order.account_id;
+    let remainder = qty("0.0115489130434782608695652174");
+
+    let fill = Trade {
+        price: px("32000"),
+        quantity: qty("0.015625"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
+    assert_balance(&policy, acc, "USD", "99075", "425");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(
+        incoming_of(&policy, acc, "BTC"),
+        ps("0.0115489130434782608695652174")
+    );
+
+    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
+    assert_balance(&policy, acc, "USD", "99500", "0");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
+/// A fill between mark and lock spends all 1150 USD. Consuming at the mark
+/// would leave 26.953125 USD held.
+#[test]
+fn buy_market_volume_full_fill_between_mark_and_lock_spends_the_budget() {
+    let (policy, order, lock) =
+        reserve_market_buy_by_volume(1500, "1150", px("36800"), "98850", "0.03125");
+    let acc = order.account_id;
+
+    let fill = Trade {
+        price: px("32768"),
+        quantity: qty("0.03509521484375"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), qty("0"), true);
+    assert_balance(&policy, acc, "USD", "98850", "0");
+    assert_balance(&policy, acc, "BTC", "0.03509521484375", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
+/// Proposed: keep the 75 USD improvement held until cancellation. This
+/// would also change the first report in the price improvement test above.
+#[test]
+#[ignore = "proposed contract: a buy by volume keeps its unspent budget held while open; today a fill consumes the lock price and returns the price improvement to available"]
+fn buy_market_volume_partial_fill_with_slippage_keeps_the_unspent_budget_held() {
+    let (policy, order, lock) =
+        reserve_market_buy_by_volume(1500, "1150", px("36800"), "98850", "0.03125");
+    let acc = order.account_id;
+    let remainder = qty("0.015625");
+
+    let fill = Trade {
+        price: px("32000"),
+        quantity: qty("0.015625"),
+    };
+    apply_market_buy_report(&policy, &order, &lock, Some(fill), remainder, false);
+    assert_balance(&policy, acc, "USD", "98850", "650");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0.015625"));
+
+    apply_market_buy_report(&policy, &order, &lock, None, remainder, true);
+    assert_balance(&policy, acc, "USD", "99500", "0");
+    assert_balance(&policy, acc, "BTC", "0.015625", "0");
+    assert_eq!(incoming_of(&policy, acc, "BTC"), ps("0"));
+}
+
 #[test]
 fn buy_market_with_mark_reserves_slippage_adjusted_amount() {
     let acc = account(99224416);
