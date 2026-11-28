@@ -762,16 +762,19 @@ func TestExclusiveBarriersStayOutOfObserverMetrics(t *testing.T) {
 		func() error { return nil }).Await(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	enqueued, dequeued, completed, _, _, _, _, _ := observer.counts()
 	err = async.Exclusive(exclusiveTestContext(t), func(context.Context, Driver) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterEnqueued, afterDequeued, afterCompleted, _, _, _, _, _ := observer.counts()
-	if afterEnqueued != enqueued || afterDequeued != dequeued || afterCompleted != completed {
+	// Await can return before OnComplete. Join the workers before counting.
+	if err := async.StopGraceful(exclusiveTestContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	enqueued, dequeued, completed, _, _, _, _, _ := observer.counts()
+	if enqueued != 1 || dequeued != 1 || completed != 1 {
 		t.Fatalf(
-			"observer saw a section: enqueue %d->%d, dequeue %d->%d, complete %d->%d",
-			enqueued, afterEnqueued, dequeued, afterDequeued, completed, afterCompleted,
+			"observer counts: enqueue %d, dequeue %d, complete %d; want one each",
+			enqueued, dequeued, completed,
 		)
 	}
 }
