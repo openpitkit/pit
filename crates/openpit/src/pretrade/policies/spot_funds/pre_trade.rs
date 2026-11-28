@@ -864,7 +864,7 @@ where
         let active_mutation = self.begin_holdings_mutation(account_id);
         let key = (account_id, asset.clone());
         let key_for_remove = key.clone();
-        let (new_holdings, was_new, pure_path) = self
+        let (new_holdings, before, was_new, pure_path) = self
             .holdings
             .with_mut_or_insert_prune_new_if_zero(key.clone(), Holdings::zero, |slot, is_new| {
                 let current = *slot;
@@ -878,7 +878,7 @@ where
                         .map_err(|err| reserve_hold_reject(Self::NAME, err, asset, held_amount))?
                 };
                 if pure_path {
-                    return Ok((current, is_new, true));
+                    return Ok((current, current, is_new, true));
                 }
 
                 held.reserve_incoming(incoming_amount)
@@ -905,7 +905,7 @@ where
                             marks,
                         )?;
                         *slot = new;
-                        Ok((new, is_new, false))
+                        Ok((new, current, is_new, false))
                     })
             })?;
         if pure_path {
@@ -923,6 +923,7 @@ where
             account_control,
             key,
             (held_amount, incoming_amount),
+            (before.held(), before.incoming()),
             active_mutation,
         );
 

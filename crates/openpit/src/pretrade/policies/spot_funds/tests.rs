@@ -4238,6 +4238,123 @@ fn fill_consume_exceeding_held_takes_the_rest_from_available_without_blocking() 
     assert_eq!(h.available(), ps("-1900"));
 }
 
+/// The outcome of a clamped drain reports what the slot moved, not what the
+/// report requested: a partly covered fill, an unreserved fill and an
+/// oversized final release each record the covered part on `held` and
+/// `incoming` and the rest on `balance`.
+#[test]
+fn clamped_drains_report_what_the_slot_moved() {
+    fn entry(result: &crate::pretrade::PostTradeResult, name: &str) -> crate::AccountOutcomeEntry {
+        result
+            .account_adjustments
+            .iter()
+            .find(|o| o.entry.asset == asset(name))
+            .unwrap_or_else(|| panic!("{name} entry must exist"))
+            .entry
+            .clone()
+    }
+    fn amount(value: Option<crate::OutcomeAmount>) -> Option<(PositionSize, PositionSize)> {
+        value.map(|v| (v.delta, v.absolute))
+    }
+    let lock = |price: &str| {
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px(price),
+        )]))
+    };
+    let aapl_usd = instr("AAPL", "USD");
+
+    // A buy of 5 reserves USD held 500 and AAPL incoming 5; the venue fills 10.
+    let acc = account(99224417);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("USD"), "1000");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &make_order(
+            acc,
+            aapl_usd.clone(),
+            Side::Buy,
+            TradeAmount::Quantity(qty("5")),
+            Some(px("100")),
+        ),
+        &mut mutations,
+    )
+    .expect("a funded buy must pass");
+    let _ = mutations.commit_all();
+    let fill = make_report(
+        acc,
+        aapl_usd.clone(),
+        Side::Buy,
+        Some(Trade {
+            price: px("100"),
+            quantity: qty("10"),
+        }),
+        qty("0"),
+        true,
+        lock("100"),
+    );
+    let result = run_report(&policy, &fill);
+    assert!(result.account_blocks.is_empty());
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.held), Some((ps("-500"), ps("0"))));
+    assert_eq!(amount(usd.balance), Some((ps("-500"), ps("0"))));
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.incoming), Some((ps("-5"), ps("0"))));
+    assert_eq!(amount(aapl.balance), Some((ps("10"), ps("10"))));
+
+    // A sell the engine never reserved moves only balances.
+    let acc = account(99224418);
+    let policy = build_policy(None, None);
+    let fill = make_report(
+        acc,
+        aapl_usd.clone(),
+        Side::Sell,
+        Some(Trade {
+            price: px("1"),
+            quantity: qty("10"),
+        }),
+        qty("0"),
+        true,
+        lock("1"),
+    );
+    let result = run_report(&policy, &fill);
+    assert!(result.account_blocks.is_empty());
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.held), None);
+    assert_eq!(amount(aapl.balance), Some((ps("-10"), ps("-10"))));
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.incoming), None);
+    assert_eq!(amount(usd.balance), Some((ps("10"), ps("10"))));
+
+    // A sell of 5 is reserved; the final report names 10 as the remainder.
+    let acc = account(99224419);
+    let policy = build_policy(None, None);
+    seed(&policy, acc, asset("AAPL"), "5");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &make_order(
+            acc,
+            aapl_usd.clone(),
+            Side::Sell,
+            TradeAmount::Quantity(qty("5")),
+            Some(px("1")),
+        ),
+        &mut mutations,
+    )
+    .expect("a covered sale must pass");
+    let _ = mutations.commit_all();
+    let cancel = make_report(acc, aapl_usd, Side::Sell, None, qty("10"), true, lock("1"));
+    let result = run_report(&policy, &cancel);
+    assert!(result.account_blocks.is_empty());
+    let aapl = entry(&result, "AAPL");
+    assert_eq!(amount(aapl.held), Some((ps("-5"), ps("0"))));
+    assert_eq!(amount(aapl.balance), Some((ps("5"), ps("5"))));
+    let usd = entry(&result, "USD");
+    assert_eq!(amount(usd.incoming), Some((ps("-5"), ps("0"))));
+}
+
 /// Overflow on the inflow side of an execution report must block
 /// the account via the kill-switch path.
 #[test]
@@ -4683,16 +4800,16 @@ fn buy_volume_zero_pre_trade_check_does_not_create_phantom_slot() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Regression: hold rollback must recreate a concurrently-pruned slot
+// Hold rollback over a concurrently-pruned slot
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn hold_rollback_restores_pruned_existing_entry() {
-    // Regression: a hold registers a delta-based rollback closure. If a
-    // concurrent adjustment drives the slot to zero (and the main path
-    // prunes it) between hold and rollback, the rollback must recreate
-    // the slot and release the held amount instead of silently doing
-    // nothing because the entry is absent.
+fn hold_rollback_after_zeroing_adjustment_takes_back_nothing() {
+    // A hold registers a delta-based rollback closure. A concurrent
+    // adjustment that zeroes the slot between hold and rollback is
+    // authoritative: the rollback takes back only what held still holds,
+    // which is nothing, so it neither writes a negative held nor resurrects
+    // the pruned slot.
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);
@@ -4733,17 +4850,11 @@ fn hold_rollback_restores_pruned_existing_entry() {
         "slot must be pruned after zero adjustment",
     );
 
-    // Now roll back the hold. The rollback uses delta semantics: it
-    // recreates the pruned slot from `Holdings::zero` and applies the
-    // inverse of the hold (release 200), so the released funds are not
-    // lost. The resulting `held=-200` reflects the concurrent zeroing
-    // that took precedence; what matters is that the slot exists again
-    // and the cumulative `available` shift was applied.
-    let _ = hold_mutations.rollback_all();
-
-    let restored = holdings_of(&policy, acc, &usd).expect("rollback must recreate the pruned slot");
-    assert_eq!(restored.available(), ps("200"));
-    assert_eq!(restored.held(), ps("-200"));
+    assert!(!hold_mutations.rollback_all().callback_failed());
+    assert!(
+        holdings_of(&policy, acc, &usd).is_none(),
+        "the rollback must leave the zeroed slot as the adjustment wrote it",
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

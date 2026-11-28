@@ -396,6 +396,20 @@ where
         if amount.is_zero() {
             return Ok(());
         }
+        // The leg's aggregate is checked before the slot moves, so an
+        // unrepresentable outcome never leaves a fee applied that the outcome
+        // does not report.
+        let leg = deltas.fee_leg_mut(&fee.currency, underlying_asset, settlement_asset);
+        let balance_delta = leg.balance_delta.checked_add(amount).map_err(|_| {
+            arithmetic_overflow_account_block(
+                Self::NAME,
+                format!(
+                    "fee balance delta overflow: \
+                     currency {}, fee {}",
+                    fee.currency, fee.amount
+                ),
+            )
+        })?;
         let new_h = self
             .mutate_slot((account_id, fee.currency.clone()), |h| {
                 h.apply_fill_inflow(amount)
@@ -411,16 +425,7 @@ where
                 )
             })?;
         let leg = deltas.fee_leg_mut(&fee.currency, underlying_asset, settlement_asset);
-        leg.balance_delta = leg.balance_delta.checked_add(amount).map_err(|_| {
-            arithmetic_overflow_account_block(
-                Self::NAME,
-                format!(
-                    "fee balance delta overflow: \
-                     currency {}, fee {}",
-                    fee.currency, fee.amount
-                ),
-            )
-        })?;
+        leg.balance_delta = balance_delta;
         leg.final_holdings = Some(new_h);
         Ok(())
     }
@@ -1841,10 +1846,11 @@ fn non_negative(value: PositionSize) -> PositionSize {
 /// Returns `min(requested, max(bucket, 0))`: the part of a non-negative
 /// `requested` drain that a reservation bucket (`held` or `incoming`) covers.
 ///
-/// Execution drains only the bucket's positive part, so a fill or release never
-/// drives the bucket negative; a negative bucket, written by an account
-/// adjustment, covers nothing and is left as recorded.
-fn covered_part(requested: PositionSize, bucket: PositionSize) -> PositionSize {
+/// Execution and the pre-trade hold rollback drain only the bucket's positive
+/// part, so a fill, a release or a rollback never drives the bucket negative; a
+/// negative bucket, written by an account adjustment, covers nothing and is
+/// left as recorded.
+pub(super) fn covered_part(requested: PositionSize, bucket: PositionSize) -> PositionSize {
     requested.min(non_negative(bucket))
 }
 

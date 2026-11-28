@@ -1495,7 +1495,8 @@ fn negative_held_from_adjustment_makes_the_short_projection_undefined() {
         configured.set_short_limit(account_id, asset("AAPL"), mode, Some(qty("10")));
         let engine = position_limit_engine(configured);
         // Position 0 recorded as available 1 and held -1. Taken at face value,
-        // an open sale of 10 would absorb the residual and settle at -11.
+        // sales of 10 and then 1 would both pass: the open sale of 10 absorbs
+        // the residual, and once both fill the position is -11.
         engine
             .apply_account_adjustment(
                 account_id,
@@ -1662,6 +1663,84 @@ fn over_fill_against_other_open_sales_is_the_documented_window() {
     assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
     // Only the caller's per-fill reserved portion would close this window.
     assert_balance(&policy, account_id, "AAPL", "-11", "0");
+}
+
+#[test]
+fn rollback_after_another_orders_over_fill_keeps_reservations_non_negative() {
+    let account_id = account(ACCOUNT);
+    let mut configured = settings(0);
+    configured.set_short_limit(account_id, asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    configured.set_position_limit(
+        account_id,
+        asset("AAPL"),
+        RuleMode::Reject,
+        Some(qty("100")),
+    );
+    let builder = engine_builder();
+    let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+
+    // Sell side: sale X is committed, sale A is held but not yet committed,
+    // and X fills 11 - one unit out of A's share of held.
+    adjust_slot(&policy, account_id, "AAPL", "21", "0", "0");
+    let mut committed = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut committed,
+    )
+    .expect("sale X stays within the depth");
+    let _ = committed.commit_all();
+    let mut pending = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "10", "1"),
+        &mut pending,
+    )
+    .expect("sale A stays within the depth");
+    assert_balance(&policy, account_id, "AAPL", "1", "20");
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Sell, "11", "1")).is_empty());
+    assert_balance(&policy, account_id, "AAPL", "1", "9");
+
+    // A's rollback takes back only the 9 still held: the slot ends clean and
+    // the next sale is judged by the projection, not as undefined.
+    let _ = pending.rollback_all();
+    assert_balance(&policy, account_id, "AAPL", "10", "0");
+    let mut mutations = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Sell, "20", "1"),
+        &mut mutations,
+    )
+    .expect("10 - 20 = -10 is at the depth");
+    let _ = mutations.rollback_all();
+    assert_balance(&policy, account_id, "AAPL", "10", "0");
+
+    // Buy side: the same interleaving drains incoming and settlement held.
+    adjust_slot(&policy, account_id, "AAPL", "0", "0", "0");
+    adjust_slot(&policy, account_id, "USD", "3000", "0", "0");
+    let mut committed = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Buy, "10", "100"),
+        &mut committed,
+    )
+    .expect("buy X is funded");
+    let _ = committed.commit_all();
+    let mut pending = Mutations::with_capacity(2);
+    pre_trade_check(
+        &policy,
+        &order(account_id, Side::Buy, "10", "100"),
+        &mut pending,
+    )
+    .expect("buy A is funded");
+    assert!(report_blocks(&policy, &aapl_fill(account_id, Side::Buy, "11", "100")).is_empty());
+    let _ = pending.rollback_all();
+    assert_balance(&policy, account_id, "USD", "1900", "0");
+    assert_balance(&policy, account_id, "AAPL", "11", "0");
+    let aapl = holdings_of(&policy, account_id, &asset("AAPL")).expect("AAPL slot must exist");
+    assert_eq!(aapl.incoming(), PositionSize::ZERO);
+    let buy = dry_run_check(&policy, &order(account_id, Side::Buy, "89", "1"));
+    assert!(buy.is_ok(), "11 + 89 = 100 is at the long bound");
 }
 
 #[test]

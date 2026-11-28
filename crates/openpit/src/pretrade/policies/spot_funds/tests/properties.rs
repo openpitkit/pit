@@ -107,6 +107,18 @@ enum Op {
     Cancel {
         order: Index,
     },
+    // An order checked and held, then another open order fills before the
+    // check is rolled back: the rollback takes back only what the fill left
+    // in the buckets.
+    HeldAcrossFill {
+        account_id: AccountId,
+        instrument: Instrument,
+        side: Side,
+        amount: TradeAmount,
+        price: Price,
+        fill: Index,
+        quantity: FillQuantity,
+    },
     FeeOnly {
         account_id: AccountId,
         instrument: Instrument,
@@ -260,7 +272,7 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
     };
     let fill = (
         any::<Index>(),
-        quantity,
+        quantity.clone(),
         trade_price,
         fill_fee,
         any::<bool>(),
@@ -272,6 +284,24 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
             fee,
             is_final,
         });
+    let held_across_fill = (subject(), amount(), order_price(), any::<Index>(), quantity)
+        .prop_filter(
+            "buy at a negative price",
+            move |((_, _, side), _, price, _, _)| {
+                !(no_negative_price_buys && *side == Side::Buy && *price < Price::ZERO)
+            },
+        )
+        .prop_map(
+            |((account_id, instrument, side), amount, price, fill, quantity)| Op::HeldAcrossFill {
+                account_id,
+                instrument,
+                side,
+                amount,
+                price,
+                fill,
+                quantity,
+            },
+        );
     let cancel = any::<Index>().prop_map(|order| Op::Cancel { order });
     let fee_only =
         (subject(), fee()).prop_map(|((account_id, instrument, side), fee)| Op::FeeOnly {
@@ -281,14 +311,20 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
             fee,
         });
     match profile {
-        Profile::ExactExecution => {
-            prop_oneof![4 => order, 2 => boundary, 4 => fill, 1 => cancel].boxed()
-        }
+        Profile::ExactExecution => prop_oneof![
+            4 => order,
+            2 => boundary,
+            4 => fill,
+            1 => cancel,
+            1 => held_across_fill,
+        ]
+        .boxed(),
         Profile::Arbitrary | Profile::WithinQuantity => prop_oneof![
             4 => order,
             2 => boundary,
             4 => fill,
             1 => cancel,
+            1 => held_across_fill,
             1 => fee_only,
         ]
         .boxed(),
@@ -594,6 +630,47 @@ impl Model {
             slot.available = slot.available.checked_add(step.held).expect("available");
             slot.held = slot.held.checked_sub(step.held).expect("held");
             slot.incoming = slot.incoming.checked_sub(step.incoming).expect("incoming");
+        }
+    }
+
+    // A pre-trade rollback of an admitted, uncommitted order: each step comes
+    // off its slot in reverse order, never below its floor - the field's
+    // value before that step when negative, zero otherwise. `before` holds
+    // the slots as they were before the order.
+    fn roll_back_hold(&mut self, order: &OpenOrder, before: &HashMap<Asset, Slot>) {
+        let (_, steps) = order_steps(order.side, &order.instrument, order.amount, order.lock)
+            .expect("an admitted order has steps");
+        let mut current = before.clone();
+        let mut floors = Vec::new();
+        for step in &steps {
+            if step.held.is_zero() && step.incoming.is_zero() {
+                continue;
+            }
+            let slot = current.entry(step.asset.clone()).or_insert(Slot::ZERO);
+            floors.push((
+                step,
+                slot.held.min(PositionSize::ZERO),
+                slot.incoming.min(PositionSize::ZERO),
+            ));
+            slot.held = slot.held.checked_add(step.held).expect("held");
+            slot.incoming = slot.incoming.checked_add(step.incoming).expect("incoming");
+        }
+        for (step, held_floor, incoming_floor) in floors.into_iter().rev() {
+            let slot = self
+                .slots
+                .entry((order.account_id, step.asset.clone()))
+                .or_insert(Slot::ZERO);
+            let above = |field: PositionSize, floor: PositionSize| {
+                field
+                    .checked_sub(floor)
+                    .expect("above floor")
+                    .max(PositionSize::ZERO)
+            };
+            let held = step.held.min(above(slot.held, held_floor));
+            let incoming = step.incoming.min(above(slot.incoming, incoming_floor));
+            slot.available = slot.available.checked_add(held).expect("available");
+            slot.held = slot.held.checked_sub(held).expect("held");
+            slot.incoming = slot.incoming.checked_sub(incoming).expect("incoming");
         }
     }
 
@@ -908,6 +985,29 @@ impl Runner {
                     self.cancel(order.index(self.model.open.len()), step)?;
                 }
             }
+            Op::HeldAcrossFill {
+                amount: TradeAmount::Volume(volume),
+                price,
+                ..
+            } if self.excludes(*volume, *price) => {}
+            Op::HeldAcrossFill {
+                account_id,
+                instrument,
+                side,
+                amount,
+                price,
+                fill,
+                quantity,
+            } => {
+                let order = make_order(
+                    *account_id,
+                    instrument.clone(),
+                    *side,
+                    *amount,
+                    Some(*price),
+                );
+                self.held_across_fill(&order, *fill, *quantity, step)?;
+            }
             Op::FeeOnly {
                 account_id,
                 instrument,
@@ -1146,6 +1246,58 @@ impl Runner {
         if !remainder.is_zero() {
             self.model.release(&open, remainder);
         }
+        Ok(())
+    }
+
+    // Holds a plainly admitted order, fills another open order at its lock
+    // price and only then rolls the hold back. Checks that end in a reject or
+    // a review are rolled back at once: `order` already compares them with
+    // the model.
+    fn held_across_fill(
+        &mut self,
+        order: &TestOrder,
+        fill: Index,
+        quantity: FillQuantity,
+        step: usize,
+    ) -> Result<(), TestCaseError> {
+        let mut mutations = Mutations::new();
+        let real = pre_trade_full(&self.policy, order, &mut mutations);
+        let admission = match self.model.admit(order) {
+            Ok(admission)
+                if real.is_ok() && admission.review.is_none() && !self.model.open.is_empty() =>
+            {
+                admission
+            }
+            _ => {
+                prop_assert!(
+                    !mutations.rollback_all().callback_failed(),
+                    "rollback failed at step {}",
+                    step
+                );
+                return Ok(());
+            }
+        };
+        let before: HashMap<Asset, Slot> = admission
+            .slots
+            .keys()
+            .map(|asset| {
+                let slot = self.model.slot(&(order.account_id, asset.clone()));
+                (asset.clone(), slot)
+            })
+            .collect();
+        for (asset, slot) in &admission.slots {
+            self.model
+                .slots
+                .insert((order.account_id, asset.clone()), *slot);
+        }
+        let index = fill.index(self.model.open.len());
+        self.fill(index, quantity, TradePrice::AtLock, None, true, step)?;
+        prop_assert!(
+            !mutations.rollback_all().callback_failed(),
+            "rollback failed at step {}",
+            step
+        );
+        self.model.roll_back_hold(&admission.order, &before);
         Ok(())
     }
 
@@ -1537,9 +1689,10 @@ proptest! {
     }
 
     // Sales, partial fills, cancels, covering buys, cash adjustments and AAPL
-    // adjustments that may leave a negative held residual. The model is the
-    // ledger rule itself: fills and releases drain only the positive part of
-    // held, and a negative held leaves the short projection undefined.
+    // adjustments that may leave a negative held residual, which leaves the
+    // short projection undefined. Fills here never exceed their order, so
+    // held always covers every drain; the sequence properties check the
+    // over-fill clamp against their model.
     #[test]
     fn short_limit_bounds_every_open_sale(
         depth in 0i64..=20,
@@ -1631,7 +1784,7 @@ proptest! {
                         final_report, Some(pre_trade_lock(px("1"))));
                     prop_assert!(report_blocks(&policy, &report).is_empty());
                     let drained = if cancel { open[i] } else { fill };
-                    held -= drained.min(held.max(0));
+                    held -= drained;
                     owned -= fill;
                     if final_report {
                         open.swap_remove(i);
