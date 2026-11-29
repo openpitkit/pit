@@ -1357,14 +1357,14 @@ TEST(AsyncEngineExclusive, BarriersStayOutOfObserverMetrics) {
                           : builder.Sharded(2).Build();
     ASSERT_TRUE(engine.Submit(kAccountA, [] {}).Await(kAwaitCap).has_value());
     const std::size_t enqueues = observer.Enqueues();
-    const std::size_t completes = observer.Completes();
     const std::size_t created = observer.Created();
     EXPECT_FALSE(
         engine.Exclusive([](MockDriver&) {}, kSectionTimeout).has_value());
+    // Await can return before the worker calls OnComplete for the submit.
+    ASSERT_TRUE(engine.StopGraceful(seconds(10)));
     EXPECT_EQ(observer.Enqueues(), enqueues);
-    EXPECT_EQ(observer.Completes(), completes);
+    EXPECT_EQ(observer.Completes(), 1u);
     EXPECT_EQ(observer.Created(), created);
-    EXPECT_TRUE(engine.StopGraceful(seconds(10)));
   }
 }
 
