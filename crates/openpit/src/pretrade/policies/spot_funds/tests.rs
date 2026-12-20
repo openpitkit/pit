@@ -6799,7 +6799,7 @@ fn partial_reservation_reject_rolls_back_the_completed_leg() {
 // Incoming projection: the acquiring leg's expected inflow is reserved into
 // the `incoming` bucket in parallel with the existing `held` outflow leg,
 // consumed on fills, released on cancels, reversed on rollback, and converges
-// to zero. `incoming` is purely informational and gates nothing.
+// to zero. `incoming` adds nothing to spendable funds.
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Reads an asset's `incoming` bucket, treating an absent slot as zero.
@@ -7239,11 +7239,11 @@ fn sell_reservation_rollback_restores_held_and_settlement_incoming() {
 }
 
 #[test]
-fn incoming_projection_does_not_gate_any_order() {
-    // `incoming` is purely informational: it is never part of spendable
-    // capacity. A buy of an asset the account already holds only as projected
-    // incoming must reuse that exact spendable budget and reject identically
-    // whether or not a prior projection inflated the incoming bucket.
+fn incoming_projection_adds_no_spendable_funds() {
+    // `incoming` is never part of spendable capacity. A buy of an asset the
+    // account already holds only as projected incoming must reuse that exact
+    // spendable budget and reject identically whether or not a prior projection
+    // inflated the incoming bucket.
     let acc = account(99224416);
     let aapl_usd = instr("AAPL", "USD");
     let policy = build_policy(None, None);

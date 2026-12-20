@@ -20,11 +20,11 @@
 //! A sale that takes a position below zero opens a short; its proceeds do not
 //! become spendable cash. They are held per `(account, shorted asset)` and per
 //! proceeds currency. A buy or settlement inflow releases a proportional
-//! share; other inflows empty the bucket when they close the short.
-//! The difference between the
-//! released share and the cover cost is the cover's gain or loss. An instrument
-//! whose underlying is its settlement asset pays in the asset it trades and
-//! holds no proceeds apart.
+//! share; other inflows empty the bucket when they close the short. The
+//! difference between the released share and the cover cost is the cover's gain
+//! or loss. An instrument whose underlying is its settlement asset pays in the
+//! asset it trades: its sale holds no proceeds apart, and its trades release a
+//! bucket only by closing the short.
 
 use std::collections::BTreeMap;
 

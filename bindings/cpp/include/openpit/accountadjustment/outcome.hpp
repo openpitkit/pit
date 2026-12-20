@@ -111,8 +111,8 @@ struct ShortProceedsOutcome {
 
 // Per-asset outcome an adjustment produced: the affected `asset` plus the
 // settled `balance`, `held`, `incoming`, realized PnL, average-entry-price and
-// short-sale proceeds amounts. Each amount is absent (empty optional) when its
-// C `is_set` flag is false.
+// short-sale proceeds amounts. An amount the operation does not report is
+// an empty optional.
 struct AccountOutcomeEntry {
   param::Asset asset;
   std::optional<OutcomeAmount> balance;
@@ -129,13 +129,15 @@ struct AccountOutcomeEntry {
   /// Account-currency average entry price after the adjustment.
   std::optional<param::Price> averageEntryPrice;
   /// Change of the short-sale proceeds held for this asset's open short; empty
-  /// when the operation left them unchanged. Proceeds of the part of a sale
-  /// that takes the position below zero are held apart from free funds and
-  /// released to them, in proportion to the covered quantity, when a buy
-  /// covers the short. When one operation changes the proceeds in several
-  /// currencies, the first currency is reported on this entry and each further
-  /// currency on an additional entry for the same asset that carries only this
-  /// field.
+  /// when the operation neither set nor changed them. Proceeds in another asset
+  /// from the part of a sale that takes the position below zero are held apart
+  /// from free funds and released to them, in proportion to the covered
+  /// quantity, when a buy or a settlement inflow of an instrument with distinct
+  /// assets covers the short. Any other inflow of an execution report,
+  /// including an own-asset trade, releases all of them when it closes the
+  /// short. When one operation changes the proceeds in several currencies, the
+  /// first currency is reported on this entry and each further currency on an
+  /// additional entry for the same asset that carries only this field.
   std::optional<ShortProceedsOutcome> shortProceeds;
 
   explicit AccountOutcomeEntry(param::Asset entryAsset)

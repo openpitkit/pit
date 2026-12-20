@@ -1641,21 +1641,26 @@ impl PyConfigurator {
     /// while the projected position stays at or above minus the depth; the
     /// depth also applies in track-only mode and never authorizes spending
     /// the quote asset. The proceeds of the part of a sale beyond inventory
-    /// are held apart from free funds until a buy covers the short; a cover
-    /// within the open short is never refused for funds, releases the held
+    /// are held apart from free funds until the short is covered or closed. A
+    /// buy needs no free funds for the part of the open short that the asset's
+    /// incoming amount does not already cover; its fill releases the held
     /// proceeds in proportion to the covered quantity and settles the rest of
     /// its cost in free funds, even below zero. While free funds in the
     /// settlement currency are negative, a new short sale fails with
-    /// ``ShortSaleRestriction`` in the order's limit mode. Each change of the
-    /// held proceeds is reported in ``AccountOutcomeEntry.short_proceeds``,
-    /// and ``AccountAdjustmentBalanceOperation.short_proceeds`` corrects them.
-    /// The mode defaults to ``RuleMode.REJECT``; explicit
-    /// ``None`` as the limit clears only that mode. A repeated key raises
-    /// ``PolicyConfigureError`` without applying any changes. A Reject breach
-    /// rejects with ``PositionLimitExceeded`` at Order scope; a review breach
-    /// adds a ``PositionLimitExceeded`` review mark with the depth's mode.
-    /// Clearing the last entry restores ordinary funds checks for the asset.
-    /// A change applies from the next order.
+    /// ``ShortSaleRestriction`` in the order's limit mode. The depth also
+    /// bounds an instrument settling in its own underlying asset, but its sale
+    /// adds no held proceeds and never fails with ``ShortSaleRestriction``, its
+    /// buy goes through the ordinary funds check, and its trades release
+    /// proceeds already held only by closing the short. Each change of the held
+    /// proceeds is reported in ``AccountOutcomeEntry.short_proceeds``, and
+    /// ``AccountAdjustmentBalanceOperation.short_proceeds`` corrects them. The
+    /// mode defaults to ``RuleMode.REJECT``; explicit ``None`` as the limit
+    /// clears only that mode. A repeated key raises ``PolicyConfigureError``
+    /// without applying any changes. A Reject breach rejects with
+    /// ``PositionLimitExceeded`` at Order scope; a review breach adds a
+    /// ``PositionLimitExceeded`` review mark with the depth's mode. Clearing
+    /// the last entry restores ordinary funds checks for the asset. A change
+    /// applies from the next order.
     ///
     /// ``position_limits`` pins, replaces, or clears a bound keyed by account,
     /// asset and rule mode. The mode defaults to ``RuleMode.REJECT``. Each

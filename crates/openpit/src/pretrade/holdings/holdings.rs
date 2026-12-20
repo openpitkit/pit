@@ -31,9 +31,10 @@ use super::error::{AdjustmentOverflowError, HoldError};
 /// not yet settled: a pre-trade reservation projects the acquiring leg's
 /// expected inflow into it ([`Holdings::reserve_incoming`]), a fill or cancel
 /// drains the consumed/released portion ([`Holdings::consume_incoming`]), and
-/// account adjustments may force it directly. `incoming` is purely
-/// informational: it is never part of spendable capacity and never gates a
-/// reservation (see [`Holdings::try_hold`]).
+/// account adjustments may force it directly. `incoming` is never part of
+/// spendable capacity (see [`Holdings::try_hold`]); it gates a reservation
+/// only through a position limit and, for an instrument settling in another
+/// asset, by shrinking the short a buy can cover without a funds check.
 ///
 /// `avg_entry_price` is the average entry price of the current net owned
 /// position (`available + held`), denominated in the account currency; it is
@@ -558,8 +559,8 @@ impl Holdings {
     /// inflow alongside the existing `held` outflow leg.
     ///
     /// Used by the pre-trade reserve path (a buy's base leg, a priced sell's
-    /// quote leg). `incoming` is purely informational and has no solvency gate,
-    /// so this never rejects on insufficiency - the only failure is
+    /// quote leg). Adding to `incoming` spends nothing and has no solvency
+    /// gate, so this never rejects on insufficiency - the only failure is
     /// decimal-range overflow, which the pre-trade caller maps to a reject.
     /// `available` and `held` are untouched, so spendable capacity is
     /// unchanged.

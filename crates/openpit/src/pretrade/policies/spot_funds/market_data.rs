@@ -675,7 +675,8 @@ impl SpotFundsSettings {
     /// Clearing the last short limit restores ordinary funds checks for
     /// sales. This setting never authorizes spending the quote asset: the
     /// proceeds of the part of a sale beyond inventory stay held until a
-    /// cover releases its share or another inflow closes the short; see
+    /// cover releases its share or another inflow closes the short. A sale of
+    /// an instrument settling in its own underlying asset holds none; see
     /// [`SpotFundsPolicy`](super::SpotFundsPolicy).
     pub fn set_short_limit(
         &mut self,

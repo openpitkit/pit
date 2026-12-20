@@ -189,10 +189,13 @@ type AccountOutcomeEntry struct {
 	// missing inputs may also prevent the operation from emitting an average.
 	AverageEntryPrice optional.Option[param.Price]
 	// ShortProceeds is the change of the short-sale proceeds held for this
-	// asset's open short in one currency; None when the operation left them
-	// unchanged. Proceeds of the part of a sale that takes the position below
-	// zero are held apart from free funds and released to them, in proportion
-	// to the covered quantity, when a buy covers the short. When one operation
+	// asset's open short in one currency; None when the operation neither set
+	// nor changed them. Proceeds in another asset from the part of a sale that
+	// takes the position below zero are held apart from free funds and
+	// released to them, in proportion to the covered quantity, when a buy or a
+	// settlement inflow of an instrument with distinct assets covers the
+	// short. Any other inflow of an execution report, including an own-asset
+	// trade, releases all of them when it closes the short. When one operation
 	// changes the proceeds in several currencies, the first currency is
 	// reported on this entry and each further currency on an additional entry
 	// for the same asset that carries only this field.

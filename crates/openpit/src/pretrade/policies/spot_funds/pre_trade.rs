@@ -266,8 +266,8 @@ where
     /// - `Sell`: underlying owed `q`; settlement owed `max(0, -p*q)`.
     ///
     /// In parallel with the `held` outflow legs the order projects the
-    /// acquiring leg's expected inflow into `incoming` (purely informational,
-    /// never gating): a buy projects `base_incoming = q` base units, a priced
+    /// acquiring leg's expected inflow into `incoming`, which adds nothing to
+    /// spendable funds: a buy projects `base_incoming = q` base units, a priced
     /// sell projects `settlement_incoming = max(0, p*q)` quote proceeds.
     ///
     /// The returned [`ReservationLegs::lock_price`] is the effective settlement
@@ -1034,7 +1034,7 @@ fn reserve_hold_reject(
 /// Builds the reservation outcome entry for one asset, populating only the
 /// fields the step actually moved: `balance` + `held` when it held, `incoming`
 /// when it projected an inflow. In this policy held and incoming never co-occur
-/// on the same asset, but the entry is built generically.
+/// in one step, but the entry is built generically.
 fn reservation_outcome_entry(
     asset: &Asset,
     held_amount: PositionSize,
@@ -1084,9 +1084,9 @@ fn reservation_outcome_entry(
 /// `base_incoming` and `settlement_incoming` project the expected inflow of the
 /// acquiring leg: a buy acquires base units (`base_incoming = q`), a priced
 /// sell acquires quote proceeds (`settlement_incoming = max(0, p*q)`). They
-/// never gate the order - `incoming` is informational. `lock_price` is the
-/// effective settlement price persisted for later `held` / `incoming`
-/// reconciliation (see [`SpotFundsPolicy::compute_reservation_legs`]).
+/// add nothing to spendable funds. `lock_price` is the effective settlement
+/// price persisted for later `held` / `incoming` reconciliation (see
+/// [`SpotFundsPolicy::compute_reservation_legs`]).
 pub(super) struct ReservationLegs {
     pub(super) underlying: PositionSize,
     pub(super) settlement: PositionSize,
@@ -1135,7 +1135,7 @@ impl ReservationLegs {
 
 /// One asset leg to reserve: its `held` outflow and `incoming` inflow amounts.
 ///
-/// In this policy a single asset never carries both a non-zero `held` and a
+/// In this policy a single step never carries both a non-zero `held` and a
 /// non-zero `incoming` at once (a buy's quote leg holds, its base leg projects
 /// incoming; a sell's underlying leg holds, its settlement leg either holds on
 /// a negative price or projects incoming on a non-negative price). The combined

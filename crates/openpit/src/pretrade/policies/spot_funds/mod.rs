@@ -404,23 +404,25 @@ fn release_account_pnl_lease<StorageFactory>(
 /// # Short sales
 ///
 /// A short limit (see [`SpotFundsSettings::set_short_limit`]) admits a sale
-/// beyond inventory. The proceeds of the part of a sale that takes the
-/// position below zero are held apart from free funds, per asset and
-/// settlement currency. A settlement inflow covers its asset's short in
-/// proportion to the inflow. Other inflows, including rebates and released
-/// proceeds, empty the bucket only when the asset is no longer short. A buy
-/// within the open short is never refused for funds: it releases the share of
-/// the held proceeds in proportion to the covered quantity, the last cover
-/// releasing the rest, and settles the difference between its cost and that
-/// share in free funds, even below zero. Only the part of a buy beyond the
-/// short needs free funds. While free funds in the settlement currency are
-/// negative, a new short sale fails with
+/// beyond inventory. The proceeds of the part of a sale that takes the position
+/// below zero are held apart from free funds, per asset and settlement
+/// currency. A settlement inflow covers its asset's short in proportion to the
+/// inflow. Other inflows, including rebates and released proceeds, empty the
+/// bucket only when the asset is no longer short. A buy needs no free funds for
+/// the part of the open short that the asset's `incoming` does not already
+/// cover; the rest goes through the ordinary funds check. Its fill releases the
+/// share of the held proceeds in proportion to the covered quantity, the last
+/// cover releasing the rest, and settles the difference between its cost and
+/// that share in free funds, even below zero. While free funds in the
+/// settlement currency are negative, a new short sale fails with
 /// [`crate::pretrade::RejectCode::ShortSaleRestriction`] in the order's limit
-/// mode. An instrument settling in its own underlying asset holds no proceeds
-/// apart; either leg can release an existing bucket when it closes the short.
-/// Released proceeds reach free cash after both legs, the fee and the final
-/// reservation release, following any further bucket releases to completion.
-/// A balance adjustment corrects the held proceeds through
+/// mode. The limit also bounds an instrument settling in its own underlying
+/// asset, but its sale adds no held proceeds and never fails with
+/// [`crate::pretrade::RejectCode::ShortSaleRestriction`], its buy goes through
+/// the ordinary funds check, and either leg releases an existing bucket only by
+/// closing the short. Released proceeds reach free cash after both legs, the
+/// fee and the final reservation release, following any further bucket releases
+/// to completion. A balance adjustment corrects the held proceeds through
 /// [`crate::AccountAdjustmentShortProceeds`]; it is rejected when it would
 /// leave proceeds held for an asset without an open short or make them
 /// negative. Every change of the held proceeds is reported in

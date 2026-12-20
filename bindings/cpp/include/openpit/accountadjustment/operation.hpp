@@ -37,10 +37,11 @@ namespace openpit::accountadjustment {
 /// Correction of the short-sale proceeds held for an open short, in one
 /// currency.
 ///
-/// The proceeds of the part of a sale that takes a position below zero are
-/// held apart from free funds until a buy covers the short. Only an asset with
-/// an open short may hold proceeds, and the resulting amount must not be
-/// negative; the engine rejects the adjustment otherwise.
+/// The proceeds in another asset from the part of a sale that takes a position
+/// below zero are held apart from free funds until the short is covered or
+/// closed. Only an asset with an open short may hold proceeds, and the
+/// resulting amount must not be negative; the engine rejects the adjustment
+/// otherwise.
 struct ShortProceeds {
   /// Currency the proceeds are held in.
   param::Asset currency;

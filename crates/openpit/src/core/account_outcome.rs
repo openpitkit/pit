@@ -161,18 +161,18 @@ pub struct AccountOutcomeEntry {
     /// omit the unchanged position halt until an explicit force-set re-arms it.
     pub average_entry_price: Option<Price>,
     /// Change of the short-sale proceeds held for this asset's open short in
-    /// one currency, or `None` when the operation left them unchanged.
+    /// one currency, or `None` when the operation neither set nor changed them.
     ///
-    /// Proceeds of the part of a sale that takes the position below zero are
-    /// held apart from free funds and released to them, in proportion to the
-    /// covered quantity, when a buy or a settlement inflow of an instrument
-    /// with distinct assets covers the short. Other inflows, including an
-    /// own-asset trade, release the whole bucket when they close the short.
-    /// The entry belongs to the shorted asset, including settlement, fee and
-    /// released-proceeds currencies. When one operation changes the proceeds
-    /// in several currencies, the first currency in currency order is
-    /// reported on this entry and each further currency on an additional
-    /// entry for the same asset that carries only this field.
+    /// Proceeds in another asset from the part of a sale that takes the
+    /// position below zero are held apart from free funds and released to them,
+    /// in proportion to the covered quantity, when a buy or a settlement inflow
+    /// of an instrument with distinct assets covers the short. Any other inflow
+    /// of an execution report, including an own-asset trade, releases all of
+    /// them when it closes the short. The entry belongs to the shorted asset,
+    /// including settlement, fee and released-proceeds currencies. When one
+    /// operation changes the proceeds in several currencies, the first currency
+    /// in currency order is reported on this entry and each further currency on
+    /// an additional entry for the same asset that carries only this field.
     pub short_proceeds: Option<ShortProceedsOutcome>,
 }
 

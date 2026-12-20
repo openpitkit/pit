@@ -2950,14 +2950,17 @@ struct OpenPitAccountOutcomeEntry {
     OpenPitParamPriceOptional average_entry_price;
     /**
      * Change of the short-sale proceeds held for this asset's open short in one
-     * currency; unset when the operation left them unchanged.
+     * currency; unset when the operation neither set nor changed them.
      *
-     * Proceeds of the part of a sale that takes the position below zero are
-     * held apart from free funds and released to them, in proportion to the
-     * covered quantity, when a buy covers the short. When one operation changes
-     * the proceeds in several currencies, the first currency is reported on
-     * this entry and each further currency on an additional entry for the same
-     * asset that carries only this field.
+     * Proceeds in another asset from the part of a sale that takes the position
+     * below zero are held apart from free funds and released to them, in
+     * proportion to the covered quantity, when a buy or a settlement inflow of
+     * an instrument with distinct assets covers the short. Any other inflow of
+     * an execution report, including an own-asset trade, releases all of them
+     * when it closes the short. When one operation changes the proceeds in
+     * several currencies, the first currency is reported on this entry and each
+     * further currency on an additional entry for the same asset that carries
+     * only this field.
      */
     OpenPitShortProceedsOutcomeOptional short_proceeds;
 };
