@@ -48,9 +48,6 @@ const (
 	// fallbackOverlapWindow is how long the caller-side fallback is watched
 	// while the worker still owns the native request.
 	fallbackOverlapWindow = 100 * time.Millisecond
-	// fallbackWorkerWait bounds the wait for the worker to reach the main
-	// stage so a regression fails instead of hanging the suite.
-	fallbackWorkerWait = 5 * time.Second
 
 	fallbackStressAccounts   = 4
 	fallbackStressIterations = 50
@@ -237,8 +234,8 @@ func testAsyncRequestSubmitFailureFallbackWaitsForRunningWorker(
 	execute := request.Execute(ctx)
 	select {
 	case <-policy.entered:
-	case <-time.After(fallbackWorkerWait):
-		t.Fatal("timeout waiting for the worker to enter the main stage")
+	case <-execute.Wait():
+		t.Fatal("Execute resolved without entering the main stage")
 	}
 
 	closed := make(chan error, 1)

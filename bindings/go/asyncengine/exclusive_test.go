@@ -238,10 +238,8 @@ func TestExclusiveCancelledBeforeEveryLaneStopsReleasesTheLanes(t *testing.T) {
 				// shard may carry the busy account too, so only Dynamic gives
 				// the other account a lane of its own.
 				other := param.NewAccountIDFromUint64(52)
-				awaitCtx, awaitCancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer awaitCancel()
 				if _, err := async.Submit(context.Background(), other, func() error { return nil }).
-					Await(awaitCtx); err != nil {
+					Await(context.Background()); err != nil {
 					t.Fatalf("other lane after a cancelled section: %v", err)
 				}
 			}
@@ -406,11 +404,8 @@ func TestExclusiveAbandonedSectionRunsPostponedReleasesBeforeTheLanes(t *testing
 			<-releaseGate
 		},
 	)
-	select {
-	case <-releaseStarted:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the abandoned section did not run its postponed release")
-	}
+	// The abandoned section runs its postponed release.
+	<-releaseStarted
 	// The lanes stay stopped while the release runs.
 	time.Sleep(50 * time.Millisecond)
 	if later.Done() {
@@ -469,11 +464,8 @@ func TestExclusiveHardStopKeepsAnAbortedLaneUntilTheSectionEnds(t *testing.T) {
 	)
 	stopped := make(chan error, 1)
 	go func() { stopped <- async.StopHard(exclusiveTestContext(t)) }()
-	select {
-	case <-releaseStarted:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the stopped section did not run its postponed release")
-	}
+	// The stopped section runs its postponed release.
+	<-releaseStarted
 	// The busy lane now reaches its barrier, which the hard stop aborts. The
 	// lane must stay held while the section still runs the release.
 	releaseBusy()
@@ -548,10 +540,8 @@ func TestExclusiveReleasesTheLanesWhenAPostponedReleasePanics(t *testing.T) {
 	if recovered != "fn failed" {
 		t.Fatalf("Exclusive() panic = %v, want fn's panic", recovered)
 	}
-	awaitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	if _, err := async.Submit(context.Background(), occupied, func() error { return nil }).
-		Await(awaitCtx); err != nil {
+		Await(context.Background()); err != nil {
 		t.Fatalf("lane after a panicking release: %v", err)
 	}
 }

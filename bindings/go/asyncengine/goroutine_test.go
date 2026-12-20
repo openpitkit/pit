@@ -28,37 +28,23 @@ import (
 // TestMain level is deliberately omitted. Parallel tests share the goroutine
 // namespace, so a baseline captured at TestMain startup includes goroutines
 // from unrelated parallel test goroutines, making the post-test delta
-// unreliable without a dependency like goleak. Instead, we apply a bounded
-// per-test check inside two representative sequential tests below, where
-// we control the engine lifecycle precisely.
+// unreliable without a dependency like goleak. Instead, we apply a per-test
+// check inside two representative sequential tests below, where we control the
+// engine lifecycle precisely.
 
-// assertNoGoroutineLeak checks that the goroutine count returns to at most
-// baseline+tolerance within a bounded retry window. It is applied to tests that
-// create and fully stop an engine, where we can reason about which goroutines
-// should have exited. The tolerance of 2 accounts for runtime/GC goroutines
-// that may come and go.
+// assertNoGoroutineLeak waits until the goroutine count returns to at most
+// baseline+tolerance. It is applied to tests that create and fully stop an
+// engine, where we can reason about which goroutines should have exited. The
+// tolerance of 2 accounts for runtime/GC goroutines that may come and go.
+//
+// The wait has no bound of its own: a leaked goroutine keeps it going until the
+// go test timeout, whose goroutine dump names the leak.
 //
 // This helper intentionally uses no external dependency.
-func assertNoGoroutineLeak(t *testing.T, baseline int) {
-	t.Helper()
+func assertNoGoroutineLeak(baseline int) {
 	const tolerance = 2
-	const retryInterval = 10 * time.Millisecond
-	const maxRetries = 50 // 500ms total
-
-	for i := 0; i < maxRetries; i++ {
-		current := runtime.NumGoroutine()
-		if current <= baseline+tolerance {
-			return
-		}
-		<-time.After(retryInterval)
-	}
-	// Final measurement after retries.
-	current := runtime.NumGoroutine()
-	if current > baseline+tolerance {
-		t.Errorf(
-			"goroutine leak: baseline=%d, current=%d (delta=%d > tolerance=%d)",
-			baseline, current, current-baseline, tolerance,
-		)
+	for runtime.NumGoroutine() > baseline+tolerance {
+		runtime.Gosched()
 	}
 }
 
@@ -89,7 +75,7 @@ func TestAsyncEngineShardedGoroutineCleanup(t *testing.T) {
 		t.Fatalf("StopGraceful() error = %v", err)
 	}
 
-	assertNoGoroutineLeak(t, baseline)
+	assertNoGoroutineLeak(baseline)
 }
 
 // TestAsyncEngineDynamicGoroutineCleanup verifies that all worker goroutines
@@ -124,5 +110,5 @@ func TestAsyncEngineDynamicGoroutineCleanup(t *testing.T) {
 		t.Fatalf("StopGraceful() error = %v", err)
 	}
 
-	assertNoGoroutineLeak(t, baseline)
+	assertNoGoroutineLeak(baseline)
 }

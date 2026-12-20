@@ -25,7 +25,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	openpit "go.openpit.dev/openpit"
 	"go.openpit.dev/openpit/accountadjustment"
@@ -282,13 +281,9 @@ func TestChainCheckOrderVerdictOutlivesHook(t *testing.T) {
 				}
 				return nil
 			})
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), 5*time.Second,
-			)
-			defer cancel()
 			if _, err := chain.Run(
 				context.Background(), engine,
-			).Await(waitCtx); err != nil {
+			).Await(context.Background()); err != nil {
 				t.Fatalf("chain Await() error = %v", err)
 			}
 			if !laterChecked {
@@ -562,40 +557,27 @@ func TestChainSerializesEscapedResultReadsWithFinalization(t *testing.T) {
 	})
 
 	f := chain.Run(context.Background(), engine)
-	select {
-	case err := <-inHookReads:
-		if err != nil {
-			t.Errorf("escaped result in-hook Lock() error = %v, want nil", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("escaped result reader did not finish its in-hook reads")
-	}
+	// The hook returns only after the reader has published its in-hook reads, so
+	// a chain that succeeded leaves them in the channel.
 	if _, err := f.Await(context.Background()); err != nil {
 		t.Fatalf("chain Await() error = %v", err)
 	}
-	stopReader()
-	select {
-	case err := <-racingRead:
-		if err != nil {
-			t.Errorf(
-				"escaped result Lock() across finalization error = %v, "+
-					"want nil or ErrChainResultUnavailable",
-				err,
-			)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("escaped result reader did not report finalization reads")
+	if err := <-inHookReads; err != nil {
+		t.Errorf("escaped result in-hook Lock() error = %v, want nil", err)
 	}
-	select {
-	case err := <-finalRead:
-		if !errors.Is(err, asyncengine.ErrChainResultUnavailable) {
-			t.Errorf(
-				"escaped result final Lock() error = %v, want ErrChainResultUnavailable",
-				err,
-			)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("escaped result reader did not finish")
+	stopReader()
+	if err := <-racingRead; err != nil {
+		t.Errorf(
+			"escaped result Lock() across finalization error = %v, "+
+				"want nil or ErrChainResultUnavailable",
+			err,
+		)
+	}
+	if err := <-finalRead; !errors.Is(err, asyncengine.ErrChainResultUnavailable) {
+		t.Errorf(
+			"escaped result final Lock() error = %v, want ErrChainResultUnavailable",
+			err,
+		)
 	}
 }
 

@@ -15,13 +15,18 @@
 #
 # Please see https://openpit.dev and the OWNERS file for details.
 
-# Upper bounds on measured wall-clock time in tests.
+# Upper bounds on wall-clock time in tests: on a measured duration (Python, C++)
+# and on the wait for an event (Go, Rust).
 #
 # Wall time includes every pause the scheduler gives the process, so on a loaded
-# machine the bound fails while the code under test is correct. Lower bounds and
-# deadline loops do not have this problem and are not reported. Neither is a
-# literal span taken from the clock: `now() - 1s` is a time point in the past.
-# Symbolic propagation resolves a variable to the clock difference it holds.
+# machine the bound fails while the code under test is correct. Lower bounds do
+# not have this problem and are not reported. Neither is a literal span taken
+# from the clock: `now() - 1s` is a time point in the past. Symbolic propagation
+# resolves a variable to the clock difference it holds.
+#
+# A wait is reported when its expiry fails the test. In Go this includes the
+# deadline loop, in Python and C++ it does not. A probe that expects no event
+# until its timer fires is correct and is not reported.
 rules:
   - id: wall-clock-upper-bound-python
     message: >-
@@ -117,3 +122,108 @@ rules:
       \b(?<![.>:])(?<name>\w+)\s*[={][\s(]*(?&difference)[^;]*+;
       (?:(?!(?&end))(?&code) | (?&block) | \{)*+
       \K(?&bound)
+
+  - id: wall-clock-wait-bound-go
+    message: >-
+      A test must not fail because an event did not arrive within a wall-clock
+      bound: a loaded machine breaks it. Wait for the event without a bound and
+      let the go test timeout report a hang.
+    severity: ERROR
+    languages: [go]
+    options:
+      # Off, or `t.Log(err.Error())` would match `$T.Error(...)`.
+      implicit_deep_exprstmt: false
+    paths:
+      include: ["*_test.go"]
+      exclude: [/checks/semgrep/tests/**]
+    pattern-either:
+      - patterns:
+          # The header of a select arm that fails the test in its own body. The
+          # body is told by its gofmt indentation: in a structural pattern `...`
+          # also reaches the nested blocks, where a probe checks its result.
+          # Only a test handle fails the test, `t` or a field such as `d.t`: a
+          # logger has an `Error` method too.
+          - pattern-regex: |
+              (?xm)
+              ^(\t+)case\ (?:[\w.]+(?:,\ [\w.]+)?\ :?=\ )?<-.*
+              (?:\(\n(?:\1\t.*\n)+?\1\).*)?
+              (?=
+                \n(?:(?:\1\t.*)?\n)*?
+                \1\t(?:\w+\.)*t\.(?:Fatalf?|Errorf?|FailNow)\(
+              )
+          - pattern-either:
+              - pattern: <-time.After(...)
+              - pattern: <-time.NewTimer(...).C
+              - patterns:
+                  - pattern-inside: |
+                      $CHANNEL := time.After(...)
+                      ...
+                  - pattern: <-$CHANNEL
+              - patterns:
+                  - pattern-inside: |
+                      $CHANNEL := time.NewTimer(...).C
+                      ...
+                  - pattern: <-$CHANNEL
+              - patterns:
+                  - pattern-inside: |
+                      $TIMER := time.NewTimer(...)
+                      ...
+                  - pattern: <-$TIMER.C
+      - patterns:
+          - pattern-either:
+              # In both forms the failure is in the body of the `if` itself:
+              # unlike `...`, an ellipsis metavariable does not reach the nested
+              # blocks, where a probe checks its result.
+              - pattern: |
+                  if time.Now().After($DEADLINE) {
+                    $...BEFORE
+                    $T.$FAIL(...)
+                    $...AFTER
+                  }
+              # The same condition in both places: with the opposite one the
+              # test fails when the event does arrive, which is a probe.
+              - pattern: |
+                  for !$READY && time.Now().Before($DEADLINE) { ... }
+                  if !$READY {
+                    $...BEFORE
+                    $T.$FAIL(...)
+                    $...AFTER
+                  }
+          - metavariable-regex:
+              metavariable: $FAIL
+              regex: ^(Fatalf?|Errorf?|FailNow)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(\w+\.)*t$
+
+  - id: wall-clock-wait-bound-rust
+    message: >-
+      A test must not fail because a message did not arrive within a wall-clock
+      bound: a loaded machine breaks it. Wait with recv() and let the nextest
+      timeout report a hang.
+    severity: ERROR
+    # Use the regex engine: inside a macro the pinned Rust parser misses
+    # `assert_eq!(rx.recv_timeout(..).unwrap(), 1)` and matches
+    # `assert!(rx.recv_timeout(..).is_ok() == false)`.
+    languages: [regex]
+    paths:
+      include: ["/crates/**/*.rs"]
+      exclude: [/checks/semgrep/tests/**]
+    pattern-regex: |
+      (?x)
+      (?(DEFINE)
+        (?<inert>(?>
+          //[^\r\n]*+ | /\*(?s:.*?)\*/
+          | \br(?<hashes>\#*)"(?s:.*?)"\k<hashes>
+          | "(?:\\(?s:.)|[^"\\])*+" | '(?:\\.[^']*+|[^'\\])'
+        ))
+        (?<parens>\((?:[^()]|(?&parens))*+\))
+        (?<wait>(?:\b[\w.]+\s*)?\.recv_timeout(?&parens)\s*)
+      )
+      (?&inert)(*SKIP)(*F)
+      |
+      (?&wait)\.(?:expect\(|unwrap\(\))
+      |
+      \bassert!\(\s*(?&wait)\.is_ok\(\)\s*[,)]
+      |
+      \bassert_eq!\(\s*(?&wait)\.is_ok\(\)\s*,\s*true\s*[,)]

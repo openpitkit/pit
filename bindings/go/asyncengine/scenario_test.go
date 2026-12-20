@@ -752,13 +752,9 @@ func TestAsyncReservationAccessorsMatchReservationLifetime(t *testing.T) {
 		acceptingDriver: newAcceptingDriver(),
 		reservation:     inner,
 	})
-	waitCtx, cancel := context.WithTimeout(
-		context.Background(), chainStopTimeout,
-	)
-	defer cancel()
 	reservation, rejects, err := engine.ExecutePreTrade(
 		context.Background(), order,
-	).Await(waitCtx)
+	).Await(context.Background())
 	if err != nil {
 		t.Fatalf("ExecutePreTrade() error = %v", err)
 	}
@@ -774,7 +770,7 @@ func TestAsyncReservationAccessorsMatchReservationLifetime(t *testing.T) {
 	if _, err := reservation.AccountAdjustments(); err != nil {
 		t.Errorf("AccountAdjustments() error = %v, want nil", err)
 	}
-	if _, err := reservation.Close(context.Background()).Await(waitCtx); err != nil {
+	if _, err := reservation.Close(context.Background()).Await(context.Background()); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 	if _, err := reservation.Lock(); !errors.Is(err, pretrade.ErrReservationClosed) {
@@ -830,12 +826,8 @@ func TestAsyncReservationAccessorsFailDuringNativeFinalization(t *testing.T) {
 			reservation = newAsyncReservation(
 				inner, engine, param.NewAccountIDFromUint64(chainOrderAccountID),
 			)
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), chainStopTimeout,
-			)
-			defer cancel()
 			closeFuture := reservation.Close(context.Background())
-			if _, err := closeFuture.Await(waitCtx); err != nil {
+			if _, err := closeFuture.Await(context.Background()); err != nil {
 				t.Fatalf("Close() error = %v", err)
 			}
 			select {
@@ -847,8 +839,8 @@ func TestAsyncReservationAccessorsFailDuringNativeFinalization(t *testing.T) {
 						err,
 					)
 				}
-			case <-waitCtx.Done():
-				t.Fatal("native rollback callback did not finish its accessor")
+			default:
+				t.Fatal("Close resolved without running the native rollback callback")
 			}
 			if err := test.access(reservation); !errors.Is(
 				err, pretrade.ErrReservationClosed,
@@ -912,11 +904,7 @@ func TestAsyncDropCopyAccessorsFailDuringNativeFinalization(t *testing.T) {
 			operation = newAsyncDropCopyOperation(
 				inner, engine, param.NewAccountIDFromUint64(chainOrderAccountID),
 			)
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), chainStopTimeout,
-			)
-			defer cancel()
-			if _, err := operation.Close(context.Background()).Await(waitCtx); err != nil {
+			if _, err := operation.Close(context.Background()).Await(context.Background()); err != nil {
 				t.Fatalf("Close() error = %v", err)
 			}
 			select {
@@ -928,8 +916,8 @@ func TestAsyncDropCopyAccessorsFailDuringNativeFinalization(t *testing.T) {
 						err,
 					)
 				}
-			case <-waitCtx.Done():
-				t.Fatal("native rollback callback did not finish its accessor")
+			default:
+				t.Fatal("Close resolved without running the native rollback callback")
 			}
 			if err := test.access(operation); !errors.Is(
 				err, pretrade.ErrDropCopyOperationClosed,
@@ -999,42 +987,30 @@ func TestAsyncReservationReadDistinguishesFinalizingFromClosed(t *testing.T) {
 				engine,
 				param.NewAccountIDFromUint64(chainOrderAccountID),
 			)
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), chainStopTimeout,
-			)
-			defer cancel()
 			finalization := test.finalize(reservation)
 			select {
 			case <-finalizerEntered:
-			case <-waitCtx.Done():
-				t.Fatal("native finalization callback did not start")
+			case <-finalization.Wait():
+				t.Fatal("finalization resolved without its native callback")
 			}
-			readDone := make(chan error, 1)
-			go func() {
-				_, err := reservation.Lock()
-				readDone <- err
-			}()
-			select {
-			case err := <-readDone:
-				if !errors.Is(err, ErrFinalizationInProgress) {
-					t.Errorf(
-						"Lock() during finalization error = %v, "+
-							"want ErrFinalizationInProgress",
-						err,
-					)
-				}
-			case <-waitCtx.Done():
-				t.Fatal("Lock() blocked during native finalization")
+			if _, err := reservation.Lock(); !errors.Is(
+				err, ErrFinalizationInProgress,
+			) {
+				t.Errorf(
+					"Lock() during finalization error = %v, "+
+						"want ErrFinalizationInProgress",
+					err,
+				)
 			}
 			release()
-			if _, err := finalization.Await(waitCtx); err != nil {
+			if _, err := finalization.Await(context.Background()); err != nil {
 				t.Fatalf("%s error = %v", test.name, err)
 			}
 			if _, err := reservation.Lock(); err != nil {
 				t.Errorf("Lock() after %s error = %v, want nil", test.name, err)
 			}
 			if _, err := reservation.Close(context.Background()).Await(
-				waitCtx,
+				context.Background(),
 			); err != nil {
 				t.Fatalf("Close() error = %v", err)
 			}
@@ -1105,42 +1081,30 @@ func TestAsyncDropCopyReadDistinguishesFinalizingFromClosed(t *testing.T) {
 				engine,
 				param.NewAccountIDFromUint64(chainOrderAccountID),
 			)
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), chainStopTimeout,
-			)
-			defer cancel()
 			finalization := test.finalize(operation)
 			select {
 			case <-finalizerEntered:
-			case <-waitCtx.Done():
-				t.Fatal("native finalization callback did not start")
+			case <-finalization.Wait():
+				t.Fatal("finalization resolved without its native callback")
 			}
-			readDone := make(chan error, 1)
-			go func() {
-				_, err := operation.Lock()
-				readDone <- err
-			}()
-			select {
-			case err := <-readDone:
-				if !errors.Is(err, ErrFinalizationInProgress) {
-					t.Errorf(
-						"Lock() during finalization error = %v, "+
-							"want ErrFinalizationInProgress",
-						err,
-					)
-				}
-			case <-waitCtx.Done():
-				t.Fatal("Lock() blocked during native finalization")
+			if _, err := operation.Lock(); !errors.Is(
+				err, ErrFinalizationInProgress,
+			) {
+				t.Errorf(
+					"Lock() during finalization error = %v, "+
+						"want ErrFinalizationInProgress",
+					err,
+				)
 			}
 			release()
-			if _, err := finalization.Await(waitCtx); err != nil {
+			if _, err := finalization.Await(context.Background()); err != nil {
 				t.Fatalf("%s error = %v", test.name, err)
 			}
 			if _, err := operation.Lock(); err != nil {
 				t.Errorf("Lock() after %s error = %v, want nil", test.name, err)
 			}
 			if _, err := operation.Close(context.Background()).Await(
-				waitCtx,
+				context.Background(),
 			); err != nil {
 				t.Fatalf("Close() error = %v", err)
 			}
@@ -1222,8 +1186,6 @@ func assertAdmittedReadDelaysFinalization(
 		select {
 		case err := <-readDone:
 			t.Fatalf("read returned before admission with error %v", err)
-		case <-waitCtx.Done():
-			t.Fatalf("read admission never happened: %v", waitCtx.Err())
 		default:
 			runtime.Gosched()
 		}
@@ -1240,15 +1202,10 @@ func assertAdmittedReadDelaysFinalization(
 
 	methodMu.Unlock()
 	gateHeld = false
-	select {
-	case err := <-readDone:
-		if err != nil {
-			t.Errorf("admitted read error = %v, want nil", err)
-		}
-	case <-waitCtx.Done():
-		t.Errorf("admitted read did not finish: %v", waitCtx.Err())
+	if err := <-readDone; err != nil {
+		t.Errorf("admitted read error = %v, want nil", err)
 	}
-	if _, err := finalization.Await(waitCtx); err != nil {
+	if _, err := finalization.Await(context.Background()); err != nil {
 		t.Errorf("finalizer error = %v, want nil", err)
 	}
 }
@@ -1312,6 +1269,11 @@ func assertConcurrentFinalizersWithRacingReads(
 	waitCtx, cancel := context.WithTimeout(
 		context.Background(), chainStopTimeout,
 	)
+	defer cancel()
+	// The readers race the finalizers until those resolve, however long that
+	// takes, so the operation deadline in waitCtx does not end them.
+	readersCtx, cancelReaders := context.WithCancel(context.Background())
+	defer cancelReaders()
 
 	start := make(chan struct{})
 	const racingReadCount = 8
@@ -1321,17 +1283,6 @@ func assertConcurrentFinalizersWithRacingReads(
 		err  error
 	}
 	finalizerDone := make(chan finalizerResult, 3)
-	readersRemaining := racingReadCount
-	finalizersRemaining := 3
-	defer func() {
-		cancel()
-		for ; finalizersRemaining > 0; finalizersRemaining-- {
-			<-finalizerDone
-		}
-		for ; readersRemaining > 0; readersRemaining-- {
-			<-readerDone
-		}
-	}()
 
 	readLock := func() error {
 		_, err := lock()
@@ -1346,19 +1297,15 @@ func assertConcurrentFinalizersWithRacingReads(
 		read := reads[index%len(reads)]
 		go func(read func() error) {
 			defer func() { readerDone <- struct{}{} }()
-			select {
-			case <-start:
-				for {
-					select {
-					case <-waitCtx.Done():
-						return
-					default:
-					}
-					if errors.Is(read(), closedErr) {
-						return
-					}
+			<-start
+			for {
+				// The read comes first, so every reader reads at least once.
+				if errors.Is(read(), closedErr) {
+					return
 				}
-			case <-waitCtx.Done():
+				if readersCtx.Err() != nil {
+					return
+				}
 			}
 		}(read)
 	}
@@ -1377,7 +1324,7 @@ func assertConcurrentFinalizersWithRacingReads(
 				}
 				return
 			}
-			_, err := finalize(waitCtx).Await(waitCtx)
+			_, err := finalize(waitCtx).Await(context.Background())
 			finalizerDone <- finalizerResult{name: name, err: err}
 		}()
 	}
@@ -1387,26 +1334,16 @@ func assertConcurrentFinalizersWithRacingReads(
 	close(start)
 
 	for range 3 {
-		select {
-		case result := <-finalizerDone:
-			finalizersRemaining--
-			if result.err != nil {
-				t.Errorf("%s error = %v, want nil", result.name, result.err)
-			}
-		case <-waitCtx.Done():
-			t.Errorf("finalizers did not resolve: %v", waitCtx.Err())
-			return
+		if result := <-finalizerDone; result.err != nil {
+			t.Errorf("%s error = %v, want nil", result.name, result.err)
 		}
 	}
+	// Without the cancellation a resource left open, by a failed finalizer or a
+	// broken closed state, would keep the readers running and hang the drain.
+	cancelReaders()
 	// Racing reads are drained only to exercise paths under the race detector.
 	for range racingReadCount {
-		select {
-		case <-readerDone:
-			readersRemaining--
-		case <-waitCtx.Done():
-			t.Errorf("racing reads did not finish: %v", waitCtx.Err())
-			return
-		}
+		<-readerDone
 	}
 
 	assertClosed := func(name string, read func() error) {
@@ -1489,8 +1426,6 @@ func assertClosedReadRefusedBeforeAdmission(
 	methodMu.Lock()
 	readDone := make(chan error, 1)
 	go func() { readDone <- read() }()
-	deadline := time.NewTimer(chainStopTimeout)
-	defer deadline.Stop()
 	checkError := func(err error) {
 		if !errors.Is(err, closedErr) {
 			t.Errorf(
@@ -1533,12 +1468,6 @@ func assertClosedReadRefusedBeforeAdmission(
 				t.Errorf("%s readers = %d, want 0", resource, readerCount)
 			}
 			return
-		case <-deadline.C:
-			methodMu.Unlock()
-			t.Fatalf(
-				"%s read was not refused before admission",
-				resource,
-			)
 		default:
 			runtime.Gosched()
 		}
@@ -1548,13 +1477,9 @@ func assertClosedReadRefusedBeforeAdmission(
 func TestAsyncReservationStaysClosedAfterLaterCommit(t *testing.T) {
 	order := buildChainCheckOrder(t)
 	engine := newChainEngine(t, newAcceptingDriver())
-	waitCtx, cancel := context.WithTimeout(
-		context.Background(), chainStopTimeout,
-	)
-	defer cancel()
 	reservation, rejects, err := engine.ExecutePreTrade(
 		context.Background(), order,
-	).Await(waitCtx)
+	).Await(context.Background())
 	if err != nil {
 		t.Fatalf("ExecutePreTrade() error = %v", err)
 	}
@@ -1565,12 +1490,12 @@ func TestAsyncReservationStaysClosedAfterLaterCommit(t *testing.T) {
 		t.Fatal("ExecutePreTrade() reservation = nil, want non-nil")
 	}
 	if _, err := reservation.Close(context.Background()).Await(
-		waitCtx,
+		context.Background(),
 	); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 	if _, err := reservation.Commit(context.Background()).Await(
-		waitCtx,
+		context.Background(),
 	); err != nil {
 		t.Fatalf("Commit() after Close error = %v", err)
 	}
@@ -1591,13 +1516,9 @@ func TestAsyncReservationStaysClosedAfterLaterCommit(t *testing.T) {
 func TestAsyncDropCopyStaysClosedAfterLaterCommit(t *testing.T) {
 	order := buildChainCheckOrder(t)
 	engine := newChainEngine(t, newAcceptingDriver())
-	waitCtx, cancel := context.WithTimeout(
-		context.Background(), chainStopTimeout,
-	)
-	defer cancel()
 	operation, rejects, err := engine.ApplyDropCopy(
 		context.Background(), order,
-	).Await(waitCtx)
+	).Await(context.Background())
 	if err != nil {
 		t.Fatalf("ApplyDropCopy() error = %v", err)
 	}
@@ -1608,12 +1529,12 @@ func TestAsyncDropCopyStaysClosedAfterLaterCommit(t *testing.T) {
 		t.Fatal("ApplyDropCopy() operation = nil, want non-nil")
 	}
 	if _, err := operation.Close(context.Background()).Await(
-		waitCtx,
+		context.Background(),
 	); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 	if _, err := operation.Commit(context.Background()).Await(
-		waitCtx,
+		context.Background(),
 	); err != nil {
 		t.Fatalf("Commit() after Close error = %v", err)
 	}
@@ -1654,14 +1575,10 @@ func assertSecondReaderWaits(
 
 	secondDone := make(chan error, 1)
 	go func() { secondDone <- secondRead() }()
-	deadline := time.NewTimer(chainStopTimeout)
-	defer deadline.Stop()
 	for readerCount() != 2 {
 		select {
 		case err := <-secondDone:
 			t.Fatalf("second reader returned before admission wait with error %v", err)
-		case <-deadline.C:
-			t.Fatal("second reader was not admitted")
 		default:
 			runtime.Gosched()
 		}
@@ -1675,13 +1592,8 @@ func assertSecondReaderWaits(
 	methodMu.Unlock()
 	endRead()
 	released = true
-	select {
-	case err := <-secondDone:
-		if err != nil {
-			t.Fatalf("second reader error = %v", err)
-		}
-	case <-deadline.C:
-		t.Fatal("second reader did not resume")
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second reader error = %v", err)
 	}
 }
 
@@ -1707,9 +1619,7 @@ func TestAsyncReservationSerializesAdmittedReaders(t *testing.T) {
 			return err
 		},
 	)
-	waitCtx, cancel := context.WithTimeout(context.Background(), chainStopTimeout)
-	defer cancel()
-	if _, err := reservation.Close(context.Background()).Await(waitCtx); err != nil {
+	if _, err := reservation.Close(context.Background()).Await(context.Background()); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 }
@@ -1736,9 +1646,7 @@ func TestAsyncDropCopySerializesAdmittedReaders(t *testing.T) {
 			return err
 		},
 	)
-	waitCtx, cancel := context.WithTimeout(context.Background(), chainStopTimeout)
-	defer cancel()
-	if _, err := operation.Close(context.Background()).Await(waitCtx); err != nil {
+	if _, err := operation.Close(context.Background()).Await(context.Background()); err != nil {
 		t.Fatalf("Close() error = %v", err)
 	}
 }
@@ -2210,19 +2118,15 @@ func TestChainRejectsInvalidDriverResults(t *testing.T) {
 			if test.accepted {
 				select {
 				case <-cleanupEntered:
-				case <-time.After(chainStopTimeout):
-					t.Fatal("malformed accepted result cleanup did not start")
+				case <-chainFuture.Wait():
+					t.Fatal("chain future resolved without native handle cleanup")
 				}
 				if chainFuture.Done() {
 					t.Fatal("chain future resolved before native handle cleanup")
 				}
 				releaseCleanup()
 			}
-			waitCtx, cancel := context.WithTimeout(
-				context.Background(), chainStopTimeout,
-			)
-			defer cancel()
-			outcome, err := chainFuture.Await(waitCtx)
+			outcome, err := chainFuture.Await(context.Background())
 			assertChainRetryUnsafe(t, err, outcome, ErrDriverResult)
 			if test.withError {
 				if !errors.Is(err, driverErr) {
@@ -2576,41 +2480,28 @@ func TestChainInvalidatesEscapedOperationResultConcurrently(t *testing.T) {
 				})
 			}
 			f := chain.Run(context.Background(), engine)
-			select {
-			case err := <-inHookReads:
-				if err != nil {
-					t.Errorf("escaped result in-hook Lock() error = %v, want nil", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("escaped result reader did not finish its in-hook reads")
-			}
+			// The hook returns only after the reader has published its in-hook
+			// reads, so a chain that succeeded leaves them in the channel.
 			if _, err := f.Await(context.Background()); err != nil {
 				t.Fatalf("chain Await() error = %v", err)
 			}
-			stopReader()
-			select {
-			case err := <-racingReads:
-				if err != nil {
-					t.Errorf(
-						"escaped result Lock() across finalization error = %v, "+
-							"want nil or ErrChainResultUnavailable",
-						err,
-					)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("escaped result reader did not report its racing reads")
+			if err := <-inHookReads; err != nil {
+				t.Errorf("escaped result in-hook Lock() error = %v, want nil", err)
 			}
-			select {
-			case err := <-finalReads:
-				if !errors.Is(err, ErrChainResultUnavailable) {
-					t.Errorf(
-						"escaped result final Lock() error = %v, "+
-							"want ErrChainResultUnavailable",
-						err,
-					)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("escaped result reader did not finish")
+			stopReader()
+			if err := <-racingReads; err != nil {
+				t.Errorf(
+					"escaped result Lock() across finalization error = %v, "+
+						"want nil or ErrChainResultUnavailable",
+					err,
+				)
+			}
+			if err := <-finalReads; !errors.Is(err, ErrChainResultUnavailable) {
+				t.Errorf(
+					"escaped result final Lock() error = %v, "+
+						"want ErrChainResultUnavailable",
+					err,
+				)
 			}
 		})
 	}
@@ -3895,11 +3786,8 @@ func TestChainHardStopAbortDoesNotRunCallerCode(t *testing.T) {
 
 	hardStopDone := make(chan error, 1)
 	go func() { hardStopDone <- engine.StopHard(context.Background()) }()
-	deadline := time.Now().Add(5 * time.Second)
 	for !isStrategyHardStopped(engine.strategy) {
-		if time.Now().After(deadline) {
-			t.Fatal("timeout waiting for hard stop signal")
-		}
+		runtime.Gosched()
 	}
 	close(release)
 	if _, err := first.Await(context.Background()); err != nil {
@@ -4668,27 +4556,16 @@ func TestChainAwaitCancellationYieldsUnknownOutcomeWithoutAffectingTheChain(
 	defer releaseChain()
 	select {
 	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("chain did not reach its blocking Then hook")
+	case <-chainFuture.Wait():
+		t.Fatal("chain resolved without reaching its blocking Then hook")
 	}
 
 	waitCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	// Returning at once is the contract under test, so the wait that checks it
-	// cannot rely on it: an Await that stopped honouring its context would block
-	// here with the hook still parked and the deferred release not yet reached.
-	var outcome ChainOutcome
-	var err error
-	cancelled := make(chan struct{})
-	go func() {
-		defer close(cancelled)
-		outcome, err = chainFuture.Await(waitCtx)
-	}()
-	select {
-	case <-cancelled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Await() with a cancelled wait context did not return")
-	}
+	// Returning with the hook still parked is the contract under test: an Await
+	// that stopped honouring its context blocks here until the go test timeout,
+	// whose goroutine dump names this call.
+	outcome, err := chainFuture.Await(waitCtx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf(
 			"Await() with a cancelled wait context error = %v, want context.Canceled",
@@ -4711,18 +4588,7 @@ func TestChainAwaitCancellationYieldsUnknownOutcomeWithoutAffectingTheChain(
 	// this test exists for: the chain finishes and a second Await returns the
 	// outcome it produced.
 	releaseChain()
-	var finalOutcome ChainOutcome
-	var finalErr error
-	resolved := make(chan struct{})
-	go func() {
-		defer close(resolved)
-		finalOutcome, finalErr = chainFuture.Await(context.Background())
-	}()
-	select {
-	case <-resolved:
-	case <-time.After(5 * time.Second):
-		t.Fatal("chain did not resolve after its hook was released")
-	}
+	finalOutcome, finalErr := chainFuture.Await(context.Background())
 	if finalErr != nil {
 		t.Fatalf("chain Await() error = %v", finalErr)
 	}

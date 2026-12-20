@@ -390,8 +390,8 @@ func TestAdministrativeChainStepsReturnResultsAndSerializeTheirLane(t *testing.T
 			chainFuture := runAdministrativeChainCase(test, state, engine)
 			select {
 			case <-entered:
-			case <-time.After(chainStopTimeout):
-				t.Fatal("result hook was not reached")
+			case <-chainFuture.Wait():
+				t.Fatal("chain resolved without reaching its result hook")
 			}
 
 			competingRan := make(chan struct{}, 1)
@@ -577,9 +577,7 @@ func TestChainAccountAndGroupSourcesUseIndependentLanes(t *testing.T) {
 		account,
 		func(context.Context) (struct{}, error) { return struct{}{}, nil },
 	).Run(context.Background(), engine)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if _, err := second.Await(ctx); err != nil {
+	if _, err := second.Await(context.Background()); err != nil {
 		t.Fatalf("account Await() error = %v, want an independent lane", err)
 	}
 	close(releaseFirst)
@@ -617,9 +615,7 @@ func TestChainDistinctGroupSourcesUseIndependentLanes(t *testing.T) {
 		secondGroup,
 		func(context.Context) (struct{}, error) { return struct{}{}, nil },
 	).Run(context.Background(), engine)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if _, err := second.Await(ctx); err != nil {
+	if _, err := second.Await(context.Background()); err != nil {
 		t.Fatalf("second group Await() error = %v, want an independent lane", err)
 	}
 	close(releaseFirst)

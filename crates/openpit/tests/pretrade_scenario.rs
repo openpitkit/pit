@@ -97,7 +97,7 @@ fn integration_scenario_rate_limit_then_kill_switch() {
                 mode: openpit::pretrade::RuleMode::Reject,
                 limit: RateLimit {
                     max_orders: 1,
-                    window: Duration::from_millis(500),
+                    window: Duration::from_secs(3600),
                 },
             }],
             [],
@@ -131,7 +131,7 @@ fn integration_scenario_rate_limit_then_kill_switch() {
     );
     assert_eq!(
         rate_limit_reject.details,
-        "submitted 2 orders in 500ms window, max allowed: 1"
+        "submitted 2 orders in 3600s window, max allowed: 1"
     );
 
     let post_trade = engine.apply_execution_report(&execution_report_spx_usd("-600"));

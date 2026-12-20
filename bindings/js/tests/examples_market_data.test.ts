@@ -27,8 +27,7 @@
 //
 // Run `npm run build` first: these tests import the built package.
 // Imports are hoisted because TypeScript forbids in-body imports; everything
-// after the imports is the verbatim snippet body. The Market Data TTL example
-// uses a short asynchronous delay to advance past the 50 ms lifetime.
+// after the imports is the verbatim snippet body.
 
 import { describe, expect, it } from "vitest";
 
@@ -185,10 +184,13 @@ describe("Market-Data.md wiki examples", () => {
 });
 
 describe("Market-Data-TTL.md wiki examples", () => {
-  it("surfaces an expired quote with its stale snapshot", async () => {
+  it("surfaces an expired quote with its stale snapshot", () => {
     // Source: https://wiki.openpit.dev/Market-Data-TTL/ - Quote Freshness
-    // A 50 ms service-wide lifetime: getOrErr distinguishes expired quotes.
-    const service = Engine.builder().marketData(QuoteTtl.within(50)).build();
+    // A one-hour service-wide lifetime: getOrErr distinguishes expired quotes.
+    const hourMs = 3_600_000;
+    const service = Engine.builder()
+      .marketData(QuoteTtl.within(hourMs))
+      .build();
     const aaplId = service.register({
       underlyingAsset: "AAPL",
       settlementAsset: "USD",
@@ -210,8 +212,9 @@ describe("Market-Data-TTL.md wiki examples", () => {
     service.push(aaplId, { mark: "200" }, 0);
     const fresh = read();
 
-    // After the lifetime elapses, QuoteExpired preserves the stale snapshot.
-    await new Promise<void>((resolve) => setTimeout(resolve, 80));
+    // A quote already two hours old at its source is expired: QuoteExpired
+    // preserves the stale snapshot.
+    service.push(aaplId, { mark: "195" }, 2 * hourMs);
 
     let expiredMark: string | undefined;
     try {
@@ -230,13 +233,11 @@ describe("Market-Data-TTL.md wiki examples", () => {
 
     if (
       fresh.mark?.toString() !== "200" ||
-      expiredMark !== "200" ||
+      expiredMark !== "195" ||
       restored.mark?.toString() !== "205"
     ) {
       throw new Error("unexpected quote freshness result");
     }
-
-    expect(expiredMark).toBe("200");
   });
 });
 

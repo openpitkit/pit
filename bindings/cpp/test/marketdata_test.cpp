@@ -644,7 +644,7 @@ TEST(MarketDataService, DefaultGroupBucketServesEveryoneElse) {
 // TTL freshness
 
 TEST(MarketDataService, FiniteTtlExpiresQuote) {
-  // A 1 ns lifetime: the quote ages out effectively immediately.
+  // A 1 ns lifetime: a quote published 1 ns old has already reached it.
   md::Service service =
       md::Builder(md::QuoteTtl::Within(0, 1), md::SyncPolicy::None).Build();
   const md::InstrumentId id = Register(
@@ -653,11 +653,9 @@ TEST(MarketDataService, FiniteTtlExpiresQuote) {
   const AccountId account = AccountId::FromUint64(1);
 
   ASSERT_EQ(service.Push(id, md::Quote().WithMark(Price::FromString("200")),
-                         std::chrono::nanoseconds::zero()),
+                         std::chrono::nanoseconds(1)),
             md::RegisterStatus::Ok);
 
-  // After the (sub-nanosecond) lifetime elapses the quote reads as absent.
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
   const md::GetResult expired =
       service.Get(id, account, NoGroupInfo{},
                   md::QuoteResolution::AccountThenGroupThenDefault);
@@ -670,18 +668,49 @@ TEST(MarketDataService, FiniteTtlExpiresQuote) {
                          md::QuoteResolution::AccountThenGroupThenDefault)
                    .has_value());
 
-  // An infinite instrument-level override keeps the next quote visible.
+  // An infinite instrument-level override keeps the next quote visible even
+  // though its age is past the 1 ns service default.
   ASSERT_EQ(service.SetInstrumentTtl(id, md::QuoteTtl::Infinite()),
             md::RegisterStatus::Ok);
   ASSERT_EQ(service.Push(id, md::Quote().WithMark(Price::FromString("205")),
-                         std::chrono::nanoseconds::zero()),
+                         std::chrono::hours(1)),
             md::RegisterStatus::Ok);
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
   const std::optional<md::Quote> quote =
       service.Find(id, account, NoGroupInfo{},
                    md::QuoteResolution::AccountThenGroupThenDefault);
   ASSERT_TRUE(quote.has_value());
   EXPECT_EQ(quote->Mark()->ToString(), "205");
+}
+
+TEST(MarketDataService, SubSecondChronoTtlDoesNotExpireQuoteEarly) {
+  // Losing the sub-second part of the duration would leave a zero lifetime,
+  // under which the quote expires at once.
+  const std::chrono::milliseconds ttl(50);
+  md::Service service =
+      md::Builder(md::QuoteTtl::Within(ttl), md::SyncPolicy::None).Build();
+  const md::InstrumentId id = Register(
+      service, openpit::model::Instrument(::openpit::param::Asset("AAPL"),
+                                          ::openpit::param::Asset("USD")));
+  const AccountId account = AccountId::FromUint64(1);
+  const auto read = [&]() {
+    return service.Get(id, account, NoGroupInfo{},
+                       md::QuoteResolution::AccountThenGroupThenDefault);
+  };
+
+  const auto beforePush = std::chrono::steady_clock::now();
+  ASSERT_EQ(service.Push(id, md::Quote().WithMark(Price::FromString("200")),
+                         std::chrono::nanoseconds::zero()),
+            md::RegisterStatus::Ok);
+
+  md::GetResult result = read();
+  while (result.Found()) {
+    std::this_thread::yield();
+    result = read();
+  }
+  const auto elapsed = std::chrono::steady_clock::now() - beforePush;
+
+  EXPECT_EQ(result.status, md::GetStatus::QuoteExpired);
+  EXPECT_GE(elapsed, ttl);
 }
 
 TEST(MarketDataService, SetInstrumentTtlOnUnknownReportsUnknown) {

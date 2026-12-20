@@ -51,6 +51,8 @@ describe("QuoteExpired", () => {
     }).value;
     service.push(instrumentId, { mark: "200", bid: "199", ask: "201" }, 0);
 
+    // The source age is zero, so only time measured by the wasm clock expires
+    // the quote. The sleep is a minimum age: a longer pause keeps it expired.
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     let caught: unknown;
@@ -74,6 +76,41 @@ describe("QuoteExpired", () => {
     expect(expired.quote.mark?.equals(Price.fromString("200"))).toBe(true);
     expect(expired.quote.bid?.equals(Price.fromString("199"))).toBe(true);
     expect(expired.quote.ask?.equals(Price.fromString("201"))).toBe(true);
+  });
+
+  it("does not expire a quote before its TTL has elapsed", async () => {
+    const ttlMs = 50;
+    const service = Engine.builder().marketData(QuoteTtl.within(ttlMs)).build();
+    const instrumentId = service.register({
+      underlyingAsset: "AAPL",
+      settlementAsset: "USD",
+    }).value;
+
+    // Measured from before the push until after the expired read, so a pause
+    // anywhere only lengthens the measured time.
+    const beforePush = performance.now();
+    service.push(instrumentId, { mark: "200" }, 0);
+
+    let caught: unknown;
+    while (caught === undefined) {
+      // Yield between reads, so the test timeout can fire if the quote never
+      // expires.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      try {
+        service.getOrErr(
+          instrumentId,
+          1,
+          null,
+          "ACCOUNT_THEN_GROUP_THEN_DEFAULT",
+        );
+      } catch (error) {
+        caught = error;
+      }
+    }
+    const elapsedMs = performance.now() - beforePush;
+
+    expect(caught).toBeInstanceOf(QuoteExpired);
+    expect(elapsedMs).toBeGreaterThanOrEqual(ttlMs);
   });
 });
 

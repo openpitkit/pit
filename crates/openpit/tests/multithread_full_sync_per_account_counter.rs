@@ -16,7 +16,7 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
@@ -34,51 +34,13 @@ const TOTAL_THREADS: usize = 8;
 const PER_THREAD: usize = 1_000;
 
 struct StartBarrierPolicy {
-    barrier: Arc<TimedBarrier>,
+    barrier: Arc<Barrier>,
 }
 
 struct DecisionCountingRateLimitPolicy {
     inner: TestPolicy,
     accepted: Arc<AtomicUsize>,
     rejected: Arc<AtomicUsize>,
-}
-
-struct TimedBarrier {
-    arrivals: Mutex<usize>,
-    ready: Condvar,
-    participants: usize,
-}
-
-impl TimedBarrier {
-    fn new(participants: usize) -> Self {
-        Self {
-            arrivals: Mutex::new(0),
-            ready: Condvar::new(),
-            participants,
-        }
-    }
-
-    fn wait(&self) {
-        let mut arrivals = self
-            .arrivals
-            .lock()
-            .expect("barrier mutex must not be poisoned");
-        *arrivals += 1;
-        if *arrivals == self.participants {
-            self.ready.notify_all();
-            return;
-        }
-        let (arrivals, _) = self
-            .ready
-            .wait_timeout_while(arrivals, Duration::from_secs(5), |arrivals| {
-                *arrivals < self.participants
-            })
-            .expect("barrier mutex must not be poisoned");
-        assert_eq!(
-            *arrivals, self.participants,
-            "drop-copy start barrier timed out"
-        );
-    }
 }
 
 impl PreTradePolicy<OrderOperation, (), (), FullSync> for StartBarrierPolicy {
@@ -172,7 +134,7 @@ fn rate_limit_full_sync_per_account_counter_isolated_under_concurrent_load() {
             account_id: AccountId::from_u64(id),
             limit: RateLimit {
                 max_orders: PER_THREAD,
-                window: Duration::from_secs(60),
+                window: Duration::from_secs(3600),
             },
         })
         .collect();
@@ -231,7 +193,7 @@ fn concurrent_drop_copy_account_limit_decisions_are_exact() {
                     account_id,
                     limit: RateLimit {
                         max_orders: 1,
-                        window: Duration::from_secs(60),
+                        window: Duration::from_secs(3600),
                     },
                 }],
                 [],
@@ -245,7 +207,7 @@ fn concurrent_drop_copy_account_limit_decisions_are_exact() {
     let engine = Arc::new(
         builder
             .pre_trade(StartBarrierPolicy {
-                barrier: Arc::new(TimedBarrier::new(TOTAL_THREADS)),
+                barrier: Arc::new(Barrier::new(TOTAL_THREADS)),
             })
             .pre_trade(rate_limit)
             .build()

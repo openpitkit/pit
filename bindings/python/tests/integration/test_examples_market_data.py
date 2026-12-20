@@ -16,7 +16,6 @@
 # Please see https://openpit.dev and the OWNERS file for details.
 
 
-import time
 import types
 from datetime import timedelta
 
@@ -110,11 +109,11 @@ def test_example_wiki_market_data_replace_vs_patch() -> None:
 @pytest.mark.integration
 def test_example_wiki_market_data_finite_ttl_hides_stale_quote() -> None:
     # Source: https://wiki.openpit.dev/Market-Data-TTL/ - Quote Freshness
-    # A 50 ms service-wide lifetime: quotes older than that read as absent.
+    # A one-hour service-wide lifetime: quotes older than that read as absent.
     service = (
         openpit.Engine.builder()
         .no_sync()
-        .market_data(openpit.marketdata.QuoteTtl.within(timedelta(milliseconds=50)))
+        .market_data(openpit.marketdata.QuoteTtl.within(timedelta(hours=1)))
         .build()
     )
     aapl_id = service.register(openpit.Instrument("AAPL", "USD"))
@@ -133,8 +132,8 @@ def test_example_wiki_market_data_finite_ttl_hides_stale_quote() -> None:
     service.push(aapl_id, openpit.marketdata.Quote(mark="200"), timedelta())
     assert read() is not None
 
-    # After the lifetime elapses the quote reads as absent.
-    time.sleep(0.08)
+    # A quote already two hours old at its source reads as absent.
+    service.push(aapl_id, openpit.marketdata.Quote(mark="195"), timedelta(hours=2))
     assert read() is None
 
     # A fresh push restores visibility.

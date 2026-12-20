@@ -439,12 +439,8 @@ func TestAsyncDropCopyFinalizerAbortsOnHardStop(t *testing.T) {
 	go func() {
 		hardStopDone <- async.StopHard(context.Background())
 	}()
-	hardStopDeadline := time.Now().Add(5 * time.Second)
 	for !isStrategyHardStopped(async.strategy) {
-		if time.Now().After(hardStopDeadline) {
-			t.Fatal("timeout waiting for hard-stopped strategy")
-		}
-		time.Sleep(time.Microsecond)
+		runtime.Gosched()
 	}
 	close(release)
 	if err := <-hardStopDone; err != nil {
@@ -509,11 +505,9 @@ func TestAsyncReservationFinalizerSerializesSameAccountLane(t *testing.T) {
 		acceptingDriver: newAcceptingDriver(),
 		reservation:     inner,
 	})
-	waitCtx, cancel := context.WithTimeout(context.Background(), chainStopTimeout)
-	defer cancel()
 	reservation, rejects, err := engine.ExecutePreTrade(
 		context.Background(), order,
-	).Await(waitCtx)
+	).Await(context.Background())
 	if err != nil {
 		t.Fatalf("ExecutePreTrade() error = %v", err)
 	}
@@ -527,8 +521,8 @@ func TestAsyncReservationFinalizerSerializesSameAccountLane(t *testing.T) {
 	finalizer := reservation.RollbackAndClose(context.Background())
 	select {
 	case <-callbackEntered:
-	case <-waitCtx.Done():
-		t.Fatal("reservation rollback callback did not start")
+	case <-finalizer.Wait():
+		t.Fatal("RollbackAndClose resolved without its rollback callback")
 	}
 	competingRan := make(chan struct{})
 	competing := engine.Submit(
@@ -549,13 +543,13 @@ func TestAsyncReservationFinalizerSerializesSameAccountLane(t *testing.T) {
 	}
 
 	releaseCallback()
-	if _, err := finalizer.Await(waitCtx); err != nil {
+	if _, err := finalizer.Await(context.Background()); err != nil {
 		t.Fatalf("RollbackAndClose() error = %v", err)
 	}
-	if _, err := competing.Await(waitCtx); err != nil {
+	if _, err := competing.Await(context.Background()); err != nil {
 		t.Fatalf("same-account task error = %v", err)
 	}
-	if _, err := reservation.Close(context.Background()).Await(waitCtx); err != nil {
+	if _, err := reservation.Close(context.Background()).Await(context.Background()); err != nil {
 		t.Fatalf("Close() after RollbackAndClose error = %v", err)
 	}
 }
@@ -681,12 +675,8 @@ func TestAsyncEngineApplyAccountAdjustmentAbortPath(t *testing.T) {
 	go func() {
 		hardStopDone <- async.StopHard(context.Background())
 	}()
-	hardStopDeadline := time.Now().Add(5 * time.Second)
 	for !isStrategyHardStopped(async.strategy) {
-		if time.Now().After(hardStopDeadline) {
-			t.Fatal("timeout waiting for strategy to reach hard-stopped state")
-		}
-		<-tAfter1us()
+		runtime.Gosched()
 	}
 	close(gate)
 	if err := <-hardStopDone; err != nil {
@@ -711,14 +701,6 @@ func TestAsyncEngineApplyAccountAdjustmentAbortPath(t *testing.T) {
 	if got := atomic.LoadInt64(&driver.adjustmentCount); got != 0 {
 		t.Errorf("adjustmentCount = %d, want 0 on abort path", got)
 	}
-}
-
-// tAfter1us is a tiny helper to yield without a literal sleep in the
-// hard-stop spin loop above.
-func tAfter1us() <-chan struct{} {
-	ch := make(chan struct{})
-	go func() { close(ch) }()
-	return ch
 }
 
 // TestAsyncEngineApplyExecutionReportHappyPath asserts that

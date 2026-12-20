@@ -20,6 +20,7 @@ package asyncengine
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -265,19 +266,14 @@ func TestAsyncEngineObserverQueueRemovedDynamic(t *testing.T) {
 		t.Fatalf("f2 Await error = %v", err)
 	}
 
-	// Wait until both queues are past the idle window then drive cleanup.
-	deadline := time.Now().Add(5 * time.Second)
+	// Drive cleanup until both queues are past the idle window and retired.
 	for {
-		<-time.After(idleAfter)
 		strategy.cleanupIdle()
 		_, _, _, _, _, _, removed, _ := obs.counts()
 		if removed >= 2 {
 			break
 		}
-		if time.Now().After(deadline) {
-			_, _, _, _, _, _, removed, _ := obs.counts()
-			t.Fatalf("queueRemovedCount = %d, want >= 2 (deadline exceeded)", removed)
-		}
+		runtime.Gosched()
 	}
 
 	if err := async.StopGraceful(context.Background()); err != nil {
@@ -360,32 +356,35 @@ func TestAsyncEngineObserverSlowSubmitAndQueueFullBlocked(t *testing.T) {
 	// Second task fills the queue buffer.
 	f2 := async.StartPreTrade(context.Background(), buildTestOrder(t, 1))
 
-	// Third task: submit blocks on a full queue long enough for slow callbacks.
+	// Third task: submit blocks on a full queue until the gate opens, however
+	// long the slow callbacks take to arrive.
 	f3DoneCh := make(chan struct{})
 	go func() {
 		defer close(f3DoneCh)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*threshold)
-		defer cancel()
-		f := async.StartPreTrade(ctx, buildTestOrder(t, 1))
-		// Drain future; the outcome (cancelled or not) is not asserted here.
-		_, _, _ = f.Await(context.Background())
+		f := async.StartPreTrade(context.Background(), buildTestOrder(t, 1))
+		if _, _, err := f.Await(context.Background()); err != nil {
+			t.Errorf("f3 Await error = %v", err)
+		}
 	}()
 
-	// Wait for at least one slow callback with a bounded timeout.
-	deadline := time.Now().Add(5 * time.Second)
+	// Wait for at least one slow callback of each kind. The third task cannot
+	// finish while the gate is closed.
 	for {
 		_, _, _, slow, blocked, _, _, _ := obs.counts()
 		if slow >= 1 && blocked >= 1 {
 			break
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("timeout waiting for OnSlowSubmit/OnQueueFullBlocked callbacks")
+		select {
+		case <-f3DoneCh:
+			close(gate)
+			t.Fatal("f3 returned before the slow callbacks")
+		default:
+			runtime.Gosched()
 		}
-		<-time.After(threshold / 2)
 	}
 
 	// Release the worker; this unblocks f1, which lets f2 run, which lets f3
-	// either queue or time out.
+	// queue and run.
 	close(gate)
 	<-f3DoneCh
 	if _, _, err := f1.Await(context.Background()); err != nil {
@@ -537,12 +536,8 @@ func TestAsyncEngineObserverCompleteFiresForAbortedTasks(t *testing.T) {
 	go func() {
 		hardStopDone <- async.StopHard(context.Background())
 	}()
-	hardStopDeadline := time.Now().Add(5 * time.Second)
 	for !isStrategyHardStopped(async.strategy) {
-		if time.Now().After(hardStopDeadline) {
-			t.Fatal("timeout waiting for strategy to reach hard-stopped state")
-		}
-		<-time.After(time.Microsecond)
+		runtime.Gosched()
 	}
 	close(gate)
 	if err := <-hardStopDone; err != nil {
@@ -552,13 +547,11 @@ func TestAsyncEngineObserverCompleteFiresForAbortedTasks(t *testing.T) {
 		t.Fatalf("first Await error = %v", err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for _, p := range pending {
-		for !p.Done() {
-			if time.Now().After(deadline) {
-				t.Fatal("pending future never resolved")
-			}
-			<-time.After(time.Millisecond)
+	// StopHard returns after the workers exit, and a worker resolves the future
+	// of every task it aborts before it exits.
+	for i, p := range pending {
+		if !p.Done() {
+			t.Fatalf("pending future %d was not resolved after StopHard", i)
 		}
 	}
 

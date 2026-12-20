@@ -30,11 +30,9 @@
 
 #include <gtest/gtest.h>
 
-#include <cassert>
 #include <chrono>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 
 namespace {
 
@@ -56,17 +54,18 @@ struct NoGroupInfo {
 // Mirrors the "Quote Freshness" C++ snippet on the Market-Data-TTL wiki page.
 
 TEST(MarketDataTtlWiki, QuoteFreshnessFiniteTtlExpiresAndFreshPushRestores) {
-  // A 50 ms service-wide lifetime: quotes older than that read as absent.
-  md::Service service =
-      md::Builder(md::QuoteTtl::Within(std::chrono::milliseconds(50)),
-                  md::SyncPolicy::None)
-          .Build();
+  // A one-hour service-wide lifetime: quotes older than that read as absent.
+  md::Service service = md::Builder(md::QuoteTtl::Within(std::chrono::hours(1)),
+                                    md::SyncPolicy::None)
+                            .Build();
 
   const md::RegisterResult registration =
       service.Register(openpit::model::Instrument(
           ::openpit::param::Asset("AAPL"), ::openpit::param::Asset("USD")));
-  ASSERT_TRUE(registration.status == md::RegisterStatus::Ok);
-  ASSERT_TRUE(registration.instrumentId.has_value());
+  if (registration.status != md::RegisterStatus::Ok ||
+      !registration.instrumentId.has_value()) {
+    throw std::runtime_error("instrument registration failed");
+  }
   const md::InstrumentId aaplId = registration.instrumentId.value();
 
   const AccountId accountId = AccountId::FromUint64(1);
@@ -81,11 +80,19 @@ TEST(MarketDataTtlWiki, QuoteFreshnessFiniteTtlExpiresAndFreshPushRestores) {
       md::RegisterStatus::Ok) {
     throw std::runtime_error("quote publication failed");
   }
-  ASSERT_TRUE(read().has_value());
+  if (!read().has_value()) {
+    throw std::runtime_error("quote must be present right after push");
+  }
 
-  // After the lifetime elapses the quote reads as absent.
-  std::this_thread::sleep_for(std::chrono::milliseconds(80));
-  ASSERT_TRUE(!read().has_value());
+  // A quote already two hours old at its source reads as absent.
+  if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("195")),
+                   std::chrono::hours(2)) != md::RegisterStatus::Ok) {
+    throw std::runtime_error("quote publication failed");
+  }
+  if (read().has_value()) {
+    throw std::runtime_error(
+        "quote must be absent once its age exceeds the TTL");
+  }
 
   // A fresh push restores visibility.
   if (service.Push(aaplId, md::Quote().WithMark(Price::FromString("205")),
@@ -94,8 +101,12 @@ TEST(MarketDataTtlWiki, QuoteFreshnessFiniteTtlExpiresAndFreshPushRestores) {
     throw std::runtime_error("quote publication failed");
   }
   const std::optional<md::Quote> quote = read();
-  ASSERT_TRUE(quote.has_value());
-  ASSERT_TRUE(quote->Mark()->ToString() == "205");
+  if (!quote.has_value()) {
+    throw std::runtime_error("quote must be present after fresh push");
+  }
+  if (quote->Mark()->ToString() != "205") {
+    throw std::runtime_error("unexpected mark after fresh push");
+  }
 }
 
 }  // namespace

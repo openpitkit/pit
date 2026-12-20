@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -53,10 +54,12 @@ type submitFailureCleanupOrderTask struct {
 
 func (t submitFailureCleanupOrderTask) run() { t.events <- t.event }
 
-func (t submitFailureCleanupOrderTask) abort(error) { t.events <- t.event }
+func (t submitFailureCleanupOrderTask) abort(error) { t.events <- "aborted " + t.event }
 
+// submitFailureCleanupRetryObserver records every event except lane creations,
+// which it hands to onQueueCreated instead.
 type submitFailureCleanupRetryObserver struct {
-	NoopObserver
+	recordingObserver
 	onQueueCreated func(param.AccountID)
 }
 
@@ -159,15 +162,13 @@ func TestWorkerRetiredLaneDoesNotAbandonQueuedCleanup(t *testing.T) {
 	}
 
 	b.signalStopOnce()
+	// The worker exits only after the cleanup it accepted, so by then the
+	// cleanup has either run or been abandoned.
+	<-q.done
 	select {
 	case <-cleanupRan:
-	case <-time.After(5 * time.Second):
+	default:
 		t.Fatal("retired lane abandoned the cleanup it had accepted")
-	}
-	select {
-	case <-q.done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not exit after draining its cleanup")
 	}
 	if b.enqueueSubmitFailureCleanup(q, accountRoutingKey(accountID), func() {}, true) {
 		t.Fatal("dead lane accepted cleanup that no worker can run")
@@ -201,35 +202,15 @@ func TestShardedMandatoryCleanupFencesOnlyItsRoutingKey(t *testing.T) {
 	cleanupRan := make(chan struct{})
 	s.scheduleSubmitFailureCleanup(accountRoutingKey(fenced), func() { close(cleanupRan) })
 
-	otherSubmit := make(chan error, 1)
-	go func() {
-		otherSubmit <- s.submit(
-			context.Background(), accountRoutingKey(other), submitFailureCleanupTestTask{},
-		)
-	}()
-	select {
-	case err := <-otherSubmit:
-		if err != nil {
-			t.Fatalf("unrelated account submit error = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		release()
-		t.Fatal("one account's cleanup fenced an unrelated account")
+	// One account's cleanup must not fence an unrelated account.
+	if err := s.submit(
+		context.Background(), accountRoutingKey(other), submitFailureCleanupTestTask{},
+	); err != nil {
+		t.Fatalf("unrelated account submit error = %v", err)
 	}
 
-	administrativeSubmit := make(chan struct{}, 1)
-	go func() {
-		_ = engine.Accounts().BlockGroup(
-			context.Background(), group, "reason",
-		)
-		administrativeSubmit <- struct{}{}
-	}()
-	select {
-	case <-administrativeSubmit:
-	case <-time.After(5 * time.Second):
-		release()
-		t.Fatal("account cleanup fenced an account-group operation with the same ID")
-	}
+	// Nor may it fence an account-group operation with the same ID.
+	_ = engine.Accounts().BlockGroup(context.Background(), group, "reason")
 
 	fencedSubmit := make(chan error, 1)
 	go func() {
@@ -252,23 +233,13 @@ func TestShardedMandatoryCleanupFencesOnlyItsRoutingKey(t *testing.T) {
 		)
 	}()
 	cancel()
-	select {
-	case err := <-cancelledSubmit:
-		if !errors.Is(err, context.Canceled) {
-			release()
-			t.Fatalf("fenced submit error = %v, want context.Canceled", err)
-		}
-	case <-time.After(5 * time.Second):
+	if err := <-cancelledSubmit; !errors.Is(err, context.Canceled) {
 		release()
-		t.Fatal("fenced producer ignored its cancelled context")
+		t.Fatalf("fenced submit error = %v, want context.Canceled", err)
 	}
 
 	release()
-	select {
-	case <-cleanupRan:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cleanup did not run after the account lane drained")
-	}
+	<-cleanupRan
 	if err := <-fencedSubmit; err != nil {
 		t.Fatalf("fenced submit error = %v", err)
 	}
@@ -337,8 +308,8 @@ func TestSubmitFailureCleanupHandoffRetainsLifecycleObligation(t *testing.T) {
 			}()
 			select {
 			case <-errorKnown:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for synchronous submit error")
+			case closeErr := <-closeDone:
+				t.Fatalf("Close finished without a submit error handoff: %v", closeErr)
 			}
 
 			stopDone := make(chan error, 1)
@@ -358,11 +329,7 @@ func TestSubmitFailureCleanupHandoffRetainsLifecycleObligation(t *testing.T) {
 			}
 
 			releaseHandoffGate()
-			select {
-			case <-cleanupStarted:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for mandatory cleanup to start")
-			}
+			<-cleanupStarted
 
 			var stopDuringCleanup bool
 			if !stopBeforeHandoff {
@@ -382,28 +349,20 @@ func TestSubmitFailureCleanupHandoffRetainsLifecycleObligation(t *testing.T) {
 			}
 
 			releaseCleanupGate()
-			select {
-			case closeErr := <-closeDone:
-				if !errors.Is(closeErr, context.Canceled) {
-					t.Errorf("Close Await error = %v, want context.Canceled", closeErr)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for Close cleanup")
+			if closeErr := <-closeDone; !errors.Is(closeErr, context.Canceled) {
+				t.Errorf("Close Await error = %v, want context.Canceled", closeErr)
 			}
 			if !stopBeforeHandoff && !stopDuringCleanup {
-				select {
-				case stopErr = <-stopDone:
-				case <-time.After(5 * time.Second):
-					t.Fatal("timeout waiting for stop")
-				}
+				stopErr = <-stopDone
 			}
 			if stopErr != nil {
 				t.Errorf("stop error = %v", stopErr)
 			}
+			// A successful stop releases the underlying engine before it returns.
 			select {
 			case <-underlyingStopped:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for stopUnderlying")
+			default:
+				t.Error("stop returned without running stopUnderlying")
 			}
 
 			if stopBeforeHandoff {
@@ -483,18 +442,14 @@ func TestDynamicQueueLimitFailureRetainsLifecycleObligation(t *testing.T) {
 			}()
 			select {
 			case <-errorKnown:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for QueueLimit error")
+			case err := <-submitDone:
+				t.Fatalf("submit finished without a QueueLimit error handoff: %v", err)
 			}
 
 			stopDone := make(chan error, 1)
 			go func() { stopDone <- test.stop(async, context.Background()) }()
-			stopSignalDeadline := time.Now().Add(5 * time.Second)
-			for !dynamic.isStopped() && time.Now().Before(stopSignalDeadline) {
+			for !dynamic.isStopped() {
 				runtime.Gosched()
-			}
-			if !dynamic.isStopped() {
-				t.Fatal("timeout waiting for QueueLimit stop signal")
 			}
 			var stopErr error
 			var stopBeforeHandoff bool
@@ -511,11 +466,7 @@ func TestDynamicQueueLimitFailureRetainsLifecycleObligation(t *testing.T) {
 			}
 
 			releaseHandoffGate()
-			select {
-			case <-cleanupStarted:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for QueueLimit cleanup")
-			}
+			<-cleanupStarted
 			var stopDuringCleanup bool
 			if !stopBeforeHandoff {
 				select {
@@ -534,28 +485,20 @@ func TestDynamicQueueLimitFailureRetainsLifecycleObligation(t *testing.T) {
 			}
 
 			releaseCleanupGate()
-			select {
-			case err := <-submitDone:
-				if !errors.Is(err, ErrQueueLimit) {
-					t.Errorf("submit error = %v, want ErrQueueLimit", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for QueueLimit submit")
+			if err := <-submitDone; !errors.Is(err, ErrQueueLimit) {
+				t.Errorf("submit error = %v, want ErrQueueLimit", err)
 			}
 			if !stopBeforeHandoff && !stopDuringCleanup {
-				select {
-				case stopErr = <-stopDone:
-				case <-time.After(5 * time.Second):
-					t.Fatal("timeout waiting for stop")
-				}
+				stopErr = <-stopDone
 			}
 			if stopErr != nil {
 				t.Errorf("stop error = %v", stopErr)
 			}
+			// A successful stop releases the underlying engine before it returns.
 			select {
 			case <-underlyingStopped:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for stopUnderlying")
+			default:
+				t.Error("stop returned without running stopUnderlying")
 			}
 
 			if stopBeforeHandoff {
@@ -630,10 +573,10 @@ func TestDynamicRetiredRetryRetainsLifecycleObligation(t *testing.T) {
 						observerErr <- errors.New("retry barrier was not installed")
 					}
 				}()
+				// A refused barrier is reported before barrierDone closes.
 				select {
 				case <-barrierHeld:
-				case <-time.After(5 * time.Second):
-					observerErr <- errors.New("timeout installing retry barrier")
+				case <-barrierDone:
 				}
 			}
 			dynamic = newDynamicStrategy(baseConfig{
@@ -680,11 +623,7 @@ func TestDynamicRetiredRetryRetainsLifecycleObligation(t *testing.T) {
 					},
 				)
 			}()
-			select {
-			case <-retired:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for first queue retirement")
-			}
+			<-retired
 			select {
 			case err := <-observerErr:
 				t.Fatal(err)
@@ -696,12 +635,8 @@ func TestDynamicRetiredRetryRetainsLifecycleObligation(t *testing.T) {
 
 			stopDone := make(chan error, 1)
 			go func() { stopDone <- test.stop(async, context.Background()) }()
-			stopSignalDeadline := time.Now().Add(5 * time.Second)
-			for !dynamic.isStopped() && time.Now().Before(stopSignalDeadline) {
+			for !dynamic.isStopped() {
 				runtime.Gosched()
-			}
-			if !dynamic.isStopped() {
-				t.Fatal("timeout waiting for retired-retry stop signal")
 			}
 			var stopErr error
 			var stopInRetryGap bool
@@ -722,25 +657,17 @@ func TestDynamicRetiredRetryRetainsLifecycleObligation(t *testing.T) {
 			// closed the barrier it installed.
 			select {
 			case <-errorKnown:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for terminal retry error")
+			case err := <-submitDone:
+				t.Fatalf("submit finished without a terminal error handoff: %v", err)
 			}
-			select {
-			case <-barrierDone:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for the barrier holder to return")
-			}
+			<-barrierDone
 			select {
 			case err := <-observerErr:
 				t.Fatal(err)
 			default:
 			}
 			releaseHandoffGate()
-			select {
-			case <-cleanupStarted:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for retired-retry cleanup")
-			}
+			<-cleanupStarted
 			var stopDuringCleanup bool
 			if !stopInRetryGap {
 				select {
@@ -759,28 +686,20 @@ func TestDynamicRetiredRetryRetainsLifecycleObligation(t *testing.T) {
 			}
 
 			releaseCleanupGate()
-			select {
-			case err := <-submitDone:
-				if !errors.Is(err, ErrStopped) {
-					t.Errorf("submit error = %v, want ErrStopped", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for retired-retry submit")
+			if err := <-submitDone; !errors.Is(err, ErrStopped) {
+				t.Errorf("submit error = %v, want ErrStopped", err)
 			}
 			if !stopInRetryGap && !stopDuringCleanup {
-				select {
-				case stopErr = <-stopDone:
-				case <-time.After(5 * time.Second):
-					t.Fatal("timeout waiting for stop")
-				}
+				stopErr = <-stopDone
 			}
 			if stopErr != nil {
 				t.Errorf("stop error = %v", stopErr)
 			}
+			// A successful stop releases the underlying engine before it returns.
 			select {
 			case <-underlyingStopped:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for stopUnderlying")
+			default:
+				t.Error("stop returned without running stopUnderlying")
 			}
 
 			if stopInRetryGap {
@@ -875,21 +794,12 @@ func TestSubmitFailureCleanupProducerHonorsStopDeadline(t *testing.T) {
 			}
 
 			var cleanupCalls atomic.Int64
-			cleanupQueued := make(chan struct{})
 			cleanupRan := make(chan struct{})
-			go func() {
-				s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
-					cleanupCalls.Add(1)
-					close(cleanupRan)
-				})
-				close(cleanupQueued)
-			}()
-			select {
-			case <-cleanupQueued:
-			case <-time.After(time.Second):
-				releaseWorker()
-				t.Fatal("full lane blocked the cleanup caller")
-			}
+			// A full lane must not block the cleanup caller.
+			s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
+				cleanupCalls.Add(1)
+				close(cleanupRan)
+			})
 			select {
 			case <-cleanupRan:
 				t.Fatal("cleanup overtook accepted account work")
@@ -900,18 +810,10 @@ func TestSubmitFailureCleanupProducerHonorsStopDeadline(t *testing.T) {
 				context.Background(), 50*time.Millisecond,
 			)
 			defer stopCancel()
-			stopDone := make(chan error, 1)
-			go func() { stopDone <- test.stop(s, stopCtx) }()
-			select {
-			case err := <-stopDone:
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf(
-						"first stop error = %v, want context.DeadlineExceeded", err,
-					)
-				}
-			case <-time.After(time.Second):
-				releaseWorker()
-				t.Fatal("stop ignored its deadline while cleanup held the gate")
+			if err := test.stop(s, stopCtx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf(
+					"first stop error = %v, want context.DeadlineExceeded", err,
+				)
 			}
 
 			releaseWorker()
@@ -924,8 +826,8 @@ func TestSubmitFailureCleanupProducerHonorsStopDeadline(t *testing.T) {
 			}
 			select {
 			case <-cleanupRan:
-			case <-time.After(5 * time.Second):
-				t.Fatal("timeout waiting for cleanup to run")
+			default:
+				t.Fatal("cleanup did not run before stop returned")
 			}
 			if got := cleanupCalls.Load(); got != 1 {
 				t.Fatalf("cleanup calls = %d, want 1", got)
@@ -994,8 +896,8 @@ func TestMandatoryCleanupIncludedInSuccessfulStop(t *testing.T) {
 			releaseWorkerOnce.Do(func() { close(releaseWorker) })
 			select {
 			case <-cleanupEntered:
-			case <-time.After(time.Second):
-				t.Fatal("mandatory cleanup did not start")
+			case err := <-stopDone:
+				t.Fatalf("stop returned without mandatory cleanup: %v", err)
 			}
 			select {
 			case err := <-stopDone:
@@ -1004,13 +906,8 @@ func TestMandatoryCleanupIncludedInSuccessfulStop(t *testing.T) {
 			case <-time.After(20 * time.Millisecond):
 			}
 			releaseCleanupOnce.Do(func() { close(releaseCleanup) })
-			select {
-			case err := <-stopDone:
-				if err != nil {
-					t.Fatalf("stopGraceful error = %v", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("stop did not finish after mandatory cleanup")
+			if err := <-stopDone; err != nil {
+				t.Fatalf("stopGraceful error = %v", err)
 			}
 		})
 	}
@@ -1092,18 +989,9 @@ func TestDynamicQueueLimitCleanupIncludedInStopFence(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 	release()
-	select {
-	case <-cleanupReturned:
-	case <-time.After(time.Second):
-		t.Fatal("QueueLimit cleanup caller did not return")
-	}
-	select {
-	case err := <-stopDone:
-		if err != nil {
-			t.Fatalf("stopGraceful error = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("stop did not finish after QueueLimit cleanup")
+	<-cleanupReturned
+	if err := <-stopDone; err != nil {
+		t.Fatalf("stopGraceful error = %v", err)
 	}
 }
 
@@ -1151,12 +1039,7 @@ func TestMandatoryCleanupIsNotOvertakenByLaterNormalSubmit(t *testing.T) {
 	}
 	positions := make(map[string]int, pairs*2)
 	for i := 0; i < pairs*2; i++ {
-		select {
-		case event := <-events:
-			positions[event] = i
-		case <-time.After(time.Second):
-			t.Fatal("timeout waiting for lane events")
-		}
+		positions[<-events] = i
 	}
 	for i := 0; i < pairs; i++ {
 		cleanupEvent := fmt.Sprintf("cleanup-%d", i)
@@ -1224,21 +1107,10 @@ func TestDynamicCleanupRunsAfterPartialStopWithoutRetry(t *testing.T) {
 	cleanupRan := make(chan struct{})
 	s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() { close(cleanupRan) })
 	releaseProducerOnce.Do(func() { close(releaseProducer) })
-	select {
-	case <-producerDone:
-	case <-time.After(time.Second):
-		releaseAll()
-		t.Fatal("registered producer did not finish")
-	}
+	<-producerDone
 	releaseWorkerOnce.Do(func() { close(releaseWorker) })
-	select {
-	case <-cleanupRan:
-	case <-time.After(time.Second):
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = s.stopHard(ctx)
-		t.Fatal("cleanup required a second stop to run")
-	}
+	// The cleanup must run without a second stop.
+	<-cleanupRan
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := s.stopHard(ctx); err != nil {
@@ -1278,7 +1150,7 @@ func testDynamicNoLaneCleanupIncludedInRetryStop(
 	const idleAfter = time.Nanosecond
 	s := newDynamicStrategy(
 		baseConfig{queueCapacity: 1},
-		dynamicConfig{idleCleanupAfter: idleAfter},
+		dynamicConfig{idleCleanupAfter: idleAfter, cleanupPeriod: time.Hour},
 	)
 	cleanupAccount := param.NewAccountIDFromUint64(1)
 	producerAccount := param.NewAccountIDFromUint64(2)
@@ -1293,13 +1165,13 @@ func testDynamicNoLaneCleanupIncludedInRetryStop(
 	}
 	<-cleanupLaneRan
 	cleanupQueue := submitFailureCleanupTestQueue(t, s, cleanupAccount)
-	time.Sleep(time.Millisecond)
-	s.cleanupIdle()
-	select {
-	case <-cleanupQueue.done:
-	case <-time.After(time.Second):
-		t.Fatal("cleanup account lane was not retired")
+	// The lane counts as busy until its worker has returned from the task, so a
+	// single scan can come too early.
+	for !cleanupQueue.closed.Load() {
+		s.cleanupIdle()
+		runtime.Gosched()
 	}
+	<-cleanupQueue.done
 	s.mu.RLock()
 	_, cleanupLaneLive := s.queues[accountRoutingKey(cleanupAccount)]
 	s.mu.RUnlock()
@@ -1381,18 +1253,9 @@ func testDynamicNoLaneCleanupIncludedInRetryStop(
 	}
 
 	releaseCleanupOnce.Do(func() { close(releaseCleanup) })
-	select {
-	case <-cleanupReturned:
-	case <-time.After(time.Second):
-		t.Fatal("no-lane cleanup did not return")
-	}
-	select {
-	case err := <-retryStopDone:
-		if err != nil {
-			t.Fatalf("retry stop error = %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("retry stop did not finish after no-lane cleanup")
+	<-cleanupReturned
+	if err := <-retryStopDone; err != nil {
+		t.Fatalf("retry stop error = %v", err)
 	}
 }
 
@@ -1400,7 +1263,11 @@ func TestDynamicCleanupWithoutLiveLaneDoesNotSerializeAccounts(t *testing.T) {
 	const idleAfter = time.Nanosecond
 	s := newDynamicStrategy(
 		baseConfig{queueCapacity: 1},
-		dynamicConfig{maxQueues: 1, idleCleanupAfter: idleAfter},
+		dynamicConfig{
+			maxQueues:        1,
+			idleCleanupAfter: idleAfter,
+			cleanupPeriod:    time.Hour,
+		},
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -1429,28 +1296,15 @@ func TestDynamicCleanupWithoutLiveLaneDoesNotSerializeAccounts(t *testing.T) {
 	}()
 	<-cleanupStarted
 
-	retired := make(chan struct{})
-	go func() {
-		s.cleanupIdle()
-		close(retired)
-	}()
-	select {
-	case <-retired:
-	case <-time.After(time.Second):
-		close(releaseCleanup)
-		t.Fatal("cleanup held the queue-map lock across native release")
-	}
+	// Cleanup must not hold the queue-map lock across native release.
+	s.cleanupIdle()
 
 	otherCleanupRan := make(chan struct{})
 	go s.scheduleSubmitFailureCleanup(accountRoutingKey(otherCleanupAccount), func() {
 		close(otherCleanupRan)
 	})
-	select {
-	case <-otherCleanupRan:
-	case <-time.After(time.Second):
-		close(releaseCleanup)
-		t.Fatal("one account cleanup serialized an unrelated account")
-	}
+	// One account cleanup must not serialize an unrelated account.
+	<-otherCleanupRan
 
 	sameAccountSubmit := make(chan error, 1)
 	go func() {
@@ -1466,18 +1320,9 @@ func TestDynamicCleanupWithoutLiveLaneDoesNotSerializeAccounts(t *testing.T) {
 	}
 
 	close(releaseCleanup)
-	select {
-	case <-cleanupReturned:
-	case <-time.After(time.Second):
-		t.Fatal("cleanup caller did not return")
-	}
-	select {
-	case err := <-sameAccountSubmit:
-		if !errors.Is(err, ErrQueueLimit) {
-			t.Fatalf("same-account submit error = %v, want ErrQueueLimit", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("same-account submit remained behind a released barrier")
+	<-cleanupReturned
+	if err := <-sameAccountSubmit; !errors.Is(err, ErrQueueLimit) {
+		t.Fatalf("same-account submit error = %v, want ErrQueueLimit", err)
 	}
 }
 
@@ -1513,19 +1358,10 @@ func TestDynamicCleanupAfterStoppedLaneReturnsBeforeBlockedWorker(t *testing.T) 
 	}
 
 	cleanupRan := make(chan struct{})
-	cleanupReturned := make(chan struct{})
-	go func() {
-		s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
-			close(cleanupRan)
-		})
-		close(cleanupReturned)
-	}()
-	select {
-	case <-cleanupReturned:
-	case <-time.After(time.Second):
-		release()
-		t.Fatal("stopped-lane cleanup caller waited for q.done")
-	}
+	// The stopped-lane cleanup caller must not wait for q.done.
+	s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
+		close(cleanupRan)
+	})
 	select {
 	case <-cleanupRan:
 		t.Fatal("cleanup overlapped the still-running account task")
@@ -1533,11 +1369,7 @@ func TestDynamicCleanupAfterStoppedLaneReturnsBeforeBlockedWorker(t *testing.T) 
 	}
 
 	release()
-	select {
-	case <-cleanupRan:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cleanup did not run after the account lane drained")
-	}
+	<-cleanupRan
 	finalCtx, finalCancel := context.WithTimeout(
 		context.Background(), 5*time.Second,
 	)
@@ -1579,7 +1411,10 @@ func TestDynamicStoppedLaneCleanupWaitsForRegisteredProducer(t *testing.T) {
 	if !s.beginSubmit() {
 		t.Fatal("beginSubmit refused producer before stop")
 	}
-	producerRan := make(chan struct{}, 1)
+	// One stream carries both events, so it records the order they ran in. It
+	// has room for a duplicate of each, so an extra event cannot block the
+	// worker and is still there to be counted after stop.
+	events := make(chan string, 4)
 	producerSent := make(chan error, 1)
 	go func() {
 		<-releaseProducer
@@ -1588,7 +1423,7 @@ func TestDynamicStoppedLaneCleanupWaitsForRegisteredProducer(t *testing.T) {
 			context.Background(),
 			q,
 			accountRoutingKey(accountID),
-			submitFailureCleanupTestTask{started: producerRan},
+			submitFailureCleanupOrderTask{event: "producer", events: events},
 			q.quit,
 		)
 		q.gate.RUnlock()
@@ -1602,53 +1437,34 @@ func TestDynamicStoppedLaneCleanupWaitsForRegisteredProducer(t *testing.T) {
 		defer cancel()
 		stopDone <- s.stopGraceful(ctx)
 	}()
-	deadline := time.Now().Add(time.Second)
-	for !s.isStopped() && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	for !s.isStopped() {
+		runtime.Gosched()
 	}
-	if !s.isStopped() {
-		releaseAll()
-		t.Fatal("strategy did not enter stopped state")
-	}
-	cleanupRan := make(chan struct{})
-	cleanupReturned := make(chan struct{})
-	go func() {
-		s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
-			close(cleanupRan)
-		})
-		close(cleanupReturned)
-	}()
-	select {
-	case <-cleanupReturned:
-	case <-time.After(time.Second):
-		releaseAll()
-		t.Fatal("cleanup caller waited for the registered producer")
-	}
+	// The cleanup caller must not wait for the registered producer.
+	s.scheduleSubmitFailureCleanup(accountRoutingKey(accountID), func() {
+		events <- "cleanup"
+	})
 
 	releaseProducerOnce.Do(func() { close(releaseProducer) })
-	select {
-	case err := <-producerSent:
-		if err != nil {
-			releaseAll()
-			t.Fatalf("registered producer send error = %v", err)
-		}
-	case <-time.After(time.Second):
+	if err := <-producerSent; err != nil {
 		releaseAll()
-		t.Fatal("registered producer did not finish")
+		t.Fatalf("registered producer send error = %v", err)
 	}
 	releaseWorkerOnce.Do(func() { close(releaseWorker) })
-	select {
-	case <-cleanupRan:
-		t.Fatal("cleanup overtook the registered producer")
-	case <-producerRan:
+	if event := <-events; event != "producer" {
+		t.Fatalf("first lane event = %q, want the registered producer", event)
 	}
-	select {
-	case <-cleanupRan:
-	case <-time.After(time.Second):
-		t.Fatal("cleanup did not run after registered producer")
+	if event := <-events; event != "cleanup" {
+		t.Fatalf("second lane event = %q, want the cleanup", event)
 	}
 	if err := <-stopDone; err != nil {
 		t.Fatalf("stopGraceful error = %v", err)
+	}
+	// A successful stop has waited for the worker, so no event is in flight.
+	select {
+	case event := <-events:
+		t.Fatalf("extra lane event = %q, want each event once", event)
+	default:
 	}
 }
 
@@ -1707,18 +1523,20 @@ func TestDynamicCleanupLoopRetiresIdleLane(t *testing.T) {
 
 	accountID := param.NewAccountIDFromUint64(1)
 	ran := make(chan struct{}, 1)
-	if err := s.submit(
-		ctx, accountRoutingKey(accountID), submitFailureCleanupTestTask{started: ran},
+	releaseTask := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseTask) })
+	defer release()
+	if err := s.submit(ctx, accountRoutingKey(accountID),
+		submitFailureCleanupTestTask{started: ran, release: releaseTask},
 	); err != nil {
 		t.Fatalf("submit error = %v", err)
 	}
 	<-ran
+	// The scan may retire the lane as soon as its task returns, so the task is
+	// held until the queue has been looked up.
 	q := submitFailureCleanupTestQueue(t, s, accountID)
-	select {
-	case <-q.done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the background scan never retired the idle lane")
-	}
+	release()
+	<-q.done
 	s.mu.RLock()
 	_, live := s.queues[accountRoutingKey(accountID)]
 	s.mu.RUnlock()
@@ -1754,27 +1572,33 @@ func TestDynamicSubmitFailureCleanupRetriesLaneRetiredByCleanupLoop(
 
 	accountID := param.NewAccountIDFromUint64(1)
 	started := make(chan struct{}, 1)
-	observerErr := make(chan error, 1)
+	// Each creation below reports at most one error, so neither can block.
+	observerErr := make(chan error, 2)
 	var created atomic.Int64
 	observer.onQueueCreated = func(createdAccount param.AccountID) {
 		switch created.Add(1) {
 		case 1:
-			s.mu.RLock()
-			retired := s.queues[accountRoutingKey(createdAccount)]
-			s.mu.RUnlock()
-			if retired == nil {
-				observerErr <- errors.New("created queue was not published")
-				return
-			}
-			select {
-			case <-retired.done:
-			case <-time.After(5 * time.Second):
-				observerErr <- errors.New("background scan kept the idle lane")
-				return
-			}
+			// The only worker started so far exits when the scan retires its
+			// lane, so the scan has to be running here.
+			s.workersWG.Wait()
 			// Take the scan out of the picture so the replacement lane, which
 			// is idle until the probe task lands on it, survives the retry.
+			// This joins the scan goroutine, so the removal it reports after
+			// retiring a lane is recorded by now.
 			s.stopCleanup()
+			// The wait above also returns when no worker was started at all.
+			// The recorded removal proves a lane of this account was retired.
+			observer.mu.Lock()
+			retired := slices.Contains(
+				observer.queueRemovedAccounts, createdAccount,
+			)
+			observer.mu.Unlock()
+			if !retired {
+				observerErr <- errors.New(
+					"background scan retired no lane of the created account",
+				)
+				return
+			}
 		case 2:
 			if err := s.submit(ctx, accountRoutingKey(createdAccount),
 				submitFailureCleanupTestTask{
@@ -1805,11 +1629,7 @@ func TestDynamicSubmitFailureCleanupRetriesLaneRetiredByCleanupLoop(
 	default:
 	}
 	release()
-	select {
-	case <-cleanupRan:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cleanup did not run on the live account lane")
-	}
+	<-cleanupRan
 	if err := s.stopGraceful(ctx); err != nil {
 		t.Fatalf("stopGraceful error = %v", err)
 	}
@@ -1821,7 +1641,7 @@ func TestDynamicSubmitFailureCleanupRetriesRetiredLane(t *testing.T) {
 	s := newDynamicStrategy(baseConfig{
 		observer:      observer,
 		queueCapacity: 1,
-	}, dynamicConfig{idleCleanupAfter: idleAfter})
+	}, dynamicConfig{idleCleanupAfter: idleAfter, cleanupPeriod: time.Hour})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	defer func() { _ = s.stopHard(ctx) }()
@@ -1868,12 +1688,7 @@ func TestDynamicSubmitFailureCleanupRetriesRetiredLane(t *testing.T) {
 		close(releaseWorker)
 		t.Fatalf("queue creations = %d, want retired plus replacement", got)
 	}
-	select {
-	case <-retiredQueue.done:
-	case <-time.After(time.Second):
-		close(releaseWorker)
-		t.Fatal("retired queue worker did not exit")
-	}
+	<-retiredQueue.done
 	select {
 	case <-cleanupRan:
 		close(releaseWorker)
@@ -1881,11 +1696,7 @@ func TestDynamicSubmitFailureCleanupRetriesRetiredLane(t *testing.T) {
 	default:
 	}
 	close(releaseWorker)
-	select {
-	case <-cleanupRan:
-	case <-time.After(time.Second):
-		t.Fatal("cleanup did not run on the live account lane")
-	}
+	<-cleanupRan
 }
 
 // TestAsyncEngineStopGracefulDeadlineExceededThenHard asserts that:
@@ -1935,12 +1746,8 @@ func TestAsyncEngineStopGracefulDeadlineExceededThenHard(t *testing.T) {
 	go func() {
 		hardDone <- async.StopHard(context.Background())
 	}()
-	hardStopDeadline := time.Now().Add(5 * time.Second)
 	for !isStrategyHardStopped(async.strategy) {
-		if time.Now().After(hardStopDeadline) {
-			t.Fatal("timeout waiting for strategy to reach hard-stopped state")
-		}
-		<-time.After(time.Microsecond)
+		runtime.Gosched()
 	}
 	close(gate)
 	if hardErr := <-hardDone; hardErr != nil {

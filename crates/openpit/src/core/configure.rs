@@ -1049,7 +1049,7 @@ mod tests {
                 .expect("first observer must still be waiting");
             assert_eq!(
                 second_observer_rx
-                    .recv_timeout(Duration::from_secs(1))
+                    .recv()
                     .expect("second observer must run last"),
                 (1, 2)
             );

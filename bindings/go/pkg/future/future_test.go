@@ -120,11 +120,7 @@ func TestFutureWaitChannel(t *testing.T) {
 	default:
 	}
 	go f.Resolve(1, nil)
-	select {
-	case <-f.Wait():
-	case <-time.After(time.Second):
-		t.Fatalf("Wait() did not signal after resolve")
-	}
+	<-f.Wait()
 }
 
 func TestFutureError(t *testing.T) {

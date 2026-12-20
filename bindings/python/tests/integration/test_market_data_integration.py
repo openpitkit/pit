@@ -1,4 +1,3 @@
-import time
 import types
 from datetime import timedelta
 
@@ -23,7 +22,7 @@ def test_market_data_quote_expired_error_carries_stale_quote() -> None:
     service = (
         openpit.Engine.builder()
         .no_sync()
-        .market_data(openpit.marketdata.QuoteTtl.within(timedelta(milliseconds=20)))
+        .market_data(openpit.marketdata.QuoteTtl.within(timedelta(hours=1)))
         .build()
     )
     aapl_id = service.register(openpit.Instrument("AAPL", "USD"))
@@ -32,9 +31,8 @@ def test_market_data_quote_expired_error_carries_stale_quote() -> None:
     service.push(
         aapl_id,
         openpit.marketdata.Quote(mark="200"),
-        timedelta(),
+        timedelta(hours=2),
     )
-    time.sleep(0.04)
 
     with pytest.raises(openpit.marketdata.QuoteExpired) as exc_info:
         service.get(aapl_id, account_id, _NO_GROUP, _DEFAULT)

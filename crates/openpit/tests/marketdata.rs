@@ -16,7 +16,7 @@
 // Please see https://openpit.dev and the OWNERS file for details.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openpit::param::{
     AccountGroupId, AccountId, AdjustmentAmount, Asset, MonetaryAmount, PositionSize, Price,
@@ -37,6 +37,10 @@ use openpit::{
     QuoteResolution, QuoteTtl, RegistrationError, RequestFieldAccessError, SpotFundsMarketData,
     SpotFundsOverride, SpotFundsOverrideTarget, SpotFundsPricingSource, UnknownInstrumentId,
 };
+
+/// The least lifetime a quote that must read as fresh has left when it is
+/// pushed, so a pause between the push and the read cannot expire it.
+const HOUR: Duration = Duration::from_secs(3600);
 
 // ── Value helpers ────────────────────────────────────────────────────────────
 
@@ -213,8 +217,7 @@ fn infinite_ttl_keeps_quote_visible() {
 
 #[test]
 fn finite_ttl_hides_aged_quote() {
-    let ttl = Duration::from_millis(500);
-    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(ttl)).build();
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
@@ -226,10 +229,11 @@ fn finite_ttl_hides_aged_quote() {
         "quote must be visible right after push"
     );
 
-    std::thread::sleep(ttl + Duration::from_millis(50));
+    svc.push(id, Quote::new().with_mark(px("95")), 2 * HOUR)
+        .expect("aged push must succeed");
     assert!(
         get_default(&svc, id).is_none(),
-        "quote must be hidden after TTL elapses"
+        "quote must be hidden once its age exceeds the TTL"
     );
 
     let err = svc
@@ -242,14 +246,72 @@ fn finite_ttl_hides_aged_quote() {
         .expect_err("get must surface staleness");
     assert_eq!(
         err,
-        MarketDataError::QuoteExpired(Quote::new().with_mark(px("100")))
+        MarketDataError::QuoteExpired(Quote::new().with_mark(px("95")))
     );
+}
+
+/// Time since publication adds to the source age, and the quote expires once
+/// their sum reaches the TTL, neither earlier nor later.
+///
+/// The test brackets the time the service saw between its own push and read:
+///
+/// - `elapsed` starts before the push and ends after the read, so it is never
+///   shorter. Expiry while `elapsed` is below the remaining TTL is too early.
+/// - `aged` starts after the push and ends before the read, so it is never
+///   longer. A quote still fresh once `aged` has reached the remaining TTL
+///   expires too late or not at all, and fails the test instead of hanging it.
+///
+/// Both relations hold wherever a pause falls, so a pause cannot fail either
+/// bound.
+#[test]
+fn elapsed_time_since_push_expires_a_stored_quote() {
+    let one_ms = Duration::from_millis(1);
+    for (ttl, source_age) in [(HOUR, HOUR - one_ms), (one_ms, Duration::ZERO)] {
+        let service = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(ttl)).build();
+        let instrument_id = service
+            .register(instr("AAPL", "USD"))
+            .expect("register must succeed");
+        let quote = Quote::new().with_mark(px("100"));
+        let before_push = Instant::now();
+        service
+            .push(instrument_id, quote, source_age)
+            .expect("push must succeed");
+        let after_push = Instant::now();
+
+        let error = loop {
+            let aged = after_push.elapsed();
+            match service.get(
+                instrument_id,
+                acc(1),
+                &group_source(None),
+                QuoteResolution::AccountThenGroupThenDefault,
+            ) {
+                Ok(_) => {
+                    assert!(
+                        aged < ttl - source_age,
+                        "still fresh after {aged:?}, ttl {ttl:?}, source age {source_age:?}"
+                    );
+                    std::thread::yield_now();
+                }
+                Err(error) => break error,
+            }
+        };
+        let elapsed = before_push.elapsed();
+        assert_eq!(
+            error,
+            MarketDataError::QuoteExpired(quote),
+            "ttl {ttl:?}, source age {source_age:?}"
+        );
+        assert!(
+            elapsed >= ttl - source_age,
+            "expired after {elapsed:?}, ttl {ttl:?}, source age {source_age:?}"
+        );
+    }
 }
 
 #[test]
 fn zero_source_age_is_fresh_on_first_read() {
-    let service =
-        MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(Duration::from_secs(1))).build();
+    let service = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
     let instrument_id = service
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
@@ -263,29 +325,17 @@ fn zero_source_age_is_fresh_on_first_read() {
 }
 
 #[test]
-fn source_age_leaves_only_the_remaining_ttl_window() {
-    let ttl = Duration::from_millis(500);
-    let service = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(ttl)).build();
+fn nonzero_source_age_below_ttl_is_fresh() {
+    let service = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(2 * HOUR)).build();
     let instrument_id = service
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
     let quote = Quote::new().with_mark(px("100"));
 
     service
-        .push(instrument_id, quote, Duration::from_millis(350))
+        .push(instrument_id, quote, HOUR)
         .expect("push must succeed");
     assert_eq!(get_default(&service, instrument_id), Some(quote));
-
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(
-        service.get(
-            instrument_id,
-            acc(1),
-            &group_source(None),
-            QuoteResolution::AccountThenGroupThenDefault,
-        ),
-        Err(MarketDataError::QuoteExpired(quote))
-    );
 }
 
 #[test]
@@ -345,6 +395,8 @@ fn maximum_source_age_saturates_under_finite_ttl() {
         .push(instrument_id, quote, Duration::MAX)
         .expect("maximum source age must not fail publication");
 
+    // The saturated age equals the TTL, so this also proves that the boundary
+    // is inclusive: an age that has reached the TTL is expired.
     assert_eq!(
         service.get(
             instrument_id,
@@ -362,8 +414,7 @@ fn maximum_source_age_saturates_under_finite_ttl() {
 
 #[test]
 fn per_instrument_ttl_override_beats_service_default() {
-    let short = Duration::from_millis(500);
-    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(short)).build();
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
 
     let short_id = svc
         .register(instr("AAPL", "USD"))
@@ -372,16 +423,11 @@ fn per_instrument_ttl_override_beats_service_default() {
         .register_with_ttl(instr("MSFT", "USD"), QuoteTtl::Infinite)
         .expect("register_with_ttl must succeed");
 
-    svc.push(short_id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    svc.push(short_id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("push must succeed");
-    svc.push(
-        infinite_id,
-        Quote::new().with_mark(px("200")),
-        Duration::ZERO,
-    )
-    .expect("push must succeed");
+    svc.push(infinite_id, Quote::new().with_mark(px("200")), 2 * HOUR)
+        .expect("push must succeed");
 
-    std::thread::sleep(short + Duration::from_millis(50));
     assert!(
         get_default(&svc, short_id).is_none(),
         "service-default TTL must expire its quote"
@@ -398,15 +444,12 @@ fn per_instrument_ttl_override_beats_service_default() {
 
 #[test]
 fn push_after_ttl_expiry_restores_visibility() {
-    let ttl = Duration::from_millis(400);
-    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(ttl)).build();
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("push must succeed");
-
-    std::thread::sleep(ttl + Duration::from_millis(50));
     assert!(get_default(&svc, id).is_none());
 
     svc.push(id, Quote::new().with_mark(px("110")), Duration::ZERO)
@@ -604,29 +647,24 @@ fn push_by_instrument_auto_registers_and_reuses_id() {
 fn set_instrument_ttl_changes_freshness_and_errors_on_unknown_id() {
     use openpit::InstrumentId;
 
-    let long_ttl = Duration::from_secs(60);
-    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(long_ttl)).build();
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(3 * HOUR)).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
 
-    svc.push(id, Quote::new().with_mark(px("200")), Duration::ZERO)
+    svc.push(id, Quote::new().with_mark(px("200")), HOUR)
         .expect("push must succeed");
     assert!(
         get_default(&svc, id).is_some(),
-        "quote must be visible immediately after push"
+        "quote must be visible while its age is below the service default"
     );
 
-    // Shorten the instrument-level TTL to something very short.
-    let short = Duration::from_millis(50);
-    svc.set_instrument_ttl(id, QuoteTtl::Within(short))
+    // Shorten the instrument-level TTL below the age of the stored quote.
+    svc.set_instrument_ttl(id, QuoteTtl::Within(HOUR / 2))
         .expect("set_instrument_ttl on registered id must succeed");
-
-    // Wait for the short TTL to elapse.
-    std::thread::sleep(short + Duration::from_millis(100));
     assert!(
         get_default(&svc, id).is_none(),
-        "quote must be hidden after the shortened TTL elapses"
+        "the shortened TTL must hide the quote that is already stored"
     );
 
     // Unknown id must return an error.
@@ -1291,36 +1329,33 @@ fn get_on_unregistered_id_reports_unknown_instrument() {
 #[test]
 fn ttl_cascade_instrument_account_is_highest_priority() {
     // Long service default and long instrument-level TTL; the instrument ×
-    // account cell pins a tiny TTL that must win for account 7 only.
-    let svc =
-        MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(Duration::from_secs(60))).build();
+    // account cell pins a shorter TTL that must win for account 7 only.
+    let long = QuoteTtl::Within(3 * HOUR);
+    let svc = MarketDataBuilder::<LocalSync>::new(long).build();
     let id = svc
-        .register_with_ttl(
-            instr("AAPL", "USD"),
-            QuoteTtl::Within(Duration::from_secs(60)),
-        )
+        .register_with_ttl(instr("AAPL", "USD"), long)
         .expect("register must succeed");
 
     // Lower tiers all set to long values to prove tier 1 dominates them.
-    svc.set_account_ttl(acc(7), QuoteTtl::Within(Duration::from_secs(60)));
-    svc.set_account_group_ttl(grp(3), QuoteTtl::Within(Duration::from_secs(60)));
-    svc.set_instrument_account_group_ttl(id, grp(3), QuoteTtl::Within(Duration::from_secs(60)))
+    svc.set_account_ttl(acc(7), long);
+    svc.set_account_group_ttl(grp(3), long);
+    svc.set_instrument_account_group_ttl(id, grp(3), long)
         .expect("instrument-group ttl must set");
-    // Tier 1: tiny.
-    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(Duration::from_millis(40)))
+    // Tier 1: short.
+    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(HOUR))
         .expect("instrument-account ttl must set");
 
+    // The quote's age lies between the two TTLs: any lower tier would still
+    // serve it.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
-    // Account 7: tier-1 tiny TTL expired the quote.
     assert!(
         svc.get(
             id,
@@ -1341,23 +1376,22 @@ fn ttl_cascade_instrument_account_is_highest_priority() {
 #[test]
 fn ttl_cascade_account_beats_instrument_only() {
     // Instrument-level (tier 7) is INFINITE; the service-level account TTL
-    // (tier 4) is tiny. Priority A means tier 4 wins over tier 7.
+    // (tier 4) is finite. Priority A means tier 4 wins over tier 7.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register_with_ttl(instr("AAPL", "USD"), QuoteTtl::Infinite)
         .expect("register must succeed");
-    svc.set_account_ttl(acc(7), QuoteTtl::Within(Duration::from_millis(40)));
+    svc.set_account_ttl(acc(7), QuoteTtl::Within(HOUR));
 
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1374,24 +1408,23 @@ fn ttl_cascade_account_beats_instrument_only() {
 #[test]
 fn ttl_cascade_group_beats_instrument_only() {
     // Instrument-level (tier 7) INFINITE; service-level group TTL (tier 5)
-    // tiny.
+    // finite.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register_with_ttl(instr("AAPL", "USD"), QuoteTtl::Infinite)
         .expect("register must succeed");
-    svc.set_account_group_ttl(grp(3), QuoteTtl::Within(Duration::from_millis(40)));
+    svc.set_account_group_ttl(grp(3), QuoteTtl::Within(HOUR));
 
     // Quote lives in the group bucket; the reader is in group 3.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[],
         &[grp(3)],
     )
     .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1411,15 +1444,12 @@ fn ttl_cascade_group_beats_instrument_only() {
 
 #[test]
 fn ttl_cascade_set_infinite_stops_cascade() {
-    // Tiny service default and tiny instrument-only TTL, but the instrument ×
-    // account cell is explicitly INFINITE: the quote must stay visible.
-    let svc =
-        MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(Duration::from_millis(40))).build();
+    // The quote is older than the service default and the instrument-only TTL,
+    // but the instrument × account cell is explicitly INFINITE: the quote must
+    // stay visible.
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
     let id = svc
-        .register_with_ttl(
-            instr("AAPL", "USD"),
-            QuoteTtl::Within(Duration::from_millis(40)),
-        )
+        .register_with_ttl(instr("AAPL", "USD"), QuoteTtl::Within(HOUR))
         .expect("register must succeed");
     svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Infinite)
         .expect("instrument-account ttl must set");
@@ -1427,13 +1457,12 @@ fn ttl_cascade_set_infinite_stops_cascade() {
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert_eq!(
         svc.get(
             id,
@@ -1454,8 +1483,7 @@ fn ttl_cascade_set_infinite_stops_cascade() {
 
 #[test]
 fn ttl_cascade_falls_through_to_global_default() {
-    let svc =
-        MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(Duration::from_millis(40))).build();
+    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(HOUR)).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
@@ -1464,7 +1492,8 @@ fn ttl_cascade_falls_through_to_global_default() {
         .expect("push must succeed");
     assert!(get_default(&svc, id).is_some(), "fresh quote visible");
 
-    std::thread::sleep(Duration::from_millis(90));
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
+        .expect("aged push must succeed");
     assert!(
         get_default(&svc, id).is_none(),
         "global default TTL (tier 8) must expire the quote when no axis is set"
@@ -1485,14 +1514,13 @@ fn ttl_cascade_uses_requested_axes_not_found_bucket() {
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(Duration::from_millis(40)))
+    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(HOUR))
         .expect("instrument-account ttl must set");
 
     // Default bucket only.
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1524,24 +1552,25 @@ fn ttl_cascade_uses_requested_axes_not_found_bucket() {
 
 #[test]
 fn ttl_cascade_clear_account_ttl_reverts_to_inherit() {
-    // Service default INFINITE; pin a tiny service account TTL, then clear it.
+    // Service default INFINITE; pin a finite service account TTL, then clear
+    // it.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_account_ttl(acc(7), QuoteTtl::Within(Duration::from_millis(40)));
+    svc.set_account_ttl(acc(7), QuoteTtl::Within(HOUR));
     svc.clear_account_ttl(acc(7));
 
+    // Older than the cleared TTL: visible only when it no longer applies.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1570,31 +1599,23 @@ fn select_quote_stale_specific_bucket_blocks_fallthrough_to_default() {
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
 
-    // The per-account bucket for account 7 expires fast (instrument × account,
-    // tier 1); the default bucket inherits the infinite service default.
-    let short = Duration::from_millis(40);
-    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(short))
+    // Reads for account 7 use its instrument × account TTL (tier 1), whichever
+    // bucket the quote comes from.
+    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(HOUR))
         .expect("instrument-account ttl must set");
 
-    // Stale candidate in the per-account bucket; fresh quote in the default
-    // ("everyone-else") bucket.
+    // Stale candidate in the per-account bucket; the quote in the default
+    // ("everyone-else") bucket is fresh under the same TTL.
     svc.push_for(
         id,
         Quote::new().with_mark(px("200")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("per-account push must succeed");
     svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
         .expect("default push must succeed");
-
-    // Age the per-account quote past its tier-1 TTL.
-    std::thread::sleep(short + Duration::from_millis(60));
-
-    // Re-stamp the default bucket so it is unambiguously fresh at read time.
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
-        .expect("default re-push must succeed");
 
     let err = svc
         .get(
@@ -1721,19 +1742,18 @@ fn ttl_cascade_instrument_group_is_sole_setting() {
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_instrument_account_group_ttl(id, grp(3), QuoteTtl::Within(Duration::from_millis(40)))
+    svc.set_instrument_account_group_ttl(id, grp(3), QuoteTtl::Within(HOUR))
         .expect("instrument-group ttl must set");
 
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[],
         &[grp(3)],
     )
     .expect("group push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1760,17 +1780,12 @@ fn ttl_cascade_instrument_default_group_is_sole_setting() {
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_instrument_account_group_ttl(
-        id,
-        DEFAULT_ACCOUNT_GROUP,
-        QuoteTtl::Within(Duration::from_millis(40)),
-    )
-    .expect("instrument-default-group ttl must set");
+    svc.set_instrument_account_group_ttl(id, DEFAULT_ACCOUNT_GROUP, QuoteTtl::Within(HOUR))
+        .expect("instrument-default-group ttl must set");
 
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("default push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         get_default(&svc, id).is_none(),
         "instrument-default-group TTL (tier 3) must expire the default quote"
@@ -1790,15 +1805,11 @@ fn ttl_cascade_service_default_group_is_sole_setting() {
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_account_group_ttl(
-        DEFAULT_ACCOUNT_GROUP,
-        QuoteTtl::Within(Duration::from_millis(40)),
-    );
+    svc.set_account_group_ttl(DEFAULT_ACCOUNT_GROUP, QuoteTtl::Within(HOUR));
 
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("default push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         get_default(&svc, id).is_none(),
         "service default-group TTL (tier 6) must expire the default quote"
@@ -1811,24 +1822,24 @@ fn ttl_cascade_service_default_group_is_sole_setting() {
 
 #[test]
 fn ttl_cascade_clear_account_group_ttl_reverts_to_inherit() {
-    // Service default INFINITE; pin a tiny service group TTL, then clear it.
+    // Service default INFINITE; pin a finite service group TTL, then clear it.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_account_group_ttl(grp(3), QuoteTtl::Within(Duration::from_millis(40)));
+    svc.set_account_group_ttl(grp(3), QuoteTtl::Within(HOUR));
     svc.clear_account_group_ttl(grp(3));
 
+    // Older than the cleared TTL: visible only when it no longer applies.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[],
         &[grp(3)],
     )
     .expect("group push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1848,22 +1859,19 @@ fn ttl_cascade_clear_account_group_ttl_reverts_to_inherit() {
 
 #[test]
 fn ttl_cascade_clear_instrument_ttl_reverts_to_inherit() {
-    // Service default INFINITE; the instrument-level TTL (tier 7) is tiny, then
-    // cleared, so freshness falls through to the infinite default.
+    // Service default INFINITE; the instrument-level TTL (tier 7) is finite,
+    // then cleared, so freshness falls through to the infinite default.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
-        .register_with_ttl(
-            instr("AAPL", "USD"),
-            QuoteTtl::Within(Duration::from_millis(40)),
-        )
+        .register_with_ttl(instr("AAPL", "USD"), QuoteTtl::Within(HOUR))
         .expect("register_with_ttl must succeed");
     svc.clear_instrument_ttl(id)
         .expect("clear_instrument_ttl on registered id must succeed");
 
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
+    // Older than the cleared TTL: visible only when it no longer applies.
+    svc.push(id, Quote::new().with_mark(px("100")), 2 * HOUR)
         .expect("default push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         get_default(&svc, id).is_some(),
         "cleared instrument TTL must fall through to the infinite default"
@@ -1876,27 +1884,27 @@ fn ttl_cascade_clear_instrument_ttl_reverts_to_inherit() {
 
 #[test]
 fn ttl_cascade_clear_instrument_account_ttl_reverts_to_inherit() {
-    // Service default INFINITE; pin a tiny instrument × account cell (tier 1),
-    // then clear it.
+    // Service default INFINITE; pin a finite instrument × account cell
+    // (tier 1), then clear it.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(Duration::from_millis(40)))
+    svc.set_instrument_account_ttl(id, acc(7), QuoteTtl::Within(HOUR))
         .expect("instrument-account ttl must set");
     svc.clear_instrument_account_ttl(id, acc(7))
         .expect("clear_instrument_account_ttl must succeed");
 
+    // Older than the cleared TTL: visible only when it no longer applies.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[acc(7)],
         &[],
     )
     .expect("per-account push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1917,27 +1925,27 @@ fn ttl_cascade_clear_instrument_account_ttl_reverts_to_inherit() {
 
 #[test]
 fn ttl_cascade_clear_instrument_account_group_ttl_reverts_to_inherit() {
-    // Service default INFINITE; pin a tiny instrument × group cell (tier 2),
+    // Service default INFINITE; pin a finite instrument × group cell (tier 2),
     // then clear it.
     let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Infinite).build();
     let id = svc
         .register(instr("AAPL", "USD"))
         .expect("register must succeed");
-    svc.set_instrument_account_group_ttl(id, grp(3), QuoteTtl::Within(Duration::from_millis(40)))
+    svc.set_instrument_account_group_ttl(id, grp(3), QuoteTtl::Within(HOUR))
         .expect("instrument-group ttl must set");
     svc.clear_instrument_account_group_ttl(id, grp(3))
         .expect("clear_instrument_account_group_ttl must succeed");
 
+    // Older than the cleared TTL: visible only when it no longer applies.
     svc.push_for(
         id,
         Quote::new().with_mark(px("100")),
-        Duration::ZERO,
+        2 * HOUR,
         &[],
         &[grp(3)],
     )
     .expect("group push must succeed");
 
-    std::thread::sleep(Duration::from_millis(90));
     assert!(
         svc.get(
             id,
@@ -1948,40 +1956,5 @@ fn ttl_cascade_clear_instrument_account_group_ttl_reverts_to_inherit() {
         .ok()
         .is_some(),
         "cleared instrument-group TTL must fall through to the infinite default"
-    );
-}
-
-// ═════════════════════════════════════════════════════════════════════════════
-// TTL cascade - the expiry boundary is inclusive (elapsed >= ttl)
-// ═════════════════════════════════════════════════════════════════════════════
-
-#[test]
-fn ttl_boundary_is_inclusive() {
-    // The freshness check is `elapsed >= ttl`, so a quote whose age has reached
-    // its TTL is already unavailable. Bracket the boundary: just before the
-    // deadline the quote is visible; once the elapsed time reaches the TTL
-    // (plus a small scheduling margin) it is gone. A margin is needed because
-    // wall-clock sleeps cannot land on the boundary exactly.
-    let ttl = Duration::from_millis(200);
-    let svc = MarketDataBuilder::<LocalSync>::new(QuoteTtl::Within(ttl)).build();
-    let id = svc
-        .register(instr("AAPL", "USD"))
-        .expect("register must succeed");
-    svc.push(id, Quote::new().with_mark(px("100")), Duration::ZERO)
-        .expect("push must succeed");
-
-    // Comfortably before the deadline: still fresh.
-    std::thread::sleep(ttl - Duration::from_millis(80));
-    assert!(
-        get_default(&svc, id).is_some(),
-        "quote must remain visible strictly before its TTL elapses"
-    );
-
-    // At/just past the inclusive deadline (the remaining 80 ms to the TTL plus
-    // a 40 ms scheduling margin): gone.
-    std::thread::sleep(Duration::from_millis(80) + Duration::from_millis(40));
-    assert!(
-        get_default(&svc, id).is_none(),
-        "quote must be hidden once elapsed time reaches the TTL (inclusive >=)"
     );
 }

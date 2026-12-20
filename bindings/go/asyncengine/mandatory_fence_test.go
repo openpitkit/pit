@@ -26,7 +26,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"go.openpit.dev/openpit/param"
 )
@@ -54,6 +53,9 @@ func mandatoryFenceEngine(t *testing.T, name string) (*AsyncEngine, *base) {
 	})
 	switch s := async.strategy.(type) {
 	case *dynamicStrategy:
+		// The tests keep a pointer to the lane's queue, so the background scan
+		// must not retire it.
+		s.stopCleanup()
 		return async, &s.base
 	case *shardedStrategy:
 		return async, &s.base
@@ -63,26 +65,29 @@ func mandatoryFenceEngine(t *testing.T, name string) (*AsyncEngine, *base) {
 	}
 }
 
-func mandatoryFenceWait(t *testing.T, description string, ready func() bool) {
-	t.Helper()
-	deadline := time.After(5 * time.Second)
+func mandatoryFenceWait(ready func() bool) {
 	for !ready() {
-		select {
-		case <-deadline:
-			t.Fatalf("timeout waiting for %s", description)
-		default:
-			runtime.Gosched()
-		}
+		runtime.Gosched()
 	}
 }
 
-func mandatoryFenceWaitForEntry(t *testing.T, q *keyQueue) {
+// mandatoryFenceWaitForEntry waits for one mandatory backlog entry. When the
+// entry is the barrier of an Exclusive call, section carries that call's
+// result; otherwise it is nil. Every caller holds the lane back, so a correct
+// call cannot have returned yet: a result present when the wait ends fails the
+// test.
+func mandatoryFenceWaitForEntry(t *testing.T, q *keyQueue, section <-chan error) {
 	t.Helper()
-	mandatoryFenceWait(t, "mandatory backlog entry", func() bool {
+	mandatoryFenceWait(func() bool {
 		q.mandatoryMu.Lock()
 		defer q.mandatoryMu.Unlock()
-		return len(q.mandatory) == 1
+		return len(q.mandatory) == 1 || len(section) != 0
 	})
+	select {
+	case err := <-section:
+		t.Fatalf("Exclusive returned while the lane was held: %v", err)
+	default:
+	}
 }
 
 func mandatoryFenceCancelSubmit(
@@ -103,7 +108,7 @@ func mandatoryFenceCancelSubmit(
 		}).Await(context.Background())
 		result <- err
 	}()
-	mandatoryFenceWait(t, "later admission", func() bool {
+	mandatoryFenceWait(func() bool {
 		return q.admitted.Load() == admitted+1
 	})
 	return func() {
@@ -127,7 +132,8 @@ func TestMandatoryFenceExclusiveAfterLaterAbandonment(t *testing.T) {
 					return nil
 				})
 				q := submitFailureCleanupTestQueue(t, async.strategy, accountID)
-				ctx := exclusiveTestContext(t)
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
 				section := make(chan error, 1)
 				go func() {
 					section <- async.Exclusive(ctx, func(context.Context, Driver) error {
@@ -137,7 +143,7 @@ func TestMandatoryFenceExclusiveAfterLaterAbandonment(t *testing.T) {
 						return nil
 					})
 				}()
-				mandatoryFenceWaitForEntry(t, q)
+				mandatoryFenceWaitForEntry(t, q, section)
 				cancels := make([]func(), later)
 				for i := range cancels {
 					cancels[i] = mandatoryFenceCancelSubmit(t, async, q, accountID)
@@ -150,7 +156,7 @@ func TestMandatoryFenceExclusiveAfterLaterAbandonment(t *testing.T) {
 				if err := <-section; err != nil {
 					t.Error(err)
 				}
-				if _, err := a.Await(ctx); err != nil {
+				if _, err := a.Await(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -172,23 +178,14 @@ func TestMandatoryFenceShardedCleanupAfterLaterAbandonment(t *testing.T) {
 	async.strategy.scheduleSubmitFailureCleanup(accountRoutingKey(k1), func() {
 		events <- "E"
 	})
-	mandatoryFenceWaitForEntry(t, q)
+	mandatoryFenceWaitForEntry(t, q, nil)
 	mandatoryFenceCancelSubmit(t, async, q, k2)()
 	release()
 	done()
-	ctx := exclusiveTestContext(t)
-	if _, err := a.Await(ctx); err != nil {
+	if _, err := a.Await(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	var order []string
-	for len(order) < 2 {
-		select {
-		case event := <-events:
-			order = append(order, event)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
+	order := []string{<-events, <-events}
 	if strings.Join(order, ",") != "A,E" {
 		t.Fatalf("cleanup order = %v, want [A E]", order)
 	}
@@ -200,14 +197,48 @@ func mandatoryFenceGoroutine() string {
 	return header[:strings.IndexByte(header, '[')]
 }
 
+// mandatoryFenceParked reports whether goroutine is parked in a select inside
+// function. The runtime appends fields to the status, such as the wait time
+// once it reaches a minute, so "[select]" and "[select, 3 minutes]" both match.
 func mandatoryFenceParked(stacks, goroutine, function string) bool {
 	for _, stack := range strings.Split(stacks, "\n\n") {
-		if strings.HasPrefix(stack, goroutine+"[select]") &&
+		status, ok := strings.CutPrefix(stack, goroutine+"[select")
+		if ok && (strings.HasPrefix(status, "]") || strings.HasPrefix(status, ",")) &&
 			strings.Contains(stack, function) {
 			return true
 		}
 	}
 	return false
+}
+
+func TestMandatoryFenceParkedReadsTheGoroutineHeader(t *testing.T) {
+	const worker = ".(*base).worker("
+	for _, test := range []struct {
+		name     string
+		header   string
+		function string
+		want     bool
+	}{
+		{name: "select", header: "goroutine 7 [select]:", function: worker, want: true},
+		{
+			name:     "select after a long wait",
+			header:   "goroutine 7 [select, 3 minutes]:",
+			function: worker,
+			want:     true,
+		},
+		{name: "select without cases", header: "goroutine 7 [select (no cases)]:", function: worker},
+		{name: "other status", header: "goroutine 7 [chan receive, 3 minutes]:", function: worker},
+		{name: "other goroutine", header: "goroutine 71 [select]:", function: worker},
+		{name: "other function", header: "goroutine 7 [select]:", function: ".(*base).runExclusive("},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			stacks := "goroutine 1 [running]:\nmain.main()\n\n" +
+				test.header + "\nasyncengine" + worker + "0x1)\n"
+			if got := mandatoryFenceParked(stacks, "goroutine 7 ", test.function); got != test.want {
+				t.Fatalf("mandatoryFenceParked() = %v, want %v", got, test.want)
+			}
+		})
+	}
 }
 
 func TestMandatoryFenceAbandonmentWakesParkedBarrier(t *testing.T) {
@@ -224,7 +255,7 @@ func TestMandatoryFenceAbandonmentWakesParkedBarrier(t *testing.T) {
 				t.Fatal(err)
 			}
 			q := submitFailureCleanupTestQueue(t, async.strategy, accountID)
-			mandatoryFenceWait(t, "warmup settlement", func() bool {
+			mandatoryFenceWait(func() bool {
 				return q.settled.Load() == 1
 			})
 			if !b.beginSubmit() {
@@ -238,7 +269,7 @@ func TestMandatoryFenceAbandonmentWakesParkedBarrier(t *testing.T) {
 				b.endSubmit()
 			})
 			t.Cleanup(abandon)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			section := make(chan error, 1)
 			sectionGoroutine := make(chan string, 1)
@@ -249,15 +280,24 @@ func TestMandatoryFenceAbandonmentWakesParkedBarrier(t *testing.T) {
 				})
 			}()
 			caller := <-sectionGoroutine
-			mandatoryFenceWaitForEntry(t, q)
+			mandatoryFenceWaitForEntry(t, q, section)
+			// Wait until the worker and Exclusive are parked after the wake.
 			buf := make([]byte, 1<<20)
-			mandatoryFenceWait(t, "worker and Exclusive parked after the wake", func() bool {
+			mandatoryFenceWait(func() bool {
+				if len(section) != 0 {
+					return true
+				}
 				stacks := string(buf[:runtime.Stack(buf, true)])
 				return mandatoryFenceParked(stacks, worker, ".(*base).worker(") &&
 					mandatoryFenceParked(stacks, caller, ".(*base).runExclusive(") &&
 					!strings.Contains(stacks, ".(*base).enqueueMandatory(") &&
 					len(q.mandatoryWake) == 0
 			})
+			select {
+			case err := <-section:
+				t.Fatalf("Exclusive returned before the abandonment: %v", err)
+			default:
+			}
 			abandon()
 			if err := <-section; err != nil {
 				t.Fatalf("Exclusive after abandonment = %v, want nil", err)
@@ -290,29 +330,17 @@ func TestMandatoryQueuedMirrorsBacklogAcrossPops(t *testing.T) {
 	b.workersWG.Add(1)
 	go b.worker(q)
 
-	select {
-	case <-firstRunning:
-	case <-time.After(5 * time.Second):
-		t.Fatal("first cleanup did not run")
-	}
+	<-firstRunning
 	if !q.mandatoryQueued.Load() {
 		t.Error("backlog reads empty while the second cleanup is queued")
 	}
 	close(releaseFirst)
-	select {
-	case <-secondRan:
-	case <-time.After(5 * time.Second):
-		t.Fatal("second cleanup did not run")
-	}
-	mandatoryFenceWait(t, "empty backlog", func() bool {
+	<-secondRan
+	mandatoryFenceWait(func() bool {
 		return !q.mandatoryQueued.Load()
 	})
 
 	b.closeQueueChannels([]*keyQueue{q})
-	select {
-	case <-q.done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not exit")
-	}
+	<-q.done
 	b.workersWG.Wait()
 }

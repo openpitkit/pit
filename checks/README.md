@@ -160,11 +160,12 @@ a test is the message a user sees.
   the same receiver expression. Known limits include aliases, calls across
   functions, check order, and whether the allowlist matches the set of keys
   read.
-- `semgrep/wall-clock-bounds.yml` - no upper bound on measured wall-clock time
-  in a Python or C++ test: a loaded machine breaks it while the code is correct.
-  The measured time is `<clock>() - x`, compared directly or through a variable,
-  in a Python `assert` or in the GoogleTest `LT`/`LE`/`GT`/`GE` macros. A
-  literal number or chrono duration as `x` makes a past time point, which is not
+- `semgrep/wall-clock-bounds.yml` - no upper bound on wall-clock time in a test:
+  a loaded machine breaks it while the code is correct. In Python and C++ the
+  bound is on a measured duration, in Go and Rust on the wait for an event. The
+  measured time is `<clock>() - x`, compared directly or through a variable, in
+  a Python `assert` or in the GoogleTest `LT`/`LE`/`GT`/`GE` macros. A literal
+  number or chrono duration as `x` makes a past time point, which is not
   reported. Python clocks are `monotonic`, `perf_counter`, `time` and their
   `_ns` forms. In C++ any qualified `now()` counts, so clock aliases are covered
   and a CPU-time clock with a `now()` would be reported too. The C++ rule is a
@@ -179,16 +180,76 @@ a test is the message a user sees.
   backtracking limit the engine drops the whole file, reports nothing in it and
   does not fail. A past time point taken with a named constant
   (`now() - kGrace`) is reported although it is correct.
+
+  A wait is reported when its expiry fails the test:
+  - Go, in `*_test.go`: a `select` arm that receives, with or without assigning
+    the value, from `time.After(..)`, from the `C` of a `time.NewTimer(..)`, or
+    from a variable declared with `:=` from either, and calls `Fatal*`, `Error*`
+    or `FailNow` in its own body; an `if time.Now().After(deadline)` with such a
+    call in its own body; the loop `for !ready && time.Now().Before(deadline)`
+    directly followed by `if !ready` with such a call in its own body. The call
+    counts only on `t` or on a field path that ends in `.t`, such as `d.t`,
+    because a logger has an `Error` method too; a test handle under any other
+    name needs review. The value may be assigned only to an identifier or a
+    dotted path (`v :=`, `v, ok =`, `s.v =`); an arm with any other target, such
+    as `ts[i] = <-..` or `*p = <-..`, needs review. A channel taken from a named
+    timer in a separate statement (`deadline := timer.C`, then `<-deadline`) is
+    not recognised and needs review. Nor is a timer call split over lines with a
+    comment after its opening parenthesis (`case <-time.After( // deadline`, the
+    argument on the next line); it needs review too. In a structural pattern
+    `...` also reaches nested blocks. So the bodies of the deadline `if` and of
+    the `if` after the loop are matched with ellipsis metavariables
+    (`$...BEFORE`), which do not, and the body of an arm is told by its gofmt
+    indentation. The failure call in an arm is therefore found by text: a block
+    comment or a multi-line raw string that holds such a call at the body's
+    indentation is reported even in the timer arm of a correct probe, and such a
+    site needs review.
+  - Rust, in `crates/`: `recv_timeout(..)` followed by `.expect(..)` or
+    `.unwrap()`, on any receiver; `assert!(rx.recv_timeout(..).is_ok())` and
+    `assert_eq!(rx.recv_timeout(..).is_ok(), true)`, only on a plain dotted path
+    written on one line, such as `rx` or `self.rx`. In `assert_eq!` the literal
+    `true` must be the whole second argument: `true ^ x` may be a probe and is
+    not reported. An assertion on any other receiver, such as `receivers[0]` or
+    `rx.lock().unwrap()`, needs review. So does a receiver split across lines,
+    as rustfmt may write `assert!(self` / `.rx` / `.recv_timeout(..)`, and a
+    wait hidden by a comment: between `recv_timeout(..)` and the `.expect(..)`,
+    `.unwrap()` or `.is_ok()` after it, or inside an assertion's parentheses
+    before the wait or directly after its `.is_ok()` or `true`. A nested block
+    comment (`/* outer /* inner */ ... */`) is skipped only up to its first
+    `*/`, and a raw byte string holding a quote (`br#"" ..."#`) is not treated
+    as inert text, so a wait written inside either can be reported and needs
+    review. If either leaves an unpaired quote, it can also hide a real wait
+    that follows it, up to the next quote and again after later strings. The
+    rule is a regex, because the pinned Rust parser misreads method chains
+    inside macros.
+
+  A probe that expects no event until its timer fires is correct and is not
+  reported. Known limits, which need review: a failure reported through a
+  channel or an error variable; a failure in a block nested in the timer arm, in
+  the deadline `if` or in the `if` after the loop; a context that is only the
+  test's own timer, in a `select` or in `Await(ctx)`; a retry counter with a
+  sleep; a timer or deadline checked in any other form; a condition variable
+  (`wait_timeout*`), whose result is a value the test checks later, so the wait
+  alone does not tell a bound from a probe; waits in C++, Python and JavaScript.
+  In Go a variable declared from a timer counts as a timer for its whole scope,
+  so a receive from it is still reported after the variable is reassigned from
+  another `time.Time` channel.
+
+  There is no rule for a short time-to-live that a test expects to be still
+  fresh. It would report correct tests that only expect expiry or override the
+  value, and it cannot compute a value that comes through a variable or from the
+  cascade of defaults.
+
 - `semgrep/tests/` - regression fixtures for `ci-versions.yml`,
   `financial-types-rust.yml` (Rust and Python generator sources),
   `financial-types-go.yml` (Go), `financial-types-cpp.yml` (C++),
   `financial-types-python.yml` (Rust and Python stubs, including quoted wrapper
   annotations), `js-binding-arguments.yml`, `fallbacks-rust.yml`,
   `async-exceptions-cpp.yml`, `resolve-once-rust.yml`, `naming.yml`,
-  `unknown-keys-js.yml` and `wall-clock-bounds.yml` (Python and C++), plus
-  comment-width fixtures for `text-style.yml`. `errors-go.yml` has no fixture.
-  `just check-semgrep` runs `semgrep --test` over them after the repository
-  scan; they hold deliberate violations.
+  `unknown-keys-js.yml` and `wall-clock-bounds.yml` (Python, C++, Go and Rust),
+  plus comment-width fixtures for `text-style.yml`. `errors-go.yml` has no
+  fixture. `just check-semgrep` runs `semgrep --test` over them after the
+  repository scan; they hold deliberate violations.
 
 ## The agreement markers
 

@@ -359,11 +359,7 @@ func TestAsyncEngineDynamicMaxQueuesEnforced(t *testing.T) {
 
 	// Wait until both workers have entered their hooks before submitting f3
 	// so the ErrQueueLimit path is deterministic (both queues still live).
-	select {
-	case <-startedTwice:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for both workers to start")
-	}
+	<-startedTwice
 
 	// Third account should hit the cap: the two account queues consumed both
 	// slots.
@@ -539,14 +535,8 @@ func TestAsyncEngineStopHardAbortsPending(t *testing.T) {
 		hardStopDone <- async.StopHard(context.Background())
 	}()
 	<-hardStopStarted
-	// Yield so the StopHard goroutine reaches signalHardStopOnce.
-	// Bounded spin: if hardStopped is never set the test fails rather
-	// than looping forever.
-	hardStopDeadline := time.Now().Add(5 * time.Second)
+	// Yield until the StopHard goroutine reaches signalHardStopOnce.
 	for !isStrategyHardStopped(async.strategy) {
-		if time.Now().After(hardStopDeadline) {
-			t.Fatal("timeout waiting for strategy to reach hard-stopped state")
-		}
 		runtime.Gosched()
 	}
 	close(gate)
@@ -694,19 +684,14 @@ func TestAsyncEngineSubmitCtxCancel(t *testing.T) {
 	// Wait for the queue-full notification (deterministic gate) then cancel.
 	select {
 	case <-queueBlocked:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for OnQueueFullBlocked (f3 not stuck?)")
+	case <-f3resultCh:
+		t.Fatal("f3 StartPreTrade returned without OnQueueFullBlocked")
 	}
 	f3Cancel()
 
 	// Receive the future (the goroutine may need a moment to unblock after
 	// cancel).
-	var f3 *future.Future2[*AsyncRequest, []reject.Reject]
-	select {
-	case f3 = <-f3resultCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timeout waiting for f3 StartPreTrade to return after cancel")
-	}
+	f3 := <-f3resultCh
 
 	if _, _, err := f3.Await(context.Background()); !errors.Is(
 		err, context.Canceled,
@@ -1375,8 +1360,8 @@ func assertRoutingKeysExecuteIndependently(
 	}
 	select {
 	case <-firstEntered:
-	case <-time.After(time.Second):
-		t.Fatal("first routing key did not start")
+	case <-firstFuture.Wait():
+		t.Fatal("first routing key resolved without running its task")
 	}
 
 	secondFuture := future.New[struct{}]()
@@ -1389,9 +1374,7 @@ func assertRoutingKeysExecuteIndependently(
 	); err != nil {
 		t.Fatalf("second submit error = %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if _, err := secondFuture.Await(ctx); err != nil {
+	if _, err := secondFuture.Await(context.Background()); err != nil {
 		t.Fatalf("second routing key did not execute independently: %v", err)
 	}
 

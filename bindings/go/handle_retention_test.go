@@ -677,8 +677,6 @@ func assertHandleRetentionAsset(
 
 func forceHandleRetentionFinalizers(t *testing.T) {
 	t.Helper()
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
 
 	// Finalizers for objects unreachable before this call have run on return.
 	// GC completes sweeping, but runFinalizers can take a LIFO batch mid-sweep.
@@ -698,8 +696,6 @@ func forceHandleRetentionFinalizers(t *testing.T) {
 			select {
 			case <-finalized:
 				break waitFinalizer
-			case <-deadline.C:
-				t.Fatal("timed out waiting for finalizers")
 			default:
 				runtime.Gosched()
 			}

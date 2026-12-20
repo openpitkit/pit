@@ -15,12 +15,13 @@
 //
 // Please see https://openpit.dev and the OWNERS file for details.
 
-package openpit
+package openpit_test
 
 import (
 	"testing"
 	"time"
 
+	"go.openpit.dev/openpit"
 	"go.openpit.dev/openpit/marketdata"
 	"go.openpit.dev/openpit/model"
 	"go.openpit.dev/openpit/param"
@@ -44,7 +45,7 @@ func (noGroupInfo) AccountGroup() optional.Option[param.AccountGroupID] {
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Pushing and Reading Quotes
 func TestExampleWikiMarketDataPushAndRead(_ *testing.T) {
-	service, err := NewEngineBuilder().
+	service, err := openpit.NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
@@ -111,7 +112,7 @@ func TestExampleWikiMarketDataPushAndRead(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Replace Quote Snapshots
 func TestExampleWikiMarketDataReplacesObservations(_ *testing.T) {
-	service, err := NewEngineBuilder().
+	service, err := openpit.NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
@@ -176,9 +177,10 @@ func TestExampleWikiMarketDataReplacesObservations(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data-TTL/ - Quote Freshness
 func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
-	service, err := NewEngineBuilder().
+	// A one-hour service-wide lifetime: quotes older than that read as absent.
+	service, err := openpit.NewEngineBuilder().
 		FullSync().
-		MarketData(marketdata.WithinTTL(50 * time.Millisecond)).
+		MarketData(marketdata.WithinTTL(time.Hour)).
 		Build()
 	if err != nil {
 		panic(err)
@@ -213,8 +215,15 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 		panic("quote must be present right after push")
 	}
 
-	// After the lifetime elapses the quote reads as absent.
-	time.Sleep(80 * time.Millisecond)
+	// A quote already two hours old at its source reads as absent.
+	stale, _ := param.NewPriceFromString("195")
+	if err := service.Push(
+		aaplID,
+		marketdata.NewQuote().WithMark(stale),
+		2*time.Hour,
+	); err != nil {
+		panic(err)
+	}
 	result, err = service.GetOptional(
 		aaplID, accountID, noGroupInfo{},
 		marketdata.QuoteResolutionAccountThenGroupThenDefault,
@@ -223,7 +232,7 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 		panic(err)
 	}
 	if result.IsSet() {
-		panic("quote must be absent after TTL expires")
+		panic("quote must be absent once its age exceeds the TTL")
 	}
 
 	// A fresh push restores visibility.
@@ -253,7 +262,7 @@ func TestExampleWikiMarketDataFiniteTTLHidesStaleQuote(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Clearing a Quote
 func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
-	service, err := NewEngineBuilder().
+	service, err := openpit.NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()
@@ -320,7 +329,7 @@ func TestExampleWikiMarketDataClearThenRecover(_ *testing.T) {
 // Source: https://wiki.openpit.dev/Market-Data-Pricing/
 // - Pricing Market Orders
 func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
-	eb := NewEngineBuilder().FullSync()
+	eb := openpit.NewEngineBuilder().FullSync()
 
 	// A shared market-data service feeds the policy's market-order pricing.
 	marketData, err := eb.MarketData(marketdata.InfiniteTTL()).Build()
@@ -462,7 +471,7 @@ func TestExampleWikiMarketDataMarketOrdersBookTopOverride(_ *testing.T) {
 
 // Source: https://wiki.openpit.dev/Market-Data/ - Targeted Fan-Out: push for
 func TestExampleWikiMarketDataPushForFanOut(t *testing.T) {
-	service, err := NewEngineBuilder().
+	service, err := openpit.NewEngineBuilder().
 		FullSync().
 		MarketData(marketdata.InfiniteTTL()).
 		Build()

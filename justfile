@@ -413,6 +413,8 @@ check-semgrep: _ensure-python-env
     {{ semgrep_path }} --test --config checks/semgrep/text-style.yml --metrics=off --disable-version-check checks/semgrep/tests/comment-width.ts
     {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.py
     {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.cpp
+    {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.go
+    {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.rs
 
 # Lint JS (type-check, eslint, prettier --check).
 lint-js: build-js

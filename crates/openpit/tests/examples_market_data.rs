@@ -127,10 +127,10 @@ fn example_wiki_market_data_finite_ttl_hides_stale_quote() -> Result<(), Box<dyn
     use openpit::param::{AccountGroupId, AccountId, Asset, Price};
     use openpit::{Engine, Instrument, Quote, QuoteResolution, QuoteTtl};
 
-    // A 50 ms service-wide lifetime: quotes older than that read as absent.
+    // A one-hour service-wide lifetime: quotes older than that read as absent.
     let service = Engine::builder::<(), (), ()>()
         .no_sync()
-        .market_data(QuoteTtl::Within(Duration::from_millis(50)))
+        .market_data(QuoteTtl::Within(Duration::from_secs(3600)))
         .build();
     let aapl_id = service.register(Instrument::new(Asset::new("AAPL")?, Asset::new("USD")?))?;
 
@@ -153,8 +153,12 @@ fn example_wiki_market_data_finite_ttl_hides_stale_quote() -> Result<(), Box<dyn
     )?;
     assert!(read(aapl_id).is_some());
 
-    // After the lifetime elapses the quote is hidden until the next push.
-    std::thread::sleep(Duration::from_millis(80));
+    // A quote already two hours old at its source reads as absent.
+    service.push(
+        aapl_id,
+        Quote::new().with_mark(Price::from_str("195")?),
+        Duration::from_secs(2 * 3600),
+    )?;
     assert!(read(aapl_id).is_none());
 
     // A fresh push restores visibility.

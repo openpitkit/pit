@@ -9146,12 +9146,14 @@ fn stale_fx_quote_is_used_for_accounting() {
     let usd_eur = instr("USD", "EUR");
     let b = engine_builder();
     let svc =
-        MarketDataBuilder::<FullSync>::new(QuoteTtl::Within(std::time::Duration::from_millis(1)))
-            .build();
+        MarketDataBuilder::<FullSync>::new(QuoteTtl::Within(Duration::from_millis(1))).build();
     let fx_id = svc.register(usd_eur).expect("register must succeed");
-    svc.push(fx_id, Quote::new().with_mark(px("0.8")), Duration::ZERO)
-        .expect("push must succeed");
-    std::thread::sleep(std::time::Duration::from_millis(5));
+    svc.push(
+        fx_id,
+        Quote::new().with_mark(px("0.8")),
+        Duration::from_secs(60),
+    )
+    .expect("push must succeed");
     let bundle = SpotFundsMarketData::new(Arc::clone(&svc));
     let policy = SpotFundsPolicy::new(settings(0), Some(bundle), b.storage_builder());
     seed(&policy, acc, asset("USD"), "10000");

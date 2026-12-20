@@ -208,22 +208,22 @@ func TestAsyncEngineReviewMarks(t *testing.T) {
 				review := order.EnsureReviewView()
 				review.SetConfirmed(true)
 			}
-			request, rejects, err := engine.StartPreTrade(ctx, order).Await(ctx)
+			request, rejects, err := engine.StartPreTrade(ctx, order).Await(context.Background())
 			if err != nil || request == nil || len(rejects) != 0 {
 				t.Fatalf("StartPreTrade() = %v, %v, %v", request, rejects, err)
 			}
-			defer func() { _, _ = request.Close(ctx).Await(ctx) }()
+			defer func() { _, _ = request.Close(ctx).Await(context.Background()) }()
 			assertReviewMarks(t, request.Reviews, tc.want)
-			reservation, rejects, err := request.Execute(ctx).Await(ctx)
+			reservation, rejects, err := request.Execute(ctx).Await(context.Background())
 			if err != nil || reservation == nil || len(rejects) != 0 {
 				t.Fatalf("Execute() = %v, %v, %v", reservation, rejects, err)
 			}
-			defer func() { _, _ = reservation.Close(ctx).Await(ctx) }()
+			defer func() { _, _ = reservation.Close(ctx).Await(context.Background()) }()
 			assertReviewMarks(t, reservation.Reviews, tc.want)
 			if _, err := request.Reviews(); !errors.Is(err, pretrade.ErrRequestClosed) {
 				t.Fatalf("executed AsyncRequest.Reviews() error = %v", err)
 			}
-			if _, err := reservation.RollbackAndClose(ctx).Await(ctx); err != nil {
+			if _, err := reservation.RollbackAndClose(ctx).Await(context.Background()); err != nil {
 				t.Fatalf("RollbackAndClose() error = %v", err)
 			}
 			if _, err := reservation.Reviews(); !errors.Is(err, pretrade.ErrReservationClosed) {
@@ -255,7 +255,7 @@ func TestAsyncEngineReviewMarks(t *testing.T) {
 					return asyncengine.DecisionCommit, check(result)
 				},
 			})
-			if _, err := chain.Run(ctx, engine).Await(ctx); err != nil {
+			if _, err := chain.Run(ctx, engine).Await(context.Background()); err != nil {
 				t.Fatalf("chain Await() error = %v", err)
 			}
 			if checked == nil {
