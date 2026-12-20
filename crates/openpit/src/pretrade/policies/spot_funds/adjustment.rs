@@ -28,7 +28,7 @@ use crate::core::{
     HasAccountAdjustmentIncomingUpperBound, HasAccountAdjustmentPnlOperation, HasBalanceAsset,
 };
 use crate::marketdata::MarketDataSync;
-use crate::param::AccountId;
+use crate::param::{AccountId, Price};
 use crate::pretrade::holdings::{AdjustmentTarget, Holdings, PositionPnlState};
 use crate::pretrade::policy::missing_required_field_account_adjustment_reject;
 use crate::pretrade::{PolicyAccountAdjustmentResult, RejectScope, Rejects};
@@ -310,12 +310,19 @@ where
                     if clear_avg_on_flat {
                         new = new.with_avg_entry_price(None);
                     }
-                    if !halt_clears_average {
-                        new = new.with_lost_cost_basis(current.lost_cost_basis());
+                    let flipped_without_average = request.balance_average_entry_price.is_none()
+                        && new.avg_entry_price().is_some()
+                        && new.position_side_changed(current);
+                    if flipped_without_average {
+                        let average = (ctx.account_currency().as_ref() == Some(&request.asset))
+                            .then_some(Price::new(rust_decimal::Decimal::ONE));
+                        new = new.with_avg_entry_price(average);
                     }
-                    let restore_avg_on_rollback = request.balance_average_entry_price.is_some()
-                        || halt_clears_average
-                        || (clear_avg_on_flat && current.avg_entry_price().is_some());
+                    if !halt_clears_average {
+                        new = new.with_lost_cost_basis(
+                            current.lost_cost_basis() || flipped_without_average,
+                        );
+                    }
 
                     // Compute per-field deltas with checked arithmetic before
                     // writing the slot. This serves two purposes:
@@ -395,7 +402,7 @@ where
                                 || current.avg_entry_price() != new.avg_entry_price()
                                 || current.lost_cost_basis() != new.lost_cost_basis())
                                 .then_some(current),
-                            prior_avg: restore_avg_on_rollback.then_some(AvgRestore {
+                            prior_avg: avg_may_change.then_some(AvgRestore {
                                 previous: prior_avg,
                             }),
                             prior_realized: request.balance_realized_pnl.map(|_| PnlRestore {
@@ -470,6 +477,7 @@ where
                 None => None,
             };
             let average_entry_price = (request.balance.is_some()
+                || request.held.is_some()
                 || request.balance_average_entry_price.is_some()
                 || request.balance_realized_pnl.is_some())
             .then_some(new.avg_entry_price())

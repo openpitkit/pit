@@ -187,11 +187,14 @@ type AccountOutcomeEntry struct {
 	// asset's realized PnL and final average entry price.
 	RealizedPnl optional.Option[PnlOutcome]
 	// AverageEntryPrice is the absolute current account-currency average entry
-	// price after the operation. None means it was not tracked or not emitted.
+	// price after the operation. None means it was absent or not emitted.
 	// Also published for settlement, fee and released-proceeds movements.
 	// A trade or movement of this asset also publishes an average retained
 	// after a halt.
 	// A fee expense alone publishes no average.
+	// An adjustment that sets the balance, held, the average or the PnL
+	// publishes the resulting average; absent there means the position has
+	// none.
 	AverageEntryPrice optional.Option[param.Price]
 	// ShortProceeds is the change of the short-sale proceeds held for this
 	// asset's open short in one currency; None when the operation neither set

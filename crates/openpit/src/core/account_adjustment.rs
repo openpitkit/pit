@@ -243,8 +243,13 @@ pub struct AccountAdjustmentBalanceOperation {
     /// Optional account-currency cost basis for the adjusted physical balance.
     ///
     /// When present, this force-sets the slot's average entry price to the
-    /// caller-supplied account-currency value. `None` leaves the average entry
-    /// price untouched; an untracked average remains absent until force-set.
+    /// caller-supplied account-currency value. Without it, a change on the
+    /// same side keeps the average, a flat result clears it, and a change of
+    /// sign of `available + held` loses the cost basis; the effective account
+    /// currency then gets 1 if it had an average. A slot without an average
+    /// stays without one. A halted PnL in the same record always clears the
+    /// average, even one sent with it. Send balance, held and average of one
+    /// asset in one record: the sign is compared per record.
     pub average_entry_price: Option<Price>,
 }
 

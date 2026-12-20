@@ -163,10 +163,9 @@ pub struct AccountOutcomeEntry {
     pub realized_pnl: Option<PnlOutcome>,
     /// Absolute account-currency average entry price of the current net
     /// position for this `(account, asset)` holdings slot, or `None` when the
-    /// position is flat, average tracking is absent, or the
-    /// operation does not carry an average (e.g. reservations,
-    /// cancels, or adjustments without a balance change or an explicit average
-    /// force-set). The underlying asset identifies one holdings slot even when
+    /// position is flat, the average is absent, or the operation does not carry
+    /// an average (e.g. reservations or cancels).
+    /// The underlying asset identifies one holdings slot even when
     /// it is traded against multiple quote currencies. A missing input that
     /// prevents only position-PnL calculation is reported through
     /// [`Self::realized_pnl`] and does not halt account PnL; later operations
@@ -176,6 +175,9 @@ pub struct AccountOutcomeEntry {
     /// A trade or movement of this asset also publishes an average retained
     /// after a halt.
     /// A fee expense alone publishes no average.
+    /// An adjustment that sets the balance, held, the average or the PnL
+    /// publishes the resulting average; absent there means the position has
+    /// none.
     pub average_entry_price: Option<Price>,
     /// Change of the short-sale proceeds held for this asset's open short in
     /// one currency, or `None` when the operation neither set nor changed them.

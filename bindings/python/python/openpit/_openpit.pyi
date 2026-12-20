@@ -1291,7 +1291,13 @@ class AccountAdjustmentBalanceOperation:
     def average_entry_price(self) -> param.Price | None:
         """Average entry price force-set in account currency.
 
-        The value is caller supplied; no FX is applied.
+        The value is caller supplied; no FX is applied. Without it, a change on
+        the same side keeps the average, a flat result clears it, and a change
+        of sign of ``available + held`` loses the cost basis; the effective
+        account currency then gets 1 if it had an average. A slot without an
+        average stays without one. A halted PnL in the same record always
+        clears the average, even one sent with it. Send balance, held and
+        average of one asset in one record: the sign is compared per record.
         """
 
     @average_entry_price.setter
@@ -2078,11 +2084,14 @@ class AccountOutcomeEntry:
     def average_entry_price(self) -> param.Price | None:
         """Account-currency average entry price outcome.
 
-        ``None`` means average entry price was not tracked or not emitted.
+        ``None`` means the average entry price was absent or not emitted.
         Settlement, fee and released-proceeds movements also publish it.
         A trade or movement of this asset also publishes an average retained
         after a halt.
         A fee expense alone publishes no average.
+        An adjustment that sets the balance, held, the average or the PnL
+        publishes the resulting average; absent there means the position has
+        none.
         """
 
     @property

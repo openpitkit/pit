@@ -752,6 +752,9 @@ impl JsAccountOutcomeEntry {
     /// A trade or movement of this asset also publishes an average retained
     /// after a halt.
     /// A fee expense alone publishes no average.
+    /// An adjustment that sets the balance, held, the average or the PnL
+    /// publishes the resulting average; absent there means the position has
+    /// none.
     #[wasm_bindgen(getter, js_name = averageEntryPrice)]
     pub fn average_entry_price(&self) -> Option<JsPrice> {
         self.average_entry_price.map(JsPrice::from_inner)

@@ -2954,10 +2954,12 @@ struct OpenPitAccountOutcomeEntry {
      * Current account-currency average entry price (absolute) for the
      * `(account, asset)` holdings slot. The underlying asset identifies one
      * slot even when it is traded against multiple quote currencies. Unset
-     * means the average was not tracked or not emitted. Also published for
+     * means the average was absent or not emitted. Also published for
      * settlement, fee and released-proceeds movements. A trade or movement of
      * this asset also publishes an average retained after a halt. A fee expense
-     * alone publishes no average.
+     * alone publishes no average. An adjustment that sets the balance, held,
+     * the average or the PnL publishes the resulting average; absent there
+     * means the position has none.
      */
     OpenPitParamPriceOptional average_entry_price;
     /**
@@ -3114,7 +3116,13 @@ struct OpenPitAccountAdjustmentBalanceOperation {
     OpenPitStringView asset;
     /**
      * Optional force-set of the average entry price in account currency. No FX
-     * is applied by this adjustment.
+     * is applied by this adjustment. Without it, a change on the same side
+     * keeps the average, a flat result clears it, and a change of sign of
+     * `available + held` loses the cost basis; the effective account currency
+     * then gets 1 if it had an average. A slot without an average stays without
+     * one. A halted PnL in the same record always clears the average, even one
+     * sent with it. Send balance, held and average of one asset in one record:
+     * the sign is compared per record.
      */
     OpenPitParamPriceOptional average_entry_price;
     /**

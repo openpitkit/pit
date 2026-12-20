@@ -427,11 +427,15 @@ impl Holdings {
         }
     }
 
+    pub(crate) fn position_side_changed(&self, before: Self) -> bool {
+        (self.available > -self.held) != (before.available > -before.held)
+    }
+
     /// A quantity-changing execution distinguishes an untracked deposit from
     /// a position whose entry price could not be established.
     pub(crate) fn after_position_change(&self, before: Self) -> Self {
         let prior_flat = before.available == -before.held;
-        let flipped = (self.available > -self.held) != (before.available > -before.held);
+        let flipped = self.position_side_changed(before);
         let lost =
             prior_flat || before.avg_entry_price.is_some() || before.lost_cost_basis || flipped;
         self.with_lost_cost_basis(lost)

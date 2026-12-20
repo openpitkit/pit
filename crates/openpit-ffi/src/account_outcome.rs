@@ -228,11 +228,14 @@ pub struct OpenPitAccountOutcomeEntry {
     /// Current account-currency average entry price (absolute) for the
     /// `(account, asset)` holdings slot. The underlying asset identifies one
     /// slot even when it is traded against multiple quote currencies. Unset
-    /// means the average was not tracked or not emitted.
+    /// means the average was absent or not emitted.
     /// Also published for settlement, fee and released-proceeds movements.
     /// A trade or movement of this asset also publishes an average retained
     /// after a halt.
     /// A fee expense alone publishes no average.
+    /// An adjustment that sets the balance, held, the average or the PnL
+    /// publishes the resulting average; absent there means the position has
+    /// none.
     pub average_entry_price: OpenPitParamPriceOptional,
     /// Change of the short-sale proceeds held for this asset's open short in
     /// one currency; unset when the operation neither set nor changed them.

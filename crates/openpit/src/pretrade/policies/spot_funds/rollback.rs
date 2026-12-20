@@ -38,9 +38,9 @@ use super::{
 /// Pre-adjustment average entry price to restore on rollback.
 ///
 /// Wrapping the snapshot in an `Option<AvgRestore>` lets the forward path say
-/// "this adjustment force-set the average, restore this value" (`Some`) versus
-/// "leave the average untouched" (`None`). The `previous` field is the average
-/// to restore (which may itself be `None` for a flat position).
+/// "this adjustment could change the average, restore this value" (`Some`)
+/// versus "leave the average untouched" (`None`). The `previous` field is the
+/// average to restore (which may itself be `None` for a flat position).
 #[derive(Clone, Copy)]
 pub(super) struct AvgRestore {
     pub(super) previous: Option<Price>,

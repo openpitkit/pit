@@ -371,7 +371,14 @@ func newAccountAdjustmentShortProceedsFromHandle(
 // AccountAdjustmentBalanceOperationValues holds the optional fields of a
 // balance operation.
 type AccountAdjustmentBalanceOperationValues struct {
-	Asset             optional.Option[param.Asset]
+	Asset optional.Option[param.Asset]
+	// AverageEntryPrice force-sets the account-currency cost basis. Without it,
+	// a change on the same side keeps the average, a flat result clears it, and
+	// a change of sign of available + held loses the cost basis; the effective
+	// account currency then gets 1 if it had an average. A slot without an
+	// average stays without one. A halted PnL in the same record always clears
+	// the average, even one sent with it. Send balance, held and average of one
+	// asset in one record: the sign is compared per record.
 	AverageEntryPrice optional.Option[param.Price]
 	RealizedPnl       optional.Option[PnlState]
 	ShortProceeds     optional.Option[AccountAdjustmentShortProceeds]
@@ -473,7 +480,7 @@ func (o *AccountAdjustmentBalanceOperation) SetAverageEntryPrice(price param.Pri
 	native.AccountAdjustmentBalanceOperationSetAverageEntryPrice(&o.value, price.Handle())
 }
 
-// UnsetAverageEntryPrice clears the average entry price.
+// UnsetAverageEntryPrice omits the average entry price from the operation.
 func (o *AccountAdjustmentBalanceOperation) UnsetAverageEntryPrice() {
 	native.AccountAdjustmentBalanceOperationUnsetAverageEntryPrice(&o.value)
 }
@@ -590,7 +597,7 @@ func (o *AccountAdjustmentBalanceOperationView) SetAverageEntryPrice(price param
 	native.AccountAdjustmentBalanceOperationSetAverageEntryPrice(o.ref, price.Handle())
 }
 
-// UnsetAverageEntryPrice clears the average entry price on the view.
+// UnsetAverageEntryPrice omits the average entry price from the view.
 func (o *AccountAdjustmentBalanceOperationView) UnsetAverageEntryPrice() {
 	native.AccountAdjustmentBalanceOperationUnsetAverageEntryPrice(o.ref)
 }

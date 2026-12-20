@@ -409,6 +409,13 @@ impl JsAccountAdjustmentBalanceOperation {
     }
 
     /// The account-currency average entry price, or `undefined`.
+    /// Without it, a change on the same side keeps the average, a flat result
+    /// clears it, and a change of sign of `available + held` loses the cost
+    /// basis; the effective account currency then gets 1 if it had an average.
+    /// A slot without an average stays without one. A halted PnL in the same
+    /// record always clears the average, even one sent with it. Send balance,
+    /// held and average of one asset in one record: the sign is compared per
+    /// record.
     #[wasm_bindgen(getter, js_name = averageEntryPrice)]
     pub fn average_entry_price(&self) -> Option<JsPrice> {
         self.average_entry_price.map(JsPrice::from_inner)

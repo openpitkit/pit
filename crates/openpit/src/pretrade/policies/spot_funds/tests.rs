@@ -17,6 +17,7 @@
 
 //! Unit tests for [`SpotFundsPolicy`].
 
+mod adjustment_cost_basis;
 mod already_held;
 pub(super) mod movement_cost_basis;
 mod position_limit;
@@ -7693,7 +7694,7 @@ fn held_adjustment_to_net_flat_clears_average() {
 }
 
 #[test]
-fn held_only_adjustment_emits_no_average() {
+fn held_only_adjustment_emits_retained_average() {
     let acc = account(99224416);
     let policy = build_policy(None, None);
     seed_with_avg(&policy, acc, asset("AAPL"), "10", px("150"));
@@ -7708,8 +7709,8 @@ fn held_only_adjustment_emits_no_average() {
     let outcome = run_adjustment(&policy, acc, &adjustment, &mut mutations);
     let _ = mutations.commit_all();
 
-    // Held-only request: no balance, so no average is surfaced and no PnL.
-    assert!(outcome[0].average_entry_price.is_none());
+    // A held-only request publishes the retained average without PnL.
+    assert_eq!(outcome[0].average_entry_price, Some(px("150")));
     assert!(outcome[0].realized_pnl.is_none());
     // The stored average is untouched.
     let aapl = holdings_of(&policy, acc, &asset("AAPL")).expect("must exist");

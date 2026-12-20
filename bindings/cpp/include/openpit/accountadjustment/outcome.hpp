@@ -133,6 +133,9 @@ struct AccountOutcomeEntry {
   /// A trade or movement of this asset also publishes an average retained
   /// after a halt.
   /// A fee expense alone publishes no average.
+  /// An adjustment that sets the balance, held, the average or the PnL
+  /// publishes the resulting average; absent there means the position has
+  /// none.
   std::optional<param::Price> averageEntryPrice;
   /// Change of the short-sale proceeds held for this asset's open short; empty
   /// when the operation neither set nor changed them. Proceeds in another asset

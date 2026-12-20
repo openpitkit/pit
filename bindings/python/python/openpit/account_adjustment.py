@@ -195,7 +195,13 @@ class BalanceOperation(_AccountAdjustmentBalanceOperation):
     def average_entry_price(self) -> Price | None:
         """Optional account-currency cost basis force-set.
 
-        The value is caller supplied; no FX is applied.
+        The value is caller supplied; no FX is applied. Without it, a change on
+        the same side keeps the average, a flat result clears it, and a change
+        of sign of ``available + held`` loses the cost basis; the effective
+        account currency then gets 1 if it had an average. A slot without an
+        average stays without one. A halted PnL in the same record always
+        clears the average, even one sent with it. Send balance, held and
+        average of one asset in one record: the sign is compared per record.
         """
         value = _AccountAdjustmentBalanceOperation.average_entry_price.__get__(
             self, type(self)

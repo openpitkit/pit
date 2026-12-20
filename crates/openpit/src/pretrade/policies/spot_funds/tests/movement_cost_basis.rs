@@ -864,7 +864,7 @@ proptest! {
                 (rust_decimal::Decimal::from(100) - average.to_decimal()) * owned)
                 .unwrap_or(rust_decimal::Decimal::ZERO);
             // The stored weighted average rounds to Decimal's finite precision.
-            let conserved = btc.realized_pnl().map(|p| p.to_decimal()).unwrap_or(rust_decimal::Decimal::ZERO)
+            let conserved = btc.realized_pnl().unwrap().to_decimal()
                 + unrealized;
             prop_assert!((conserved - thirty * initial).abs()
                 <= rust_decimal::Decimal::new(1, 20));
