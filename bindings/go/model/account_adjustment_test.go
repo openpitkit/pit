@@ -957,3 +957,34 @@ func assertPositionModeOptionValuesEqual(
 		}
 	})
 }
+
+func TestAccountAdjustmentShortProceedsCostBasis(t *testing.T) {
+	fixture := newAccountAdjustmentFixture(t)
+	cost, err := param.NewCashFlowFromString("-332")
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation := NewAccountAdjustmentBalanceOperation()
+	for _, basis := range []optional.Option[param.CashFlow]{optional.Some(cost), optional.None[param.CashFlow]()} {
+		proceeds := AccountAdjustmentShortProceeds{Currency: fixture.altAsset, Amount: fixture.absoluteAmount, CostBasis: basis}
+		operation.SetShortProceeds(proceeds)
+		adjustment := NewAccountAdjustment()
+		adjustment.SetBalanceOperationAndUnsetOtherOperations(operation)
+		view := adjustment.EnsureBalanceOperationView()
+		got := view.ShortProceeds().MustGet().CostBasis
+		if got.IsSet() != basis.IsSet() {
+			t.Fatalf("cost presence = %v, want %v", got, basis)
+		}
+		if value, ok := basis.Get(); ok && !got.MustGet().Equal(value) {
+			t.Fatalf("cost = %v, want %v", got, basis)
+		}
+		view.SetShortProceeds(proceeds)
+		got = adjustment.BalanceOperation().MustGet().ShortProceeds().MustGet().CostBasis
+		if got.IsSet() != basis.IsSet() {
+			t.Fatalf("view cost presence = %v, want %v", got, basis)
+		}
+		if value, ok := basis.Get(); ok && !got.MustGet().Equal(value) {
+			t.Fatalf("view cost = %v, want %v", got, basis)
+		}
+	}
+}

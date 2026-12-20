@@ -306,8 +306,16 @@ func PnlOutcomeOptionalGet(optional PnlOutcomeOptional) PnlOutcome {
 	return optional.value
 }
 
-func NewShortProceedsOutcome(currency StringView, amount OutcomeAmount) ShortProceedsOutcome {
-	return ShortProceedsOutcome{currency: currency.value, amount: amount}
+func NewParamCashFlowOptionalSet(value ParamCashFlow) ParamCashFlowOptional {
+	return ParamCashFlowOptional{value: value, is_set: true}
+}
+
+func ShortProceedsOutcomeGetCostBasis(outcome ShortProceedsOutcome) ParamCashFlowOptional {
+	return outcome.cost_basis
+}
+
+func NewShortProceedsOutcome(currency StringView, amount OutcomeAmount, costBasis ParamCashFlowOptional) ShortProceedsOutcome {
+	return ShortProceedsOutcome{currency: currency.value, amount: amount, cost_basis: costBasis}
 }
 
 func ShortProceedsOutcomeGetCurrency(outcome ShortProceedsOutcome) StringView {

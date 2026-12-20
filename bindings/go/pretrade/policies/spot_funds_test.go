@@ -34,6 +34,7 @@ import (
 	"go.openpit.dev/openpit/pretrade"
 	"go.openpit.dev/openpit/pretrade/policies"
 	"go.openpit.dev/openpit/reject"
+	"go.openpit.dev/openpit/tx"
 )
 
 func mustMarketDataService(t *testing.T) *marketdata.Service {
@@ -3849,4 +3850,201 @@ func TestSpotFundsLocalEngineWithFullMDServiceIsAccepted(t *testing.T) {
 		t.Fatalf("Build() error = %v", err)
 	}
 	engine.Stop()
+}
+
+func TestSpotFundsProceedsCostSurvivesRestart(t *testing.T) {
+	for _, keepCost := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cost_%t", keepCost), func(t *testing.T) {
+			account := param.NewAccountIDFromUint64(77030)
+			usd, eur, aapl := mustAsset(t, "USD"), mustAsset(t, "EUR"), mustAsset(t, "AAPL")
+			service := mustMarketDataService(t)
+			defer service.Close()
+			fx, err := service.Register(param.NewInstrument(eur, usd))
+			if err != nil {
+				t.Fatal(err)
+			}
+			quote := func(rate string) {
+				t.Helper()
+				price, priceErr := param.NewPriceFromString(rate)
+				if priceErr != nil {
+					t.Fatal(priceErr)
+				}
+				if pushErr := service.Push(fx, marketdata.NewQuote().WithMark(price), 0); pushErr != nil {
+					t.Fatal(pushErr)
+				}
+			}
+			build := func() *openpit.Engine {
+				t.Helper()
+				engine, buildErr := openpit.NewEngineBuilder().NoSync().Builtin(policies.BuildSpotFunds().WithMarketOrders(service, 0)).Build()
+				if buildErr != nil {
+					t.Fatal(buildErr)
+				}
+				t.Cleanup(engine.Stop)
+				if currencyErr := engine.Accounts().SetCurrency(account, usd); currencyErr != nil {
+					t.Fatal(currencyErr)
+				}
+				return engine
+			}
+			fill := func(engine *openpit.Engine, side param.Side) pretrade.PostTradeResult {
+				t.Helper()
+				report := directSpotFundsFillReport(t, account)
+				operation := report.EnsureOperationView()
+				operation.SetInstrument(param.NewInstrument(aapl, eur))
+				operation.SetSide(side)
+				fillView := report.EnsureFillView()
+				fillView.SetReservedAmountBefore(param.NewQuantityTradeAmount(mustQuantity(t, "0")))
+				result, reportErr := engine.ApplyExecutionReport(report)
+				if reportErr != nil {
+					t.Fatal(reportErr)
+				}
+				return result
+			}
+			quote("1.10")
+			sold := fill(build(), param.SideSell)
+			var entry accountadjustment.AccountOutcomeEntry
+			found := false
+			for _, outcome := range sold.AccountAdjustments {
+				if outcome.Entry.Asset.Equal(aapl) && outcome.Entry.ShortProceeds.IsSet() {
+					entry = outcome.Entry
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatal("missing proceeds outcome")
+			}
+			proceeds := entry.ShortProceeds.MustGet()
+			expectedCost, err := param.NewCashFlowFromString("110")
+			if err != nil {
+				t.Fatal(err)
+			}
+			expectedAverage, err := param.NewPriceFromString("110")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !proceeds.CostBasis.MustGet().Equal(expectedCost) {
+				t.Fatalf("sale cost = %v, want 110", proceeds.CostBasis)
+			}
+			if !entry.AverageEntryPrice.MustGet().Equal(expectedAverage) {
+				t.Fatalf("average = %v, want 110", entry.AverageEntryPrice)
+			}
+			basis := proceeds.CostBasis
+			if !keepCost {
+				basis = optional.None[param.CashFlow]()
+			}
+			adjustment, err := model.NewAccountAdjustmentFromValues(model.AccountAdjustmentValues{
+				BalanceOperation: optional.Some(model.NewAccountAdjustmentBalanceOperationFromValues(model.AccountAdjustmentBalanceOperationValues{
+					Asset: optional.Some(aapl), AverageEntryPrice: entry.AverageEntryPrice,
+					ShortProceeds: optional.Some(model.AccountAdjustmentShortProceeds{Currency: proceeds.Currency, Amount: param.NewAbsoluteAdjustmentAmount(proceeds.Amount.Absolute), CostBasis: basis}),
+				})),
+				Amount: optional.Some(model.NewAccountAdjustmentAmountFromValues(model.AccountAdjustmentAmountValues{
+					Balance: optional.Some(param.NewAbsoluteAdjustmentAmount(entry.Balance.MustGet().Absolute)),
+				})),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			restarted := build()
+			seeded, err := restarted.ApplyAccountAdjustment(account, []model.AccountAdjustment{adjustment})
+			if err != nil || seeded.BatchError.IsSet() {
+				t.Fatalf("seed = %v, error = %v", seeded, err)
+			}
+			quote("1.20")
+			covered := fill(restarted, param.SideBuy)
+			if len(covered.AccountPnls) != 1 {
+				t.Fatalf("account PnL = %v, want one", covered.AccountPnls)
+			}
+			if keepCost {
+				pnl, ok := covered.AccountPnls[0].Amount()
+				// Short: 110 - 120 = -10; proceeds: 120 - 110 = +10.
+				if !ok || !pnl.Delta.Equal(mustPnl(t, "0")) || !pnl.Absolute.Equal(mustPnl(t, "0")) {
+					t.Fatalf("account PnL = %v, want zero", covered.AccountPnls)
+				}
+			} else {
+				reason, ok := covered.AccountPnls[0].HaltReason()
+				if !ok || reason != model.PnlHaltReasonMissingCostBasis {
+					t.Fatalf("halt = %v, want MissingCostBasis", reason)
+				}
+			}
+			releasedOutcome := false
+			for _, outcome := range covered.AccountAdjustments {
+				if released, ok := outcome.Entry.ShortProceeds.Get(); ok {
+					releasedOutcome = true
+					if released.CostBasis.IsSet() || !released.Amount.Absolute.Equal(mustPositionSize(t, "0")) {
+						t.Fatalf("released proceeds = %v, want empty", released)
+					}
+				}
+			}
+			if !releasedOutcome {
+				t.Fatal("missing release outcome")
+			}
+		})
+	}
+}
+
+type proceedsCostPolicy struct {
+	testing *testing.T
+	basis   optional.Option[param.CashFlow]
+}
+
+func (*proceedsCostPolicy) Close()                             {}
+func (*proceedsCostPolicy) Name() string                       { return "proceeds-cost" }
+func (*proceedsCostPolicy) PolicyGroupID() model.PolicyGroupID { return model.DefaultPolicyGroupID }
+func (*proceedsCostPolicy) CheckPreTradeStart(pretrade.Context, model.Order) []reject.Reject {
+	return nil
+}
+func (*proceedsCostPolicy) PerformPreTradeCheck(pretrade.Context, model.Order, tx.Mutations, pretrade.Result) []reject.Reject {
+	return nil
+}
+func (*proceedsCostPolicy) ApplyExecutionReport(pretrade.PostTradeContext, model.ExecutionReport, pretrade.PostTradeAdjustments, pretrade.PostTradePnls) []reject.AccountBlock {
+	return nil
+}
+func (p *proceedsCostPolicy) ApplyAccountAdjustment(_ accountadjustment.Context, _ param.AccountID, adjustment model.AccountAdjustment, _ tx.Mutations, outcomes pretrade.AccountOutcomes) (pretrade.PolicyAccountAdjustmentResult, []reject.Reject) {
+	p.testing.Helper()
+	proceeds := adjustment.BalanceOperation().MustGet().ShortProceeds().MustGet()
+	if proceeds.CostBasis.IsSet() != p.basis.IsSet() {
+		p.testing.Errorf("callback cost presence = %v, want %v", proceeds.CostBasis, p.basis)
+	}
+	if value, ok := p.basis.Get(); ok && (!proceeds.CostBasis.IsSet() || !proceeds.CostBasis.MustGet().Equal(value)) {
+		p.testing.Errorf("callback cost = %v, want %v", proceeds.CostBasis, p.basis)
+	}
+	if err := outcomes.Push(accountadjustment.AccountOutcomeEntry{
+		Asset:         mustAsset(p.testing, "AAPL"),
+		ShortProceeds: optional.Some(accountadjustment.ShortProceedsOutcome{Currency: proceeds.Currency, CostBasis: proceeds.CostBasis}),
+	}); err != nil {
+		p.testing.Errorf("Push() = %v", err)
+	}
+	return pretrade.PolicyAccountAdjustmentResult{}, nil
+}
+
+func TestCustomPolicyProceedsCostBasisRoundTrip(t *testing.T) {
+	cost, err := param.NewCashFlowFromString("-332")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, basis := range []optional.Option[param.CashFlow]{optional.Some(cost), optional.None[param.CashFlow]()} {
+		engine, buildErr := openpit.NewEngineBuilder().NoSync().PreTrade(&proceedsCostPolicy{testing: t, basis: basis}).Build()
+		if buildErr != nil {
+			t.Fatal(buildErr)
+		}
+		t.Cleanup(engine.Stop)
+		adjustment := model.NewAccountAdjustment()
+		operation := adjustment.EnsureBalanceOperationView()
+		operation.SetAsset(mustAsset(t, "AAPL"))
+		operation.SetShortProceeds(model.AccountAdjustmentShortProceeds{Currency: mustAsset(t, "EUR"), Amount: param.NewAbsoluteAdjustmentAmount(mustPositionSize(t, "100")), CostBasis: basis})
+		result, applyErr := engine.ApplyAccountAdjustment(param.NewAccountIDFromUint64(77031), []model.AccountAdjustment{adjustment})
+		if applyErr != nil || result.BatchError.IsSet() {
+			t.Fatalf("adjustment = %v, error = %v", result, applyErr)
+		}
+		if len(result.Outcomes) != 1 {
+			t.Fatalf("outcomes = %v, want one", result.Outcomes)
+		}
+		got := result.Outcomes[0].Entry.ShortProceeds.MustGet().CostBasis
+		if got.IsSet() != basis.IsSet() {
+			t.Fatalf("cost presence = %v, want %v", got, basis)
+		}
+		if value, ok := basis.Get(); ok && !got.MustGet().Equal(value) {
+			t.Fatalf("cost = %v, want %v", got, basis)
+		}
+	}
 }

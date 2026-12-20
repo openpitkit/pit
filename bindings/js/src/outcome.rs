@@ -587,6 +587,7 @@ impl JsAccountPnlOutcome {
 #[wasm_bindgen(js_name = ShortProceedsOutcome)]
 #[derive(Clone)]
 pub struct JsShortProceedsOutcome {
+    cost_basis: Option<openpit::param::CashFlow>,
     currency: Asset,
     amount: JsOutcomeAmount,
 }
@@ -603,8 +604,12 @@ impl JsShortProceedsOutcome {
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
         #[wasm_bindgen(unchecked_param_type = "OutcomeAmount")] amount: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "CashFlow | null")] cost_basis: Option<
+            JsValue,
+        >,
     ) -> Result<JsShortProceedsOutcome, JsValue> {
         Ok(Self {
+            cost_basis: resolve_proceeds_cost(cost_basis)?,
             currency: parse_asset(&crate::domain::require_string(&currency, "currency")?)?,
             amount: optional_cloned_wrapper(Some(amount), "amount")?.ok_or_else(|| {
                 make_error(ErrorKind::Type, "amount must be an OutcomeAmount", None)
@@ -625,6 +630,16 @@ impl JsShortProceedsOutcome {
         self.amount
     }
 
+    /// Cost in account currency of the amount held after this operation.
+    /// Absent when unknown or empty.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency.
+    #[wasm_bindgen(getter, js_name = costBasis)]
+    pub fn cost_basis(&self) -> Option<crate::param::value_types::JsCashFlow> {
+        self.cost_basis
+            .map(crate::param::value_types::JsCashFlow::from_inner)
+    }
+
     /// Returns a deep copy of this proceeds outcome.
     #[wasm_bindgen(js_name = clone)]
     pub fn js_clone(&self) -> JsShortProceedsOutcome {
@@ -636,6 +651,7 @@ impl JsShortProceedsOutcome {
     /// Builds a proceeds outcome from the core type.
     pub(crate) fn from_core(value: &openpit::ShortProceedsOutcome) -> Self {
         Self {
+            cost_basis: value.cost_basis,
             currency: value.currency.clone(),
             amount: JsOutcomeAmount::from_core(&value.amount),
         }
@@ -644,6 +660,7 @@ impl JsShortProceedsOutcome {
     /// Builds the core proceeds outcome from this wrapper.
     pub(crate) fn to_core(&self) -> openpit::ShortProceedsOutcome {
         openpit::ShortProceedsOutcome {
+            cost_basis: self.cost_basis,
             currency: self.currency.clone(),
             amount: self.amount.to_core(),
         }
@@ -916,4 +933,11 @@ impl JsAccountAdjustmentOutcome {
             entry: self.entry.to_core()?,
         })
     }
+}
+
+pub(crate) fn resolve_proceeds_cost(
+    value: Option<JsValue>,
+) -> Result<Option<openpit::param::CashFlow>, JsValue> {
+    optional_cloned_wrapper::<crate::param::value_types::JsCashFlow>(value, "costBasis")
+        .map(|value| value.map(|value| value.inner()))
 }

@@ -166,6 +166,7 @@ pub(super) struct FillCancelDeltas {
     pub(super) other: std::collections::BTreeMap<Asset, LegDelta>,
     pub(super) short_proceeds:
         std::collections::BTreeMap<Asset, Vec<super::short_proceeds::ShortProceedsChange>>,
+    pub(super) released: Vec<super::short_proceeds::ReleasedProceeds>,
     pub(super) pending: std::collections::BTreeMap<Asset, PositionSize>,
     pub(super) account_currency: Option<Asset>,
     pub(super) account_group: Option<AccountGroupId>,
@@ -179,6 +180,7 @@ impl FillCancelDeltas {
             settlement: LegDelta::new(),
             other: std::collections::BTreeMap::new(),
             short_proceeds: std::collections::BTreeMap::new(),
+            released: Vec::new(),
             pending: std::collections::BTreeMap::new(),
             account_currency: None,
             account_group: None,

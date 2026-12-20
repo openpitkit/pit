@@ -83,7 +83,12 @@ fn trade(policy: &TestPolicy, order: &TestOrder) -> crate::pretrade::PostTradeRe
 fn held_proceeds(policy: &TestPolicy, shorted: &str) -> Option<BTreeMap<Asset, PositionSize>> {
     policy
         .short_proceeds
-        .with(&(acc(), asset(shorted)), Clone::clone)
+        .with(&(acc(), asset(shorted)), |bucket| {
+            bucket
+                .iter()
+                .map(|(currency, value)| (currency.clone(), value.amount))
+                .collect()
+        })
 }
 
 fn proceeds(amounts: &[(&str, &str)]) -> Option<BTreeMap<Asset, PositionSize>> {
@@ -103,6 +108,7 @@ fn available(policy: &TestPolicy, asset_code: &str) -> PositionSize {
 
 fn change(currency: &str, delta: &str, absolute: &str) -> ShortProceedsOutcome {
     ShortProceedsOutcome {
+        cost_basis: None,
         currency: asset(currency),
         amount: OutcomeAmount {
             delta: ps(delta),
@@ -235,12 +241,16 @@ fn settlement_inflow_releases_each_currency_proportionally() {
         proceeds(&[("EUR", "60"), ("USD", "1200")])
     );
     assert_eq!(available(&policy, "USD"), ps("800"));
-    for outcome in &first.account_adjustments {
-        if outcome.entry.asset == asset("ETH") {
-            assert!(outcome.entry.realized_pnl.is_none());
-            assert!(outcome.entry.average_entry_price.is_none());
-        }
-    }
+    let primary = first
+        .account_adjustments
+        .iter()
+        .find(|outcome| outcome.entry.asset == asset("ETH") && outcome.entry.balance.is_some())
+        .unwrap();
+    assert_eq!(
+        primary.entry.realized_pnl,
+        Some(Err(crate::PnlHaltReason::MissingFx))
+    );
+    assert!(primary.entry.average_entry_price.is_none());
     assert_eq!(
         fill_changes(&first),
         vec![
@@ -921,6 +931,7 @@ fn published_engine_state_seeds_a_new_engine() {
             let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
                 inner,
                 short_proceeds: crate::AccountAdjustmentShortProceeds {
+                    cost_basis: None,
                     currency,
                     amount: AdjustmentAmount::Absolute(amount),
                 },
@@ -956,7 +967,7 @@ fn proceeds_are_held_until_covered_and_covers_settle_the_difference() {
     assert_eq!(available(&policy, "USD"), PositionSize::ZERO);
     assert_eq!(
         fill_changes(&sale),
-        vec![(asset("BTC"), change("USD", "200", "200"))]
+        vec![(asset("BTC"), priced_change("USD", "200", "200"))]
     );
 
     // A dearer cover needs no free cash and takes the shortfall from it.
@@ -965,7 +976,7 @@ fn proceeds_are_held_until_covered_and_covers_settle_the_difference() {
     assert_eq!(available(&policy, "USD"), ps("-50"));
     assert_eq!(
         fill_changes(&dear),
-        vec![(asset("BTC"), change("USD", "-100", "100"))]
+        vec![(asset("BTC"), priced_change("USD", "-100", "100"))]
     );
 
     // With free cash negative, the last cover still passes and its gain
@@ -1032,6 +1043,7 @@ fn covers_release_every_currency_in_proportion_and_the_last_one_the_rest() {
             (
                 asset("AAPL"),
                 ShortProceedsOutcome {
+                    cost_basis: Some(crate::param::CashFlow::new(left.to_decimal())),
                     currency: asset("EUR"),
                     amount: OutcomeAmount {
                         delta: -third,
@@ -1042,6 +1054,7 @@ fn covers_release_every_currency_in_proportion_and_the_last_one_the_rest() {
             (
                 asset("AAPL"),
                 ShortProceedsOutcome {
+                    cost_basis: Some(crate::param::CashFlow::new(left.to_decimal())),
                     currency: asset("USD"),
                     amount: OutcomeAmount {
                         delta: -third,
@@ -1468,7 +1481,13 @@ fn held_proceeds_refuse_retirement() {
     policy
         .short_proceeds
         .with_mut((acc(), asset("AAPL")), BTreeMap::new, |held, _| {
-            held.insert(asset("USD"), ps("1"));
+            held.insert(
+                asset("USD"),
+                super::super::short_proceeds::HeldProceeds {
+                    amount: ps("1"),
+                    cost: None,
+                },
+            );
         });
     let mut mutations = Mutations::new();
     assert_eq!(
@@ -1694,12 +1713,26 @@ fn own_asset_report_blocked_between_legs_publishes_one_holdings_entry() {
 }
 
 fn shortfall_with_existing_cause(case: u8) {
-    let policy = build_policy_with_pnl_global_barrier(SpotFundsPnlBoundsBarrier {
-        currency: asset("ETH"),
-        lower_bound: Some(pnl_value("-3")),
-        upper_bound: None,
-        mode: RuleMode::Reject,
-    });
+    let policy = build_policy_with_market_data(instr("USD", "ETH"), px("1"), 0);
+    let market = &policy.market_orders.as_ref().unwrap().market_data;
+    let id = market.register(instr("EUR", "ETH")).unwrap();
+    market
+        .push(id, Quote::new().with_mark(px("1")), Duration::ZERO)
+        .unwrap();
+    policy
+        .settings
+        .update::<std::convert::Infallible>(|settings| {
+            settings
+                .set_pnl_global_barriers([SpotFundsPnlBoundsBarrier {
+                    currency: asset("ETH"),
+                    lower_bound: Some(pnl_value("-3")),
+                    upper_bound: None,
+                    mode: RuleMode::Reject,
+                }])
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
     let engine = build_engine_with_spot_funds_policy();
     let control = crate::core::AccountControl::new(
         crate::core::AccountBlockHandle::from_inner(engine.inner.blocked_accounts.clone()),
@@ -1720,8 +1753,16 @@ fn shortfall_with_existing_cause(case: u8) {
         .into_iter()
         .take(if case == 1 { 2 } else { 1 })
     {
+        let mut adjustment = proceeds_change(
+            "ETH",
+            Some("-1"),
+            currency,
+            AdjustmentAmount::Delta(ps(amount)),
+        );
+        adjustment.short_proceeds.cost_basis =
+            Some(crate::param::CashFlow::new(ps(amount).to_decimal()));
         <TestPolicy as PreTradePolicy<TestOrder, TestReport, ProceedsAdjustment, FullSync>>::apply_account_adjustment(
-            &policy, &ctx, acc(), &proceeds_change("ETH", Some("-1"), currency, AdjustmentAmount::Delta(ps(amount))), &mut mutations).unwrap();
+            &policy, &ctx, acc(), &adjustment, &mut mutations).unwrap();
     }
     let report = movement(&policy, "BTC", "ETH", Side::Sell, "0.05", "20", None);
     if case == 0 {
@@ -1886,5 +1927,12 @@ proptest! {
                 .expect("expected total")
         );
         prop_assert_eq!(bucket.is_zero(), cover >= short);
+    }
+}
+
+fn priced_change(currency: &str, delta: &str, absolute: &str) -> ShortProceedsOutcome {
+    ShortProceedsOutcome {
+        cost_basis: Some(crate::param::CashFlow::new(ps(absolute).to_decimal())),
+        ..change(currency, delta, absolute)
     }
 }

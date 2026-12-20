@@ -32,6 +32,7 @@ import {
 import {
   AccountGroupId,
   AdjustmentAmount,
+  CashFlow,
   Pnl,
   Price,
   TradeAmount,
@@ -61,6 +62,7 @@ import {
   AccountOutcomeEntry,
   OutcomeAmount,
   PnlOutcomeAmount,
+  ShortProceedsOutcome,
 } from "@openpit/engine/accountadjustment";
 import { AccountBlock, RuleMode } from "@openpit/engine/reject";
 import type { AccountInfo } from "@openpit/engine/marketdata";
@@ -2839,6 +2841,57 @@ describe("runtime custom policy", () => {
         ),
       ),
     ).toThrow(LifecycleError);
+  });
+
+  it("round trips proceeds cost through custom policy outcomes", () => {
+    for (const costBasis of [CashFlow.fromString("-332"), undefined]) {
+      for (const wrapped of [false, true]) {
+        const policy: Policy = {
+          name: "proceeds-cost",
+          checkPreTradeStart: () => [],
+          performPreTradeCheck: () => ({}),
+          applyAccountAdjustment(_ctx, _account, adjustment) {
+            const operation = adjustment.operation;
+            if (operation === undefined || !("shortProceeds" in operation)) {
+              throw new Error("missing balance operation");
+            }
+            expect(operation.shortProceeds?.costBasis?.toString()).toBe(
+              costBasis?.toString(),
+            );
+            const amount = new OutcomeAmount("100", "100");
+            return {
+              accountAdjustments: [
+                {
+                  asset: "AAPL",
+                  shortProceeds: wrapped
+                    ? new ShortProceedsOutcome("EUR", amount, costBasis)
+                    : { currency: "EUR", amount, costBasis },
+                },
+              ],
+            };
+          },
+        };
+        const result = Engine.builder()
+          .preTrade(policy)
+          .build()
+          .applyAccountAdjustment(ACCOUNT, [
+            {
+              operation: {
+                asset: "AAPL",
+                shortProceeds: {
+                  currency: "EUR",
+                  amount: AdjustmentAmount.absolute("100"),
+                  costBasis,
+                },
+              },
+            },
+          ]);
+        expect(result.ok).toBe(true);
+        expect(
+          result.outcomes[0]?.entry.shortProceeds?.costBasis?.toString(),
+        ).toBe(costBasis?.toString());
+      }
+    }
   });
 
   it("passes a typed adjustment and accepts an outcome in its result", () => {

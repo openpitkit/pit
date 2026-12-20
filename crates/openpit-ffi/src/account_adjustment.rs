@@ -27,7 +27,7 @@ use openpit_interop::{
     PopulatedPositionOperation, RequestWithPayload,
 };
 
-use crate::account_outcome::{export_pnl_state, import_pnl_state, OpenPitPnlState};
+use crate::account_outcome::{export_cost, export_pnl_state, import_pnl_state, OpenPitPnlState};
 use crate::define_optional;
 use crate::instrument::{import_instrument, parse_asset_view, OpenPitInstrument};
 use crate::last_error::{write_param_error_unspecified, OpenPitOutParamError};
@@ -90,6 +90,12 @@ pub struct OpenPitAccountAdjustmentShortProceeds {
     pub currency: OpenPitStringView,
     /// Absolute amount or delta to apply to the held proceeds.
     pub amount: OpenPitParamAdjustmentAmount,
+    /// Cost in account currency of the whole resulting amount.
+    /// Absent keeps the cost per unit; from nothing the cost is unknown.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency: those always
+    /// cost their own amount, whatever this field states.
+    pub cost_basis: crate::param::OpenPitParamCashFlowOptional,
 }
 
 #[repr(C)]
@@ -318,12 +324,28 @@ fn import_short_proceeds(
     const FIELD: &str = "account_adjustment.balance.short_proceeds.currency";
     let currency = parse_asset_view(value.currency, FIELD)?;
     match (import_adjustment_amount(value.amount)?, currency) {
+        (None, None) if value.cost_basis.is_set => Err(
+            "account_adjustment.balance.short_proceeds.cost_basis is set without an amount"
+                .to_owned(),
+        ),
         (None, None) => Ok(None),
         (None, Some(_)) => Err(format!("{FIELD} is set without an amount")),
         (Some(_), None) => Err(format!("{FIELD} is not set")),
-        (Some(amount), Some(currency)) => {
-            Ok(Some(AccountAdjustmentShortProceeds { currency, amount }))
-        }
+        (Some(amount), Some(currency)) => Ok(Some(AccountAdjustmentShortProceeds {
+            currency,
+            amount,
+            cost_basis: if value.cost_basis.is_set {
+                Some(
+                    value
+                        .cost_basis
+                        .value
+                        .to_param()
+                        .map_err(|error| error.to_string())?,
+                )
+            } else {
+                None
+            },
+        })),
     }
 }
 
@@ -460,6 +482,7 @@ fn export_balance_operation(
             Some(proceeds) => OpenPitAccountAdjustmentShortProceeds {
                 currency: OpenPitStringView::from_utf8(proceeds.currency.as_ref()),
                 amount: export_adjustment_amount(Some(proceeds.amount)),
+                cost_basis: export_cost(proceeds.cost_basis),
             },
             None => OpenPitAccountAdjustmentShortProceeds::default(),
         },
@@ -672,6 +695,7 @@ mod tests {
                         value: export_pnl_state(PnlState::Halted(PnlHaltReason::MissingFx)),
                     },
                     short_proceeds: OpenPitAccountAdjustmentShortProceeds {
+                        cost_basis: crate::param::OpenPitParamCashFlowOptional::default(),
                         currency: OpenPitStringView {
                             ptr: b"EUR".as_ptr(),
                             len: 3,
@@ -754,6 +778,7 @@ mod tests {
                 average_entry_price: Some(Price::from_str("10").expect("price")),
                 realized_pnl: Some(PnlState::Halted(PnlHaltReason::MissingFx)),
                 short_proceeds: Some(openpit::AccountAdjustmentShortProceeds {
+                    cost_basis: None,
                     currency: Asset::new("EUR").expect("asset"),
                     amount: AdjustmentAmount::Absolute(
                         PositionSize::from_str("250").expect("size")
@@ -1143,5 +1168,31 @@ mod tests {
                 })
             )
         );
+    }
+    #[test]
+    fn proceeds_cost_imports_present_and_absent() {
+        for cost_basis in [
+            None,
+            Some(openpit::param::CashFlow::new(rust_decimal::Decimal::from(
+                -332,
+            ))),
+        ] {
+            let wire = OpenPitAccountAdjustmentShortProceeds {
+                currency: OpenPitStringView::from_utf8("BTC"),
+                amount: super::export_adjustment_amount(Some(
+                    openpit::param::AdjustmentAmount::Absolute(openpit::param::PositionSize::new(
+                        rust_decimal::Decimal::from(300),
+                    )),
+                )),
+                cost_basis: super::export_cost(cost_basis),
+            };
+            assert_eq!(
+                super::import_short_proceeds(wire)
+                    .unwrap()
+                    .unwrap()
+                    .cost_basis,
+                cost_basis
+            );
+        }
     }
 }

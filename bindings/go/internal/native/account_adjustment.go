@@ -333,15 +333,21 @@ func AccountAdjustmentBalanceOperationSetShortProceeds(
 	operation *AccountAdjustmentBalanceOperation,
 	currency string,
 	amount ParamAdjustmentAmount,
+	costBasis ParamCashFlowOptional,
 ) {
 	operation.short_proceeds.currency = importString(currency)
 	operation.short_proceeds.amount = amount
+	operation.short_proceeds.cost_basis = costBasis
 }
 
 func AccountAdjustmentBalanceOperationUnsetShortProceeds(
 	operation *AccountAdjustmentBalanceOperation,
 ) {
 	operation.short_proceeds = AccountAdjustmentShortProceeds{}
+}
+
+func AccountAdjustmentShortProceedsGetCostBasis(proceeds AccountAdjustmentShortProceeds) ParamCashFlowOptional {
+	return proceeds.cost_basis
 }
 
 func AccountAdjustmentShortProceedsGetCurrency(proceeds AccountAdjustmentShortProceeds) StringView {

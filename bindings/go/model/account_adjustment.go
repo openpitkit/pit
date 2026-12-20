@@ -349,6 +349,19 @@ type AccountAdjustmentShortProceeds struct {
 	Currency param.Asset
 	// Amount is the absolute amount or delta to apply to the held proceeds.
 	Amount param.AdjustmentAmount
+	// CostBasis is the signed cost in account currency of the whole resulting
+	// amount. Absent keeps the cost per unit; from nothing it is unknown.
+	// Store it with the proceeds: without it, a cover after a restart halts
+	// account P&L, unless the proceeds are in account currency: those always
+	// cost their own amount, whatever this field states.
+	CostBasis optional.Option[param.CashFlow]
+}
+
+func newNativeProceedsCostBasis(value optional.Option[param.CashFlow]) native.ParamCashFlowOptional {
+	if cost, ok := value.Get(); ok {
+		return native.NewParamCashFlowOptionalSet(cost.Handle())
+	}
+	return native.ParamCashFlowOptional{}
 }
 
 func newAccountAdjustmentShortProceedsFromHandle(
@@ -365,7 +378,10 @@ func newAccountAdjustmentShortProceedsFromHandle(
 	currency := param.NewAssetFromHandle(
 		native.AccountAdjustmentShortProceedsGetCurrency(handle),
 	).Or(param.Asset{})
-	return optional.Some(AccountAdjustmentShortProceeds{Currency: currency, Amount: amount})
+	return optional.Some(AccountAdjustmentShortProceeds{
+		Currency: currency, Amount: amount,
+		CostBasis: param.NewCashFlowOptionFromHandle(native.AccountAdjustmentShortProceedsGetCostBasis(handle)),
+	})
 }
 
 // AccountAdjustmentBalanceOperationValues holds the optional fields of a
@@ -523,6 +539,7 @@ func (o *AccountAdjustmentBalanceOperation) SetShortProceeds(value AccountAdjust
 		&o.value,
 		value.Currency.Handle(),
 		value.Amount.Handle(),
+		newNativeProceedsCostBasis(value.CostBasis),
 	)
 	o.retainShortProceedsCurrency = value.Currency
 }
@@ -642,6 +659,7 @@ func (o *AccountAdjustmentBalanceOperationView) SetShortProceeds(
 		o.ref,
 		value.Currency.Handle(),
 		value.Amount.Handle(),
+		newNativeProceedsCostBasis(value.CostBasis),
 	)
 	*o.retainShortProceedsCurrency = value.Currency
 }

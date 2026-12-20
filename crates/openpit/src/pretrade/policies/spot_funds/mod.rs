@@ -504,7 +504,7 @@ where
         as LockingPolicyFactory>::Config<SpotFundsSettings>,
     pub(super) market_orders: Option<SpotFundsMarketData<MarketDataSyncMode>>,
     pub(super) pnl: AccountPnlStorage<Sync::StorageLockingPolicyFactory>,
-    pub(super) short_proceeds:
+    short_proceeds:
         short_proceeds::ShortProceedsStorage<Sync::StorageLockingPolicyFactory>,
     active_holdings_mutations:
         ActiveHoldingsMutationStorage<Sync::StorageLockingPolicyFactory>,

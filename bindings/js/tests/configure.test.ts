@@ -34,6 +34,7 @@ import { QuoteTtl } from "@openpit/engine/marketdata";
 import {
   AccountGroupId,
   AdjustmentAmount,
+  CashFlow,
   Instrument,
   Price,
   TradeAmount,
@@ -1840,6 +1841,49 @@ describe("runtime configurator", () => {
           },
         },
       ]),
+    ).toThrow(TypeError);
+  });
+
+  it("carries proceeds cost through init objects and clones", () => {
+    const engine = Engine.builder().builtin(buildSpotFunds()).build();
+    const cost = CashFlow.fromString("-332");
+    const amount = AdjustmentAmount.absolute("100");
+    const wrapped = new AccountAdjustmentShortProceeds("EUR", amount, cost);
+    expect(wrapped.clone().costBasis?.toString()).toBe("-332");
+    const outcome = new ShortProceedsOutcome(
+      "EUR",
+      new OutcomeAmount("100", "100"),
+      cost,
+    );
+    expect(outcome.clone().costBasis?.toString()).toBe("-332");
+    expect(
+      new ShortProceedsOutcome("EUR", new OutcomeAmount("0", "0")).costBasis,
+    ).toBeUndefined();
+    const inputs = [
+      { currency: "EUR", amount, costBasis: cost },
+      { currency: "EUR", amount },
+      { currency: "EUR", amount, costBasis: undefined },
+      { currency: "EUR", amount, costBasis: null },
+    ];
+    inputs.forEach((shortProceeds, index) => {
+      const result = engine.applyAccountAdjustment(ACCOUNT + BigInt(index), [
+        {
+          operation: { asset: "AAPL", shortProceeds },
+          amount: { balance: AdjustmentAmount.absolute("-1") },
+        },
+      ]);
+      expect(result.ok).toBe(true);
+      expect(
+        result.outcomes[0]?.entry.shortProceeds?.costBasis?.toString(),
+      ).toBe(index === 0 ? "-332" : undefined);
+    });
+    expect(
+      () =>
+        new AccountAdjustmentShortProceeds(
+          "EUR",
+          amount,
+          "10" as unknown as CashFlow,
+        ),
     ).toThrow(TypeError);
   });
 

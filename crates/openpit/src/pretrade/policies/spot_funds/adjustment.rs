@@ -41,7 +41,7 @@ use super::rejects::{
     arithmetic_overflow_reject,
 };
 use super::rollback::{AccountPnlAssertionRollback, AdjustmentRollback, AvgRestore, PnlRestore};
-use super::short_proceeds::ShortProceedsChange;
+use super::short_proceeds::{HeldProceeds, ShortProceedsChange};
 use super::views::AdjustmentRequestView;
 use super::SpotFundsPolicy;
 
@@ -54,7 +54,7 @@ use super::SpotFundsPolicy;
 struct AdjustmentSlotUpdate {
     new: Holdings,
     rollback: AdjustmentRollback,
-    short_proceeds: Option<ShortProceedsChange>,
+    short_proceeds: Option<(ShortProceedsChange, HeldProceeds)>,
 }
 
 impl<Sync, MarketDataSyncMode> SpotFundsPolicy<Sync, MarketDataSyncMode>
@@ -381,10 +381,15 @@ where
                         || request.held.is_some()
                         || request.short_proceeds.is_some()
                     {
+                        let account_currency = request
+                            .short_proceeds
+                            .as_ref()
+                            .and_then(|_| ctx.account_currency());
                         self.adjust_short_proceeds(
                             key.clone(),
                             request.short_proceeds.as_ref(),
                             &new,
+                            account_currency.as_ref(),
                         )?
                     } else {
                         None
@@ -424,16 +429,17 @@ where
                 rollback,
                 active_mutation,
             );
-            if let Some(change) = update
-                .short_proceeds
-                .as_ref()
-                .filter(|change| !change.delta.is_zero())
+            if let Some((change, previous)) =
+                update.short_proceeds.as_ref().filter(|(change, previous)| {
+                    !change.delta.is_zero() || change.cost != previous.cost
+                })
             {
                 self.register_short_proceeds_rollback(
                     mutations,
                     account_control,
                     key,
                     change.clone(),
+                    *previous,
                 );
             }
 
@@ -490,7 +496,9 @@ where
                     incoming: incoming_outcome,
                     realized_pnl,
                     average_entry_price,
-                    short_proceeds: update.short_proceeds.map(short_proceeds_outcome),
+                    short_proceeds: update
+                        .short_proceeds
+                        .map(|(change, _)| short_proceeds_outcome(change)),
                 }],
                 account_blocks: Vec::new(),
             })

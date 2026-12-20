@@ -3261,3 +3261,116 @@ def test_spot_funds_override_rejects_unknown_target_entity() -> None:
                 )
             ],
         )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("keep_cost", [True, False])
+def test_short_proceeds_cost_survives_restart(keep_cost: bool) -> None:
+    policies = openpit.pretrade.policies
+    account = openpit.param.AccountId.from_int(99224430)
+    service, _ = _market_data()
+    fx = service.register(openpit.Instrument("EUR", "USD"))
+
+    def quote(rate: str) -> None:
+        service.push(fx, openpit.marketdata.Quote(mark=rate), datetime.timedelta())
+
+    def engine() -> openpit.Engine:
+        result = (
+            openpit.Engine.builder()
+            .no_sync()
+            .builtin(
+                policies.build_spot_funds().market_data(service, global_slippage_bps=0),
+            )
+            .build()
+        )
+        result.accounts().set_currency(account, openpit.param.Asset("USD"))
+        return result
+
+    def fill(
+        target: openpit.Engine, side: openpit.param.Side
+    ) -> openpit.pretrade.PostTradeResult:
+        return target.apply_execution_report(
+            report=openpit.ExecutionReport(
+                operation=openpit.ExecutionReportOperation(
+                    instrument=openpit.Instrument("AAPL", "EUR"),
+                    side=side,
+                    account_id=account,
+                ),
+                fill=openpit.ExecutionReportFillDetails(
+                    lock=openpit.pretrade.Lock(
+                        entries=[
+                            (
+                                openpit.pretrade.DEFAULT_POLICY_GROUP_ID,
+                                openpit.param.Price("100"),
+                            )
+                        ]
+                    ),
+                    last_trade=openpit.param.Trade(
+                        price=openpit.param.Price("100"),
+                        quantity=openpit.param.Quantity("1"),
+                    ),
+                    reserved_amount_before=openpit.param.TradeAmount.quantity(0),
+                    is_final=True,
+                ),
+            )
+        )
+
+    quote("1.10")
+    first = fill(engine(), openpit.param.Side.SELL)
+    entry = next(
+        outcome.entry
+        for outcome in first.account_adjustments
+        if outcome.entry.asset == "AAPL" and outcome.entry.short_proceeds is not None
+    )
+    proceeds = entry.short_proceeds
+    assert proceeds is not None
+    assert proceeds.cost_basis == openpit.param.CashFlow("110")
+    assert proceeds.amount.absolute == openpit.param.PositionSize("100")
+    assert entry.average_entry_price == openpit.param.Price("110")
+
+    assert entry.balance is not None
+    restarted = engine()
+    seeded = restarted.apply_account_adjustment(
+        account_id=account,
+        adjustments=[
+            openpit.AccountAdjustment(
+                operation=openpit.account_adjustment.BalanceOperation(
+                    asset=openpit.param.Asset(entry.asset),
+                    average_entry_price=entry.average_entry_price,
+                    short_proceeds=openpit.account_adjustment.ShortProceeds(
+                        currency=openpit.param.Asset(proceeds.currency),
+                        amount=openpit.param.AdjustmentAmount.absolute(
+                            proceeds.amount.absolute
+                        ),
+                        cost_basis=proceeds.cost_basis if keep_cost else None,
+                    ),
+                ),
+                amount=openpit.account_adjustment.Amount(
+                    balance=openpit.param.AdjustmentAmount.absolute(
+                        entry.balance.absolute
+                    )
+                ),
+            )
+        ],
+    )
+    assert seeded.ok
+    quote("1.20")
+    covered = fill(restarted, openpit.param.Side.BUY)
+    assert len(covered.account_pnls) == 1
+    pnl = covered.account_pnls[0]
+    if keep_cost:
+        assert pnl.halt_reason is None
+        assert pnl.pnl is not None
+        # Short: 110 - 120 = -10; proceeds: 120 - 110 = +10.
+        assert pnl.pnl.delta == openpit.param.Pnl("0")
+        assert pnl.pnl.absolute == openpit.param.Pnl("0")
+    else:
+        assert pnl.pnl is None
+        assert pnl.halt_reason == openpit.pretrade.PnlHaltReason.MISSING_COST_BASIS
+    released = next(
+        outcome.entry.short_proceeds
+        for outcome in covered.account_adjustments
+        if outcome.entry.short_proceeds is not None
+    )
+    assert released.amount.absolute == openpit.param.PositionSize("0")
+    assert released.cost_basis is None

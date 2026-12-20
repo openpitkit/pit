@@ -54,6 +54,11 @@ pub struct OpenPitShortProceedsOutcome {
     pub currency: OpenPitStringView,
     /// Change of the held proceeds and their amount after the operation.
     pub amount: OpenPitOutcomeAmount,
+    /// Cost in account currency of the amount held after this operation.
+    /// Absent when unknown or nothing is held.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency.
+    pub cost_basis: crate::param::OpenPitParamCashFlowOptional,
 }
 
 define_optional!(
@@ -370,6 +375,7 @@ fn export_short_proceeds_optional(
             value: OpenPitShortProceedsOutcome {
                 currency: OpenPitStringView::from_utf8(proceeds.currency.as_ref()),
                 amount: export_outcome_amount(&proceeds.amount),
+                cost_basis: export_cost(proceeds.cost_basis),
             },
             is_set: true,
         },
@@ -477,6 +483,18 @@ fn import_short_proceeds_optional(
     Ok(Some(ShortProceedsOutcome {
         currency,
         amount: import_outcome_amount(&value.value.amount)?,
+        cost_basis: if value.value.cost_basis.is_set {
+            Some(
+                value
+                    .value
+                    .cost_basis
+                    .value
+                    .to_param()
+                    .map_err(|error| error.to_string())?,
+            )
+        } else {
+            None
+        },
     }))
 }
 
@@ -969,6 +987,18 @@ pub unsafe extern "C" fn openpit_pretrade_account_adjustment_result_push_account
         .push(block.to_block());
 }
 
+pub(crate) fn export_cost(
+    value: Option<openpit::param::CashFlow>,
+) -> crate::param::OpenPitParamCashFlowOptional {
+    match value {
+        Some(value) => crate::param::OpenPitParamCashFlowOptional {
+            value: crate::param::OpenPitParamCashFlow(value.to_decimal().into()),
+            is_set: true,
+        },
+        None => crate::param::OpenPitParamCashFlowOptional::default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1034,6 +1064,7 @@ mod tests {
             realized_pnl: None,
             average_entry_price: None,
             short_proceeds: Some(ShortProceedsOutcome {
+                cost_basis: None,
                 currency: Asset::new("USD").expect("valid"),
                 amount: OutcomeAmount {
                     delta: size("-12.5"),
@@ -1154,5 +1185,29 @@ mod tests {
 
         assert_eq!(result.account_outcomes.items.len(), 1);
         assert_eq!(result.account_blocks.items.len(), 1);
+    }
+    #[test]
+    fn proceeds_cost_round_trips_present_and_absent() {
+        for cost_basis in [
+            None,
+            Some(openpit::param::CashFlow::new(rust_decimal::Decimal::from(
+                -332,
+            ))),
+        ] {
+            let core = ShortProceedsOutcome {
+                currency: Asset::new("BTC").unwrap(),
+                amount: OutcomeAmount {
+                    delta: openpit::param::PositionSize::ZERO,
+                    absolute: openpit::param::PositionSize::new(rust_decimal::Decimal::from(300)),
+                },
+                cost_basis,
+            };
+            let wire = super::export_short_proceeds_optional(Some(&core));
+            assert_eq!(wire.value.cost_basis.is_set, cost_basis.is_some());
+            assert_eq!(
+                super::import_short_proceeds_optional(&wire).unwrap(),
+                Some(core)
+            );
+        }
     }
 }

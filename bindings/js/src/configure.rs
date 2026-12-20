@@ -216,7 +216,9 @@ export interface SpotFundsConfigureOptions {
    * its trades release proceeds already held only by closing the short.
    * AccountOutcomeEntry.shortProceeds reports each change of the held
    * proceeds, and AccountAdjustmentBalanceOperation.shortProceeds corrects
-   * them. Changes apply from the next order without re-evaluating open
+   * them. Store costBasis in account currency with the proceeds and seed both
+   * after restart, or a cover with unknown cost halts account P&L.
+   * Changes apply from the next order without re-evaluating open
    * reservations.
    */
   shortLimits?: Iterable<SpotFundsPositionLimitEntry> | null;

@@ -29,7 +29,7 @@
 use std::collections::BTreeMap;
 
 use crate::core::AccountAdjustmentShortProceeds;
-use crate::param::{AccountId, AdjustmentAmount, Asset, PositionSize, Price, Quantity};
+use crate::param::{AccountId, AdjustmentAmount, Asset, CashFlow, PositionSize, Price, Quantity};
 use crate::pretrade::holdings::{AdjustmentOverflowError, Holdings};
 use crate::pretrade::{RejectScope, Rejects};
 use crate::storage::{LockingPolicyFactory, Storage};
@@ -42,17 +42,71 @@ use super::rejects::{
 ///
 /// Holds only positive amounts: a currency whose proceeds reach zero is
 /// removed, and an empty map is removed from the storage.
-pub(super) type ShortProceeds = BTreeMap<Asset, PositionSize>;
+pub(super) type ShortProceeds = BTreeMap<Asset, HeldProceeds>;
 
-/// The proceeds `proceeds` hold in `currency`.
-///
-/// The map stores only positive amounts, so a currency it lacks holds none:
-/// this reads the encoding and stands in for no missing value.
-pub(super) fn held_in(proceeds: &ShortProceeds, currency: &Asset) -> PositionSize {
-    match proceeds.get(currency) {
-        Some(amount) => *amount,
-        None => PositionSize::ZERO,
+/// Amount and its total acquisition cost, rounded only when a share changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HeldProceeds {
+    pub(super) amount: PositionSize,
+    pub(super) cost: Option<CashFlow>,
+}
+
+impl HeldProceeds {
+    pub(super) const EMPTY: Self = Self {
+        amount: PositionSize::ZERO,
+        cost: Some(CashFlow::ZERO),
+    };
+
+    fn resized(self, amount: PositionSize) -> Result<Self, AdjustmentOverflowError> {
+        let cost = if amount.is_zero() {
+            Some(CashFlow::ZERO)
+        } else if amount == self.amount {
+            self.cost
+        } else if self.amount.is_zero() {
+            None
+        } else {
+            self.cost
+                .map(|cost| proportional_share(cost, amount, self.amount))
+                .transpose()?
+        };
+        Ok(Self { amount, cost })
     }
+}
+
+pub(super) fn held_value(proceeds: &ShortProceeds, currency: &Asset) -> HeldProceeds {
+    match proceeds.get(currency) {
+        Some(value) => *value,
+        None => HeldProceeds::EMPTY,
+    }
+}
+
+/// Keep the usual rounding of a cost share unless the intermediate product
+/// overflows.
+fn proportional_share(
+    whole: CashFlow,
+    part: PositionSize,
+    total: PositionSize,
+) -> Result<CashFlow, AdjustmentOverflowError> {
+    let whole = whole.to_decimal();
+    let part = part.to_decimal();
+    let total = total.to_decimal();
+    match whole.checked_mul(part) {
+        Some(product) => product.checked_div(total),
+        None => part
+            .checked_div(total)
+            .and_then(|share| whole.checked_mul(share)),
+    }
+    .map(CashFlow::new)
+    .ok_or(AdjustmentOverflowError::ArithmeticOverflow)
+}
+
+/// One applied release, valued by the change of the bucket at one rate.
+pub(super) struct ReleasedProceeds {
+    pub(super) asset: Asset,
+    pub(super) currency: Asset,
+    pub(super) before: PositionSize,
+    pub(super) after: PositionSize,
+    pub(super) cost: Option<CashFlow>,
 }
 
 pub(crate) type ShortProceedsStorage<Factory> = <Factory as LockingPolicyFactory>::Shared<
@@ -65,6 +119,7 @@ pub(super) struct ShortProceedsChange {
     pub(super) currency: Asset,
     pub(super) delta: PositionSize,
     pub(super) absolute: PositionSize,
+    pub(super) cost: Option<CashFlow>,
 }
 
 /// How a movement of the shorted asset's slot touches its held proceeds.
@@ -151,7 +206,9 @@ fn plan_fill(
     proceeds: &ShortProceeds,
     before: &Holdings,
     fill: ShortProceedsFill<'_>,
-) -> Result<Vec<(Asset, PositionSize)>, AdjustmentOverflowError> {
+    rate: Option<rust_decimal::Decimal>,
+    account_currency: Option<&Asset>,
+) -> Result<Vec<(Asset, HeldProceeds)>, AdjustmentOverflowError> {
     let overflow = |_| AdjustmentOverflowError::ArithmeticOverflow;
     match fill {
         ShortProceedsFill::Sale {
@@ -163,10 +220,21 @@ fn plan_fill(
             if added.is_zero() {
                 return Ok(Vec::new());
             }
-            let amount = held_in(proceeds, currency)
-                .checked_add(added)
-                .map_err(overflow)?;
-            Ok(vec![(currency.clone(), amount)])
+            let current = held_value(proceeds, currency);
+            let amount = current.amount.checked_add(added).map_err(overflow)?;
+            let added_cost = rate
+                .and_then(|rate| added.to_decimal().checked_mul(rate))
+                .map(CashFlow::new);
+            // An unrepresentable acquisition cost is unknown, not zero.
+            let cost = if account_currency == Some(currency) {
+                Some(CashFlow::new(amount.to_decimal()))
+            } else {
+                current
+                    .cost
+                    .zip(added_cost)
+                    .and_then(|(old, added)| old.checked_add(added).ok())
+            };
+            Ok(vec![(currency.clone(), HeldProceeds { amount, cost })])
         }
         ShortProceedsFill::Cover { quantity } => {
             if proceeds.is_empty() {
@@ -179,7 +247,8 @@ fn plan_fill(
             }
             proceeds
                 .iter()
-                .map(|(currency, &amount)| {
+                .map(|(currency, &value)| {
+                    let amount = value.amount;
                     // The cover of the whole short takes the remainder, so
                     // rounding never leaves proceeds behind a flat position.
                     let released = if cover == short {
@@ -195,6 +264,26 @@ fn plan_fill(
                             .min(amount)
                     };
                     let remaining = amount.checked_sub(released).map_err(overflow)?;
+                    let remaining = if remaining.is_zero() {
+                        HeldProceeds::EMPTY
+                    } else if account_currency == Some(currency) {
+                        HeldProceeds {
+                            amount: remaining,
+                            cost: Some(CashFlow::new(remaining.to_decimal())),
+                        }
+                    } else {
+                        let cost = value
+                            .cost
+                            .map(|cost| {
+                                let released = proportional_share(cost, cover, short)?;
+                                cost.checked_sub(released).map_err(overflow)
+                            })
+                            .transpose()?;
+                        HeldProceeds {
+                            amount: remaining,
+                            cost,
+                        }
+                    };
                     Ok((currency.clone(), remaining))
                 })
                 .collect()
@@ -208,25 +297,28 @@ fn plan_fill(
 /// representable.
 fn apply_plan(
     proceeds: &mut ShortProceeds,
-    plan: Vec<(Asset, PositionSize)>,
+    plan: Vec<(Asset, HeldProceeds)>,
 ) -> Result<Vec<ShortProceedsChange>, AdjustmentOverflowError> {
     let mut changes = Vec::with_capacity(plan.len());
-    for (currency, absolute) in plan {
+    for (currency, value) in plan {
+        let absolute = value.amount;
+        let old = held_value(proceeds, &currency);
         let delta = absolute
-            .checked_sub(held_in(proceeds, &currency))
+            .checked_sub(old.amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
-        if delta.is_zero() {
+        if delta.is_zero() && value.cost == old.cost {
             continue;
         }
         if absolute.is_zero() {
             proceeds.remove(&currency);
         } else {
-            proceeds.insert(currency.clone(), absolute);
+            proceeds.insert(currency.clone(), value);
         }
         changes.push(ShortProceedsChange {
             currency,
             delta,
             absolute,
+            cost: value.cost,
         });
     }
     Ok(changes)
@@ -248,6 +340,7 @@ fn merge_changes(
                     .checked_add(change.delta)
                     .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
                 existing.absolute = change.absolute;
+                existing.cost = change.cost;
             }
             None => accumulated.push(change),
         }
@@ -299,25 +392,66 @@ where
         if !touches {
             return Ok(());
         }
+        let rate = match fill {
+            Some(ShortProceedsFill::Sale { currency, .. }) => deltas
+                .account_currency
+                .as_ref()
+                .and_then(|account_currency| {
+                    self.account_currency_factor(
+                        key.0,
+                        deltas.account_group,
+                        currency,
+                        account_currency,
+                    )
+                }),
+            Some(ShortProceedsFill::Cover { .. }) | None => None,
+        };
         let key_for_remove = key.clone();
         let emptied = self.short_proceeds.with_mut_or_insert_prune_new_if(
             key,
             ShortProceeds::new,
             ShortProceeds::is_empty,
             |proceeds, is_new| {
+                let mut next = proceeds.clone();
                 // Planned under the write lock, so a concurrent rollback of an
                 // adjustment is never overwritten by a stale plan.
                 let plan = if is_not_short(after) {
-                    proceeds
-                        .keys()
-                        .map(|currency| (currency.clone(), PositionSize::ZERO))
+                    next.keys()
+                        .map(|currency| (currency.clone(), HeldProceeds::EMPTY))
                         .collect()
                 } else if let Some(fill) = fill {
-                    plan_fill(proceeds, before, fill)?
+                    plan_fill(&next, before, fill, rate, deltas.account_currency.as_ref())?
                 } else {
                     Vec::new()
                 };
-                let mut next = proceeds.clone();
+                let mut released = Vec::new();
+                let counts = before.avg_entry_price().is_some()
+                    || before.lost_cost_basis()
+                    || deltas.account_currency.as_ref() == Some(&key_for_remove.1);
+                for (currency, value) in &plan {
+                    let old = held_value(&next, currency);
+                    if counts
+                        && value.amount < old.amount
+                        && deltas.account_currency.as_ref() != Some(currency)
+                    {
+                        let cost = old
+                            .cost
+                            .zip(value.cost)
+                            .map(|(before, after)| {
+                                before
+                                    .checked_sub(after)
+                                    .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)
+                            })
+                            .transpose()?;
+                        released.push(ReleasedProceeds {
+                            asset: key_for_remove.1.clone(),
+                            currency: currency.clone(),
+                            before: old.amount,
+                            after: value.amount,
+                            cost,
+                        });
+                    }
+                }
                 let changes = apply_plan(&mut next, plan)?;
                 let mut credits = deltas.pending.clone();
                 for change in &changes {
@@ -343,6 +477,7 @@ where
                 }
                 *proceeds = next;
                 deltas.pending = credits;
+                deltas.released.extend(released);
                 Ok(!is_new && proceeds.is_empty())
             },
         )?;
@@ -366,7 +501,8 @@ where
         key: super::HoldingsKey,
         request: Option<&AccountAdjustmentShortProceeds>,
         after: &Holdings,
-    ) -> Result<Option<ShortProceedsChange>, Rejects> {
+        account_currency: Option<&Asset>,
+    ) -> Result<Option<(ShortProceedsChange, HeldProceeds)>, Rejects> {
         let asset = key.1.clone();
         let overflow = |field: &str| {
             Rejects::from(arithmetic_overflow_reject(
@@ -400,7 +536,8 @@ where
             ShortProceeds::new,
             ShortProceeds::is_empty,
             |proceeds, is_new| {
-                let current = held_in(proceeds, &request.currency);
+                let old = held_value(proceeds, &request.currency);
+                let current = old.amount;
                 let absolute = match request.amount {
                     AdjustmentAmount::Absolute(value) => value,
                     AdjustmentAmount::Delta(delta) => current
@@ -424,17 +561,34 @@ where
                 if (others_held || !absolute.is_zero()) && not_short()? {
                     return Err(without_short());
                 }
+                let value = if account_currency == Some(&request.currency) {
+                    HeldProceeds {
+                        amount: absolute,
+                        cost: Some(CashFlow::new(absolute.to_decimal())),
+                    }
+                } else {
+                    match request.cost_basis {
+                        Some(cost) if !absolute.is_zero() => HeldProceeds {
+                            amount: absolute,
+                            cost: Some(cost),
+                        },
+                        Some(_) | None => old
+                            .resized(absolute)
+                            .map_err(|_| overflow("short-sale proceeds cost"))?,
+                    }
+                };
                 if absolute.is_zero() {
                     proceeds.remove(&request.currency);
                 } else {
-                    proceeds.insert(request.currency.clone(), absolute);
+                    proceeds.insert(request.currency.clone(), value);
                 }
                 let change = ShortProceedsChange {
                     currency: request.currency.clone(),
                     delta,
                     absolute,
+                    cost: value.cost,
                 };
-                Ok((change, !is_new && proceeds.is_empty()))
+                Ok(((change, old), !is_new && proceeds.is_empty()))
             },
         )?;
         if emptied {

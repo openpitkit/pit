@@ -2490,6 +2490,14 @@ struct OpenPitAccountAdjustmentShortProceeds {
      * Absolute amount or delta to apply to the held proceeds.
      */
     OpenPitParamAdjustmentAmount amount;
+    /**
+     * Cost in account currency of the whole resulting amount. Absent keeps the
+     * cost per unit; from nothing the cost is unknown. Store it with the
+     * proceeds: without it, a cover after a restart halts account P&L, unless
+     * the proceeds are in account currency: those always cost their own amount,
+     * whatever this field states.
+     */
+    OpenPitParamCashFlowOptional cost_basis;
 };
 
 /**
@@ -2912,6 +2920,13 @@ struct OpenPitShortProceedsOutcome {
      * Change of the held proceeds and their amount after the operation.
      */
     OpenPitOutcomeAmount amount;
+    /**
+     * Cost in account currency of the amount held after this operation. Absent
+     * when unknown or nothing is held. Store it with the proceeds: without it,
+     * a cover after a restart halts account P&L, unless the proceeds are in
+     * account currency.
+     */
+    OpenPitParamCashFlowOptional cost_basis;
 };
 
 struct OpenPitShortProceedsOutcomeOptional {

@@ -183,6 +183,13 @@ export interface PolicyAccountOutcomeEntry {
 export interface PolicyShortProceedsOutcome {
   currency: string;
   amount: OutcomeAmount | PolicyOutcomeAmount;
+  /**
+   * Cost in account currency of the amount held after the operation, absent
+   * when unknown or nothing is held. Store it with the proceeds: without it, a
+   * cover after a restart halts account P&L, unless the proceeds are in account
+   * currency.
+   */
+  costBasis?: CashFlow | null | undefined;
 }
 
 /**
@@ -1551,7 +1558,7 @@ fn parse_optional_short_proceeds_outcome(
     reject_unknown_keys(
         &proceeds,
         &format!("account outcome {field}"),
-        &["currency", "amount"],
+        &["currency", "amount", "costBasis"],
     )?;
     let currency = get_field(&proceeds, "currency")?
         .as_string()
@@ -1566,6 +1573,7 @@ fn parse_optional_short_proceeds_outcome(
         ))
     })?;
     Ok(Some(ShortProceedsOutcome {
+        cost_basis: crate::outcome::resolve_proceeds_cost(optional_field(&proceeds, "costBasis")?)?,
         currency: parse_asset(&currency)?,
         amount,
     }))

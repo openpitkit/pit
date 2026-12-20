@@ -359,6 +359,13 @@ where
 /// short.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountAdjustmentShortProceeds {
+    /// Cost in account currency of the whole resulting amount. Absent keeps
+    /// the cost per unit; proceeds created from nothing have unknown cost.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency: those always
+    /// cost their own amount, whatever this field states.
+    pub cost_basis: Option<crate::param::CashFlow>,
+
     /// Currency the proceeds are held in.
     pub currency: Asset,
     /// Absolute amount or delta to apply to the held proceeds. The result must

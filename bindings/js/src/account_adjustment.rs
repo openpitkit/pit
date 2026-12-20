@@ -85,6 +85,14 @@ export interface AccountAdjustmentBalanceOperationInit {
 export interface AccountAdjustmentShortProceedsInit {
   currency: string;
   amount: AdjustmentAmount;
+  /**
+   * Cost in account currency of the whole resulting amount. Absent keeps the
+   * cost per unit; from nothing the cost is unknown. Store it with the
+   * proceeds: without it, a cover after a restart halts account P&L, unless the
+   * proceeds are in account currency: those always cost their own amount,
+   * whatever this field states.
+   */
+  costBasis?: CashFlow | null | undefined;
 }
 
 /**
@@ -516,6 +524,7 @@ impl JsAccountAdjustmentBalanceOperation {
 #[wasm_bindgen(js_name = AccountAdjustmentShortProceeds)]
 #[derive(Clone)]
 pub struct JsAccountAdjustmentShortProceeds {
+    cost_basis: Option<openpit::param::CashFlow>,
     currency: Asset,
     amount: AdjustmentAmount,
 }
@@ -532,8 +541,12 @@ impl JsAccountAdjustmentShortProceeds {
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
         #[wasm_bindgen(unchecked_param_type = "AdjustmentAmount")] amount: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "CashFlow | null")] cost_basis: Option<
+            JsValue,
+        >,
     ) -> Result<JsAccountAdjustmentShortProceeds, JsValue> {
         Ok(Self {
+            cost_basis: crate::outcome::resolve_proceeds_cost(cost_basis)?,
             currency: parse_asset(&crate::domain::require_string(&currency, "currency")?)?,
             amount: resolve_adjustment_amount(amount)?,
         })
@@ -549,6 +562,17 @@ impl JsAccountAdjustmentShortProceeds {
     #[wasm_bindgen(getter, js_name = amount)]
     pub fn amount(&self) -> JsAdjustmentAmount {
         JsAdjustmentAmount { inner: self.amount }
+    }
+
+    /// Cost in account currency of the whole resulting amount.
+    /// Absent keeps the cost per unit; from nothing the cost is unknown.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency: those always
+    /// cost their own amount, whatever this field states.
+    #[wasm_bindgen(getter, js_name = costBasis)]
+    pub fn cost_basis(&self) -> Option<crate::param::value_types::JsCashFlow> {
+        self.cost_basis
+            .map(crate::param::value_types::JsCashFlow::from_inner)
     }
 
     /// Returns a deep copy of this correction.
@@ -579,10 +603,15 @@ fn coerce_short_proceeds(
             "shortProceeds must be an AccountAdjustmentShortProceeds or a plain object",
         ));
     }
-    reject_unknown_keys(&value, "shortProceeds", &["currency", "amount"])?;
+    reject_unknown_keys(
+        &value,
+        "shortProceeds",
+        &["currency", "amount", "costBasis"],
+    )?;
     let currency =
         crate::domain::require_string(&read_field(&value, "currency")?, "shortProceeds.currency")?;
     Ok(Some(JsAccountAdjustmentShortProceeds {
+        cost_basis: crate::outcome::resolve_proceeds_cost(Some(read_field(&value, "costBasis")?))?,
         currency: parse_asset(&currency)?,
         amount: resolve_adjustment_amount(read_field(&value, "amount")?)?,
     }))
@@ -1273,6 +1302,7 @@ impl JsAccountAdjustmentBalanceOperation {
             .map(|proceeds| openpit::AccountAdjustmentShortProceeds {
                 currency: proceeds.currency.clone(),
                 amount: proceeds.amount,
+                cost_basis: proceeds.cost_basis,
             })
     }
 }

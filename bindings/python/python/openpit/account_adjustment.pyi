@@ -4,6 +4,7 @@ from .core import Instrument
 from .param import (
     AdjustmentAmount,
     Asset,
+    CashFlow,
     Leverage,
     Pnl,
     PositionMode,
@@ -47,7 +48,13 @@ class ShortProceeds:
     adjustment otherwise.
     """
 
-    def __new__(cls, *, currency: Asset, amount: AdjustmentAmount) -> ShortProceeds: ...
+    def __new__(
+        cls,
+        *,
+        currency: Asset,
+        amount: AdjustmentAmount,
+        cost_basis: CashFlow | None = None,
+    ) -> ShortProceeds: ...
     @property
     def currency(self) -> Asset:
         """Currency the proceeds are held in."""
@@ -55,6 +62,16 @@ class ShortProceeds:
     @property
     def amount(self) -> AdjustmentAmount:
         """Absolute amount or delta to apply to the held proceeds."""
+
+    @property
+    def cost_basis(self) -> CashFlow | None:
+        """Cost in account currency of the whole resulting amount.
+
+        None keeps the cost per unit; from nothing the cost is unknown.
+        Store it with the proceeds: without it, a cover after a restart halts
+        account P&L, unless the proceeds are in account currency: those always
+        cost their own amount, whatever this field states.
+        """
 
 class BalanceOperation:
     """Direct physical balance adjustment."""

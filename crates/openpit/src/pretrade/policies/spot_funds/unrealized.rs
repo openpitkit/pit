@@ -87,12 +87,24 @@ where
         let mut positions = Vec::new();
         if let Some(assets) = self.holdings.account_assets(&account_id) {
             for asset in assets {
-                let Some(holdings) = self.holdings.get(&(account_id, asset.clone())) else {
+                let key = (account_id, asset.clone());
+                let Some((holdings, proceeds)) = self.holdings.with(&key, |holdings| {
+                    let proceeds = if super::short_proceeds::is_not_short(holdings) {
+                        None
+                    } else {
+                        self.short_proceeds.with(&key, Clone::clone)
+                    };
+                    (*holdings, proceeds)
+                }) else {
                     continue;
                 };
                 if holdings.avg_entry_price().is_none()
                     && !holdings.realized_pnl_is_halted()
                     && (!holdings.lost_cost_basis() || account_currency == Some(&asset))
+                    && !(account_currency == Some(&asset)
+                        && proceeds
+                            .as_ref()
+                            .is_some_and(|bucket| bucket.keys().any(|currency| currency != &asset)))
                 {
                     continue;
                 }
@@ -132,6 +144,37 @@ where
                     Ok(None) => PnlState::Value(Pnl::ZERO),
                     Err(reason) => PnlState::Halted(reason),
                 };
+                let counts = holdings.avg_entry_price().is_some()
+                    || holdings.lost_cost_basis()
+                    || account_currency == Some(&asset);
+                let bucket_states = proceeds
+                    .iter()
+                    .flat_map(|bucket| bucket.iter())
+                    .filter(|(currency, _)| counts && account_currency != Some(*currency))
+                    .map(|(currency, value)| {
+                        let rate = account_currency
+                            .ok_or(PnlHaltReason::MissingAccountCurrency)
+                            .and_then(|account_currency| {
+                                self.account_currency_factor(
+                                    account_id,
+                                    account_group_id,
+                                    currency,
+                                    account_currency,
+                                )
+                                .ok_or(PnlHaltReason::MissingFx)
+                            });
+                        match Self::proceeds_contribution(
+                            value.amount,
+                            PositionSize::ZERO,
+                            value.cost,
+                            rate,
+                        ) {
+                            Ok(value) => PnlState::Value(value),
+                            Err(reason) => PnlState::Halted(reason),
+                        }
+                    });
+                let unrealized =
+                    Self::sum_pnl_states(std::iter::once(unrealized).chain(bucket_states));
                 let realized = match holdings.realized_pnl_outcome() {
                     Some(PositionPnlState::Pnl(value)) => PnlState::Value(value),
                     Some(PositionPnlState::Halted(reason)) => PnlState::Halted(reason),

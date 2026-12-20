@@ -1601,6 +1601,81 @@ where
             .map_or(PositionSize::ZERO, |change| change.delta)
     }
 
+    fn book_released_proceeds(
+        &self,
+        account_id: AccountId,
+        underlying: &Asset,
+        settlement: &Asset,
+        deltas: &mut FillCancelDeltas,
+    ) {
+        let mut contributions = std::collections::BTreeMap::new();
+        for release in std::mem::take(&mut deltas.released) {
+            let rate = deltas
+                .account_currency
+                .as_ref()
+                .ok_or(PnlHaltReason::MissingAccountCurrency)
+                .and_then(|currency| {
+                    self.account_currency_factor(
+                        account_id,
+                        deltas.account_group,
+                        &release.currency,
+                        currency,
+                    )
+                    .ok_or(PnlHaltReason::MissingFx)
+                });
+            let contribution =
+                Self::proceeds_contribution(release.before, release.after, release.cost, rate)
+                    .map(Some);
+            let total = contributions.entry(release.asset).or_insert(Ok(None));
+            *total = Self::sum_contributions(*total, contribution);
+        }
+        for (asset, contribution) in contributions {
+            let leg = deltas.asset_leg_mut(&asset, underlying, settlement);
+            leg.account_pnl = Self::sum_contributions(leg.account_pnl, contribution);
+            let after = self.holdings.with_mut(
+                (account_id, asset.clone()),
+                Holdings::zero,
+                |slot, _is_new| {
+                    let operation = match contribution {
+                        Ok(Some(value)) => slot.add_realized_pnl_contribution(value),
+                        Ok(None) => return *slot,
+                        Err(reason) => {
+                            let prior = if Self::report_owns_position_halt(leg, *slot) {
+                                leg.pnl_outcome
+                            } else {
+                                None
+                            };
+                            Self::position_halt_for_report(*slot, prior, reason)
+                        }
+                    };
+                    *slot = Self::record_position_pnl_operation(leg, operation);
+                    *slot
+                },
+            );
+            leg.final_holdings = Some(after);
+        }
+    }
+
+    pub(super) fn proceeds_contribution(
+        before: PositionSize,
+        after: PositionSize,
+        cost: Option<crate::param::CashFlow>,
+        rate: Result<rust_decimal::Decimal, PnlHaltReason>,
+    ) -> Result<Pnl, PnlHaltReason> {
+        let rate = rate?;
+        let current = before
+            .to_decimal()
+            .checked_mul(rate)
+            .zip(after.to_decimal().checked_mul(rate))
+            .and_then(|(before, after)| before.checked_sub(after))
+            .ok_or(PnlHaltReason::ArithmeticOverflow)?;
+        let cost = cost.ok_or(PnlHaltReason::MissingCostBasis)?;
+        current
+            .checked_sub(cost.to_decimal())
+            .map(Pnl::new)
+            .ok_or(PnlHaltReason::ArithmeticOverflow)
+    }
+
     /// Drains pending short-sale proceeds releases into free cash.
     ///
     /// A cover's settlement leg debits its cost independently, so the net cash
@@ -1977,6 +2052,12 @@ where
                 &mut account_blocks,
             );
 
+            self.book_released_proceeds(
+                request.account_id,
+                &underlying_asset,
+                &settlement_asset,
+                &mut deltas,
+            );
             if let Some((account_group, account_currency, settings)) = scope {
                 let application = self.finalize_report_pnl(
                     request.account_id,
@@ -2224,6 +2305,11 @@ fn push_leg_outcome(
 
 pub(super) fn short_proceeds_outcome(change: ShortProceedsChange) -> ShortProceedsOutcome {
     ShortProceedsOutcome {
+        cost_basis: if change.absolute.is_zero() {
+            None
+        } else {
+            change.cost
+        },
         currency: change.currency,
         amount: OutcomeAmount {
             delta: change.delta,

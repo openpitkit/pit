@@ -85,6 +85,7 @@ enum Op {
         currency: Asset,
         balance: PositionSize,
         proceeds: PositionSize,
+        cost: Option<crate::param::CashFlow>,
         absolute: bool,
     },
     Order {
@@ -347,6 +348,9 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
                 currency: asset(currency),
                 balance: ps(&hundredths(balance)),
                 proceeds: ps(&hundredths(proceeds)),
+                cost: (proceeds % 2 == 0).then(|| {
+                    crate::param::CashFlow::new(ps(&hundredths(proceeds * 7)).to_decimal())
+                }),
                 absolute,
             },
         );
@@ -436,7 +440,73 @@ impl Slot {
 }
 
 // Reference short-sale proceeds of one (account, shorted asset), by currency.
-type Proceeds = BTreeMap<Asset, PositionSize>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProceedsValue {
+    amount: PositionSize,
+    cost: Option<crate::param::CashFlow>,
+}
+
+impl ProceedsValue {
+    const EMPTY: Self = Self {
+        amount: PositionSize::ZERO,
+        cost: Some(crate::param::CashFlow::ZERO),
+    };
+}
+
+type Proceeds = BTreeMap<Asset, ProceedsValue>;
+
+fn stored_proceeds(policy: &TestPolicy, key: &(AccountId, Asset)) -> Option<Proceeds> {
+    policy.short_proceeds.with(key, |bucket| {
+        bucket
+            .iter()
+            .map(|(currency, value)| {
+                (
+                    currency.clone(),
+                    ProceedsValue {
+                        amount: value.amount,
+                        cost: value.cost,
+                    },
+                )
+            })
+            .collect()
+    })
+}
+
+fn restore_proceeds(
+    policy: &TestPolicy,
+    key: &(AccountId, Asset),
+    holdings: Slot,
+    bucket: &Proceeds,
+) {
+    reseed_fields(
+        policy,
+        key.0,
+        key.1.clone(),
+        holdings.available,
+        holdings.held,
+        holdings.incoming,
+        &BTreeMap::new(),
+    );
+    for (currency, value) in bucket {
+        let mut adjustment = proceeds_adj(
+            adj(key.1.clone(), None),
+            currency.as_ref(),
+            AdjustmentAmount::Absolute(value.amount),
+        );
+        adjustment.short_proceeds.cost_basis = value.cost;
+        let mut mutations = Mutations::new();
+        <TestPolicy as PreTradePolicy<
+            TestOrder, TestReport, ProceedsAdjustment, FullSync,
+        >>::apply_account_adjustment(
+            policy,
+            &adjustment_context(key.0, Some("USD")),
+            key.0,
+            &adjustment,
+            &mut mutations,
+        ).unwrap();
+        assert!(!mutations.commit_all().failed());
+    }
+}
 
 // One reservation step: the held outflow and incoming inflow of one asset.
 #[derive(Clone)]
@@ -689,10 +759,17 @@ impl Model {
         };
         if !held_proceeds.is_zero() {
             let held = self.proceeds.entry(shorted.clone()).or_default();
-            let amount = held.entry(settlement.clone()).or_insert(PositionSize::ZERO);
-            let before = *amount;
-            *amount = before.checked_add(held_proceeds).expect("held proceeds");
-            held_proceeds = amount.checked_sub(before).expect("actual increase");
+            let value = held
+                .entry(settlement.clone())
+                .or_insert(ProceedsValue::EMPTY);
+            let before = value.amount;
+            value.amount = before.checked_add(held_proceeds).expect("held proceeds");
+            held_proceeds = value.amount.checked_sub(before).expect("actual increase");
+            value.cost = if settlement == asset("USD") {
+                Some(crate::param::CashFlow::new(value.amount.to_decimal()))
+            } else {
+                None
+            };
         }
         if self.proceeds.get(&shorted).is_some_and(BTreeMap::is_empty) {
             self.proceeds.remove(&shorted);
@@ -749,13 +826,14 @@ impl Model {
         let Some(bucket) = self.proceeds.get_mut(key) else {
             return;
         };
-        for (currency, amount) in bucket.iter_mut() {
+        for (currency, value) in bucket.iter_mut() {
+            let amount = value.amount;
             let share = if flat {
-                *amount
+                amount
             } else if let Some(cover) = cover.filter(|_| !short.is_zero()) {
                 let cover = cover.min(short);
                 if cover == short {
-                    *amount
+                    amount
                 } else {
                     PositionSize::new(
                         amount
@@ -764,14 +842,31 @@ impl Model {
                             .and_then(|value| value.checked_div(short.to_decimal()))
                             .expect("share"),
                     )
-                    .min(*amount)
+                    .min(amount)
                 }
             } else {
                 PositionSize::ZERO
             };
             let remaining = amount.checked_sub(share).expect("remainder");
             let reduction = amount.checked_sub(remaining).expect("actual reduction");
-            *amount = remaining;
+            value.cost = if currency == &super::asset("USD") {
+                Some(crate::param::CashFlow::new(remaining.to_decimal()))
+            } else if remaining.is_zero() {
+                Some(crate::param::CashFlow::ZERO)
+            } else if share.is_zero() {
+                value.cost
+            } else {
+                value.cost.map(|cost| {
+                    let released = if flat {
+                        cost.to_decimal()
+                    } else {
+                        cost.to_decimal() * cover.unwrap().min(short).to_decimal()
+                            / short.to_decimal()
+                    };
+                    crate::param::CashFlow::new(cost.to_decimal() - released)
+                })
+            };
+            value.amount = remaining;
             if !reduction.is_zero() {
                 let credit = self
                     .pending
@@ -780,7 +875,7 @@ impl Model {
                 *credit = credit.checked_add(reduction).expect("pending credit");
             }
         }
-        bucket.retain(|_, amount| !amount.is_zero());
+        bucket.retain(|_, value| !value.amount.is_zero());
         if bucket.is_empty() {
             self.proceeds.remove(key);
         }
@@ -1172,6 +1267,7 @@ impl Runner {
                 currency,
                 balance,
                 proceeds,
+                cost,
                 absolute,
             } => {
                 let key = (*account_id, asset.clone());
@@ -1182,16 +1278,39 @@ impl Runner {
                     after.available.checked_add(*balance).unwrap()
                 };
                 let mut bucket = self.model.proceeds.get(&key).cloned().unwrap_or_default();
-                let current = bucket.get(currency).copied().unwrap_or(PositionSize::ZERO);
+                let current = bucket
+                    .get(currency)
+                    .copied()
+                    .unwrap_or(ProceedsValue::EMPTY);
                 let next = if *absolute {
                     *proceeds
                 } else {
-                    current.checked_add(*proceeds).unwrap()
+                    current.amount.checked_add(*proceeds).unwrap()
                 };
                 if next.is_zero() {
                     bucket.remove(currency);
                 } else {
-                    bucket.insert(currency.clone(), next);
+                    let basis = if currency == &super::asset("USD") {
+                        Some(crate::param::CashFlow::new(next.to_decimal()))
+                    } else if cost.is_some() {
+                        *cost
+                    } else if current.amount.is_zero() {
+                        None
+                    } else {
+                        current.cost.map(|basis| {
+                            crate::param::CashFlow::new(
+                                basis.to_decimal() * next.to_decimal()
+                                    / current.amount.to_decimal(),
+                            )
+                        })
+                    };
+                    bucket.insert(
+                        currency.clone(),
+                        ProceedsValue {
+                            amount: next,
+                            cost: basis,
+                        },
+                    );
                 }
                 let valid = next >= PositionSize::ZERO
                     && (bucket.is_empty() || after.available < -after.held);
@@ -1205,13 +1324,24 @@ impl Runner {
                 let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
                     inner: adj(asset.clone(), Some(amount(*balance))),
                     short_proceeds: crate::AccountAdjustmentShortProceeds {
+                        cost_basis: *cost,
                         currency: currency.clone(),
                         amount: amount(*proceeds),
                     },
                 };
                 let mut mutations = Mutations::new();
-                let result =
-                    run_proceeds_adjustment(&self.policy, *account_id, &adjustment, &mut mutations);
+                let result = <TestPolicy as PreTradePolicy<
+                    TestOrder,
+                    TestReport,
+                    ProceedsAdjustment,
+                    FullSync,
+                >>::apply_account_adjustment(
+                    &self.policy,
+                    &adjustment_context(*account_id, Some("USD")),
+                    *account_id,
+                    &adjustment,
+                    &mut mutations,
+                );
                 prop_assert_eq!(result.is_ok(), valid, "adjustment verdict at step {}", step);
                 if valid {
                     for entry in &result.as_ref().unwrap().account_adjustments {
@@ -1727,7 +1857,12 @@ impl Runner {
             TestAdjustment,
             FullSync,
         >>::apply_execution_report(
-            &self.policy, &post_trade_ctx(report), report
+            &self.policy,
+            &crate::pretrade::PostTradeContext::with_account_currency(
+                report.account_id,
+                asset("USD"),
+            ),
+            report,
         );
         let mut published = BTreeMap::new();
         let mut fields_published = std::collections::BTreeSet::new();
@@ -1807,7 +1942,7 @@ impl Runner {
                     .short_proceeds
                     .with(
                         &(report.account_id, outcome.entry.asset.clone()),
-                        |bucket| bucket.get(&change.currency).copied(),
+                        |bucket| bucket.get(&change.currency).map(|value| value.amount),
                     )
                     .flatten()
                     .unwrap_or(PositionSize::ZERO);
@@ -1848,9 +1983,10 @@ impl Runner {
             let bucket = self.ledger_proceeds.entry(key.clone()).or_default();
             let value = bucket
                 .entry(change.currency.clone())
-                .or_insert(PositionSize::ZERO);
-            *value = value.checked_add(delta(change.amount)).unwrap();
-            if value.is_zero() {
+                .or_insert(ProceedsValue::EMPTY);
+            value.amount = value.amount.checked_add(delta(change.amount)).unwrap();
+            value.cost = change.cost_basis;
+            if value.amount.is_zero() {
                 bucket.remove(&change.currency);
             }
             if bucket.is_empty() {
@@ -1882,7 +2018,7 @@ impl Runner {
                 step
             );
             prop_assert_eq!(
-                self.policy.short_proceeds.with(&key, Clone::clone),
+                stored_proceeds(&self.policy, &key),
                 self.model.proceeds.get(&key).cloned(),
                 "account {} short proceeds of {} after step {}",
                 key.0,
@@ -1915,32 +2051,37 @@ impl Runner {
                     let observed = host_bucket
                         .get(&currency)
                         .copied()
-                        .unwrap_or(PositionSize::ZERO);
-                    let expected = bucket.get(&currency).copied().unwrap_or(PositionSize::ZERO);
+                        .unwrap_or(ProceedsValue::EMPTY);
+                    let expected = bucket
+                        .get(&currency)
+                        .copied()
+                        .unwrap_or(ProceedsValue::EMPTY);
+                    prop_assert_eq!(observed.cost, expected.cost);
                     prop_assert!(
-                        observed.checked_sub(expected).unwrap().to_decimal().abs()
+                        observed
+                            .amount
+                            .checked_sub(expected.amount)
+                            .unwrap()
+                            .to_decimal()
+                            .abs()
                             <= tolerance.to_decimal()
                     );
                 }
-                reseed_fields(
-                    &host_restored,
-                    key.0,
-                    key.1.clone(),
-                    host.available,
-                    host.held,
-                    host.incoming,
-                    &host_bucket,
+                restore_proceeds(&host_restored, &key, host, &host_bucket);
+                prop_assert_eq!(
+                    stored_proceeds(&host_restored, &key).unwrap_or_default(),
+                    host_bucket
                 );
             }
             prop_assert!(bucket.is_empty() || actual.available < -actual.held);
-            reseed_slot(&restored, key.0, key.1.clone(), holdings, &bucket);
+            restore_proceeds(&restored, &key, actual, &bucket);
             let seeded = holdings_of(&restored, key.0, &key.1).unwrap_or_else(Holdings::zero);
             prop_assert_eq!(
                 (seeded.available(), seeded.held(), seeded.incoming()),
                 (actual.available, actual.held, actual.incoming)
             );
             prop_assert_eq!(
-                restored.short_proceeds.with(&key, Clone::clone),
+                stored_proceeds(&restored, &key),
                 self.model.proceeds.get(&key).cloned()
             );
         }
@@ -2044,6 +2185,7 @@ fn partial_short_cover_reservation_preserves_decimal_rounding() {
                 currency: asset("AAPL"),
                 balance: ps("-8.46"),
                 proceeds: ps("1.21"),
+                cost: Some(crate::param::CashFlow::new(ps("2.42").to_decimal())),
                 absolute: false,
             },
             Op::Order {
@@ -2531,7 +2673,10 @@ proptest! {
             prop_assert_eq!(actual.incoming(), PositionSize::ZERO);
             let cash = holdings_of(&policy, acc, &asset("USD")).unwrap_or_else(Holdings::zero);
             prop_assert_eq!(cash.available(), ps(&usd.to_string()));
-            let proceeds = policy.short_proceeds.with(&(acc, asset("AAPL")), Clone::clone);
+            let proceeds = policy.short_proceeds.with(&(acc, asset("AAPL")), |bucket| {
+                bucket.iter().map(|(currency, value)| (currency.clone(), value.amount))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            });
             prop_assert_eq!(proceeds, (short(owned) > 0)
                 .then(|| [(asset("USD"), ps(&short(owned).to_string()))].into_iter().collect()));
             // Every open sale filling in full still stays within the depth.

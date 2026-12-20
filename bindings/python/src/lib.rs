@@ -1653,8 +1653,9 @@ impl PyConfigurator {
     /// buy goes through the ordinary funds check, and its trades release
     /// proceeds already held only by closing the short. Each change of the held
     /// proceeds is reported in ``AccountOutcomeEntry.short_proceeds``, and
-    /// ``AccountAdjustmentBalanceOperation.short_proceeds`` corrects them. The
-    /// mode defaults to ``RuleMode.REJECT``; explicit ``None`` as the limit
+    /// ``AccountAdjustmentBalanceOperation.short_proceeds`` corrects them.
+    /// Store the proceeds and their cost and seed both after a restart.
+    /// The mode defaults to ``RuleMode.REJECT``; explicit ``None`` as the limit
     /// clears only that mode. A repeated key raises ``PolicyConfigureError``
     /// without applying any changes. A Reject breach rejects with
     /// ``PositionLimitExceeded`` at Order scope; a review breach adds a
@@ -2711,6 +2712,7 @@ impl PyAccountPnlOutcome {
 )]
 #[derive(Clone)]
 struct PyShortProceedsOutcome {
+    cost_basis: Option<CashFlow>,
     currency: Asset,
     amount: PyOutcomeAmount,
 }
@@ -2718,9 +2720,14 @@ struct PyShortProceedsOutcome {
 #[pymethods]
 impl PyShortProceedsOutcome {
     #[new]
-    #[pyo3(signature = (*, currency, amount))]
-    fn new(currency: &Bound<'_, PyAny>, amount: PyRef<'_, PyOutcomeAmount>) -> PyResult<Self> {
+    #[pyo3(signature = (*, currency, amount, cost_basis=None))]
+    fn new(
+        currency: &Bound<'_, PyAny>,
+        amount: PyRef<'_, PyOutcomeAmount>,
+        cost_basis: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
         Ok(Self {
+            cost_basis: cost_basis.map(parse_cash_flow_input).transpose()?,
             currency: parse_asset_input(currency)?,
             amount: amount.clone(),
         })
@@ -2736,11 +2743,24 @@ impl PyShortProceedsOutcome {
         self.amount.clone()
     }
 
+    /// Cost in account currency of the amount held after the operation.
+    /// None means unknown or empty.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency.
+    #[getter]
+    fn cost_basis(&self) -> Option<PyCashFlow> {
+        self.cost_basis.map(|inner| PyCashFlow { inner })
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "ShortProceedsOutcome(currency={:?}, amount={})",
+            "ShortProceedsOutcome(currency={:?}, amount={}, cost_basis={})",
             self.currency.to_string(),
             self.amount.__repr__(),
+            self.cost_basis.map_or_else(
+                || "None".to_owned(),
+                |inner| PyCashFlow { inner }.__repr__()
+            ),
         )
     }
 }
@@ -3919,6 +3939,7 @@ fn parse_pnl_outcome_amount(value: &Bound<'_, PyAny>) -> PyResult<PnlOutcomeAmou
 
 fn short_proceeds_outcome_from_python(value: &PyShortProceedsOutcome) -> ShortProceedsOutcome {
     ShortProceedsOutcome {
+        cost_basis: value.cost_basis,
         currency: value.currency.clone(),
         amount: OutcomeAmount {
             delta: value.amount.delta,
@@ -3937,6 +3958,14 @@ fn parse_optional_short_proceeds_outcome(
         return Ok(Some(short_proceeds_outcome_from_python(&value)));
     }
     Ok(Some(ShortProceedsOutcome {
+        cost_basis: {
+            let cost = value.getattr("cost_basis")?;
+            if cost.is_none() {
+                None
+            } else {
+                Some(parse_cash_flow_input(&cost)?)
+            }
+        },
         currency: parse_asset_input(&value.getattr("currency")?)?,
         amount: parse_outcome_amount(&value.getattr("amount")?)?,
     }))
@@ -7752,10 +7781,15 @@ impl PyAccountAdjustmentBalanceOperation {
 #[pymethods]
 impl PyAccountAdjustmentShortProceeds {
     #[new]
-    #[pyo3(signature = (*, currency, amount))]
-    fn new(currency: &Bound<'_, PyAny>, amount: &Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(signature = (*, currency, amount, cost_basis=None))]
+    fn new(
+        currency: &Bound<'_, PyAny>,
+        amount: &Bound<'_, PyAny>,
+        cost_basis: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
         Ok(Self {
             inner: AccountAdjustmentShortProceeds {
+                cost_basis: cost_basis.map(parse_cash_flow_input).transpose()?,
                 currency: parse_asset_input(currency)?,
                 amount: parse_adjustment_amount_input(amount)?,
             },
@@ -7774,11 +7808,25 @@ impl PyAccountAdjustmentShortProceeds {
         }
     }
 
+    /// Cost in account currency of the whole resulting amount.
+    /// None keeps the cost per unit; from nothing the cost is unknown.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency: those always
+    /// cost their own amount, whatever this field states.
+    #[getter]
+    fn cost_basis(&self) -> Option<PyCashFlow> {
+        self.inner.cost_basis.map(|inner| PyCashFlow { inner })
+    }
+
     fn __repr__(&self) -> String {
         format!(
-            "AccountAdjustmentShortProceeds(currency={:?}, amount={})",
+            "AccountAdjustmentShortProceeds(currency={:?}, amount={}, cost_basis={})",
             self.currency(),
             self.amount().__repr__(),
+            self.inner.cost_basis.map_or_else(
+                || "None".to_owned(),
+                |inner| PyCashFlow { inner }.__repr__()
+            ),
         )
     }
 }
@@ -10197,6 +10245,7 @@ fn convert_outcome_entry(value: &AccountOutcomeEntry) -> PyAccountOutcomeEntry {
             .short_proceeds
             .as_ref()
             .map(|proceeds| PyShortProceedsOutcome {
+                cost_basis: proceeds.cost_basis,
                 currency: proceeds.currency.clone(),
                 amount: convert_outcome_amount(&proceeds.amount),
             }),

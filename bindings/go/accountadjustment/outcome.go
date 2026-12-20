@@ -131,6 +131,11 @@ type ShortProceedsOutcome struct {
 	// Amount is the change of the held proceeds and their amount after the
 	// operation.
 	Amount OutcomeAmount
+	// CostBasis is the signed cost in account currency of the amount held after
+	// the operation, absent when unknown or empty. Store it with the proceeds:
+	// without it, a cover after a restart halts account P&L, unless the proceeds
+	// are in account currency.
+	CostBasis optional.Option[param.CashFlow]
 }
 
 // NewShortProceedsOutcomeOptionFromHandle creates an optional
@@ -146,8 +151,16 @@ func NewShortProceedsOutcomeOptionFromHandle(
 		Currency: param.NewAssetFromHandle(
 			native.ShortProceedsOutcomeGetCurrency(outcome),
 		).Or(param.Asset{}),
-		Amount: NewOutcomeAmountFromHandle(native.ShortProceedsOutcomeGetAmount(outcome)),
+		Amount:    NewOutcomeAmountFromHandle(native.ShortProceedsOutcomeGetAmount(outcome)),
+		CostBasis: param.NewCashFlowOptionFromHandle(native.ShortProceedsOutcomeGetCostBasis(outcome)),
 	})
+}
+
+func newNativeProceedsCostBasis(value optional.Option[param.CashFlow]) native.ParamCashFlowOptional {
+	if cost, ok := value.Get(); ok {
+		return native.NewParamCashFlowOptionalSet(cost.Handle())
+	}
+	return native.ParamCashFlowOptional{}
 }
 
 func newNativeShortProceedsOutcomeOptional(
@@ -160,6 +173,7 @@ func newNativeShortProceedsOutcomeOptional(
 	return native.NewShortProceedsOutcomeOptionalSet(native.NewShortProceedsOutcome(
 		native.NewStringView(outcome.Currency.Handle()),
 		outcome.Amount.NewHandle(),
+		newNativeProceedsCostBasis(outcome.CostBasis),
 	))
 }
 

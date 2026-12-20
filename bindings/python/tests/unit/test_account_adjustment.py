@@ -265,3 +265,47 @@ def test_repr_and_basic_property_access() -> None:
     assert adjustment.amount.incoming.is_delta
     assert adjustment.amount.incoming.as_delta is not None
     assert str(adjustment.amount.incoming.as_delta) == "1"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cost", [None, "-332"])
+def test_short_proceeds_preserve_cost_basis(cost: str | None) -> None:
+    basis = None if cost is None else openpit.param.CashFlow(cost)
+    proceeds = openpit.account_adjustment.ShortProceeds(
+        currency=openpit.param.Asset("EUR"),
+        amount=openpit.param.AdjustmentAmount.absolute(
+            openpit.param.PositionSize("100")
+        ),
+        cost_basis=basis,
+    )
+    operation = openpit.account_adjustment.BalanceOperation(
+        asset=openpit.param.Asset("AAPL"),
+        short_proceeds=proceeds,
+    )
+    adjustment = openpit.AccountAdjustment(operation=operation)
+    for value in (
+        proceeds,
+        operation.short_proceeds,
+        adjustment.operation.short_proceeds,
+    ):
+        assert value is not None
+        assert value.cost_basis == basis
+        assert "cost_basis=" in repr(value)
+        if cost is not None:
+            assert cost in repr(value)
+    implicit = openpit.account_adjustment.ShortProceeds(
+        currency=openpit.param.Asset("EUR"),
+        amount=proceeds.amount,
+    )
+    assert implicit.cost_basis is None
+    outcome = openpit.pretrade.ShortProceedsOutcome(
+        currency="EUR",
+        amount=openpit.pretrade.OutcomeAmount(delta="100", absolute="100"),
+        cost_basis=basis,
+    )
+    copied = openpit.pretrade.AccountOutcomeEntry(
+        asset="AAPL", short_proceeds=outcome
+    ).short_proceeds
+    assert copied is not None
+    assert copied.cost_basis == basis
+    assert "cost_basis=" in repr(copied)

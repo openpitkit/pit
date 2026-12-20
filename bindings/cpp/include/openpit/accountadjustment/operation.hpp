@@ -47,10 +47,19 @@ struct ShortProceeds {
   param::Asset currency;
   /// Absolute amount or delta to apply to the held proceeds.
   param::AdjustmentAmount amount;
+  /// Cost in account currency of the whole resulting amount. Absent keeps
+  /// the cost per unit; from nothing the cost is unknown.
+  /// Store it with the proceeds: without it, a cover after a restart halts
+  /// account P&L, unless the proceeds are in account currency: those always
+  /// cost their own amount, whatever this field states.
+  std::optional<param::CashFlow> costBasis;
 
   ShortProceeds(param::Asset proceedsCurrency,
-                param::AdjustmentAmount proceedsAmount)
-      : currency(std::move(proceedsCurrency)), amount(proceedsAmount) {}
+                param::AdjustmentAmount proceedsAmount,
+                std::optional<param::CashFlow> proceedsCostBasis = std::nullopt)
+      : currency(std::move(proceedsCurrency)),
+        amount(proceedsAmount),
+        costBasis(proceedsCostBasis) {}
 };
 
 //------------------------------------------------------------------------------
@@ -99,6 +108,11 @@ struct BalanceOperation {
       out.shortProceeds.emplace(::openpit::detail::FromNative<param::Asset>(
                                     raw.short_proceeds.currency),
                                 *amount);
+      if (raw.short_proceeds.cost_basis.is_set) {
+        out.shortProceeds->costBasis =
+            ::openpit::detail::FromNative<param::CashFlow>(
+                raw.short_proceeds.cost_basis.value);
+      }
     }
     return out;
   }
@@ -124,6 +138,11 @@ struct BalanceOperation {
           ::openpit::detail::Native(shortProceeds->currency);
       raw.short_proceeds.amount =
           ::openpit::detail::Native(shortProceeds->amount);
+      if (shortProceeds->costBasis) {
+        raw.short_proceeds.cost_basis.value =
+            ::openpit::detail::Native(*shortProceeds->costBasis);
+        raw.short_proceeds.cost_basis.is_set = true;
+      }
     }
     return raw;
   }

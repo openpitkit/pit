@@ -277,8 +277,12 @@ fn cover_releases_proceeds_and_combines_fee_before_the_barrier() {
                 .short_proceeds
                 .with(&(account(ACCOUNT), asset("EUR")), Clone::clone)
                 .unwrap()
-                .get(&asset("USD")),
-            Some(&ps("12.5"))
+                .get(&asset("USD"))
+                .map(|value| (value.amount, value.cost)),
+            Some((
+                ps("12.5"),
+                Some(crate::param::CashFlow::from_str("10").unwrap())
+            ))
         );
         let mut execution = report("EUR", "USD", Side::Buy, "10", "1.275");
         execution.fee = Some(money_fee(fee, "USD"));
@@ -308,7 +312,7 @@ fn cover_releases_proceeds_and_combines_fee_before_the_barrier() {
         assert!(policy
             .short_proceeds
             .with(&(account(ACCOUNT), asset("EUR")), Clone::clone)
-            .is_none_or(|buckets| buckets.values().all(|value| value.is_zero())));
+            .is_none_or(|buckets| buckets.values().all(|value| value.amount.is_zero())));
     }
 }
 
@@ -453,25 +457,23 @@ fn unquoted_open_add_reduce_and_reverse_halt_once_and_keep_cash_basis() {
             }
             let resumed =
                 engine.apply_execution_report(&report("EUR", "USD", Side::Buy, "1", "1.275"));
-            assert_eq!(
-                resumed.account_pnls[0].result,
+            // An unquoted sale below zero holds proceeds of unknown cost, and
+            // the cover releases them.
+            let expected = if side == Side::Sell && quantity == "25" {
+                Err(PnlHaltReason::MissingCostBasis)
+            } else {
                 Ok(PnlOutcomeAmount {
                     delta: pnl_value("-0.02"),
-                    absolute: pnl_value("-0.02")
+                    absolute: pnl_value("-0.02"),
                 })
-            );
+            };
+            assert_eq!(resumed.account_pnls[0].result, expected);
             let entry = resumed
                 .account_adjustments
                 .iter()
                 .find(|entry| entry.entry.asset == asset("EUR"))
                 .unwrap();
-            assert_eq!(
-                entry.entry.realized_pnl,
-                Some(Ok(PnlOutcomeAmount {
-                    delta: pnl_value("-0.02"),
-                    absolute: pnl_value("-0.02")
-                }))
-            );
+            assert_eq!(entry.entry.realized_pnl, Some(expected));
         }
     }
 }
@@ -728,9 +730,9 @@ fn conserved_history(initial: i64, average: bool, operations: &[(u8, i64, usize)
             .short_proceeds
             .with(&(account(ACCOUNT), asset("EUR")), Clone::clone)
         {
-            for (currency, amount) in buckets {
+            for (currency, value) in buckets {
                 assert_eq!(currency, asset("USD"));
-                capital += amount.to_decimal() * px("0.8").to_decimal();
+                capital += value.amount.to_decimal() * px("0.8").to_decimal();
             }
         }
         let realized = history_realized(&policy);

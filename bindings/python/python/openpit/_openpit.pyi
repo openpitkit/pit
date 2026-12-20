@@ -1337,8 +1337,9 @@ class AccountAdjustmentShortProceeds:
         *,
         currency: param.Asset,
         amount: AdjustmentAmount,
+        cost_basis: param.CashFlow | None = None,
     ) -> None:
-        _ = (currency, amount)
+        _ = (currency, amount, cost_basis)
 
     @property
     def currency(self) -> param.Asset:
@@ -1347,6 +1348,16 @@ class AccountAdjustmentShortProceeds:
     @property
     def amount(self) -> AdjustmentAmount:
         """Absolute amount or delta to apply to the held proceeds."""
+
+    @property
+    def cost_basis(self) -> param.CashFlow | None:
+        """Cost in account currency of the whole resulting amount.
+
+        None keeps the cost per unit; from nothing the cost is unknown.
+        Store it with the proceeds: without it, a cover after a restart halts
+        account P&L, unless the proceeds are in account currency: those always
+        cost their own amount, whatever this field states.
+        """
 
 class AccountAdjustmentPositionOperation:
     """Derivatives-like position account-adjustment operation group."""
@@ -2028,6 +2039,7 @@ class ShortProceedsOutcome:
         *,
         currency: str,
         amount: OutcomeAmount,
+        cost_basis: param.CashFlow | None = None,
     ) -> None: ...
     @property
     def currency(self) -> str:
@@ -2036,6 +2048,15 @@ class ShortProceedsOutcome:
     @property
     def amount(self) -> OutcomeAmount:
         """Change of the held proceeds and their amount after the operation."""
+
+    @property
+    def cost_basis(self) -> param.CashFlow | None:
+        """Cost in account currency of the amount held after the operation.
+
+        None means unknown or nothing held.
+        Store it with the proceeds: without it, a cover after a restart halts
+        account P&L, unless the proceeds are in account currency.
+        """
 
 class AccountOutcomeEntry:
     """Account position outcome for one asset."""
@@ -2961,6 +2982,7 @@ class Configurator:
         at or above minus the depth; the depth also applies in track-only
         mode and never authorizes spending the quote asset. The mode defaults
         to ``RuleMode.REJECT``; use ``None`` as the limit to clear that mode.
+        Store the proceeds and their cost and seed both after a restart.
         Repeated (account, asset, mode) keys raise ``PolicyConfigureError``
         without applying any changes. A Reject breach is
         ``PositionLimitExceeded`` at Order scope; a review breach adds a

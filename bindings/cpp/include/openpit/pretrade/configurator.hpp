@@ -530,7 +530,9 @@ class Configurator {
   /// the ordinary funds check, and its trades release proceeds already held
   /// only by closing the short. Each change of the held proceeds is reported in
   /// an account outcome entry's shortProceeds, and a balance adjustment's
-  /// shortProceeds corrects them. A change applies from the next order and does
+  /// shortProceeds corrects them. Store costBasis in account currency with the
+  /// proceeds and seed both after restart, or a cover with unknown cost halts
+  /// account P&L. A change applies from the next order and does
   /// not re-evaluate open reservations.
   /// `std::nullopt` clears only this mode's depth; other modes are unchanged
   /// by either upsert or clear. With no depth left for the asset, its sales

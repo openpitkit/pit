@@ -69,6 +69,29 @@ class RejectingAdjustmentPolicy {
   }
 };
 
+class ProceedsAdjustmentPolicy {
+ public:
+  [[nodiscard]] std::string_view Name() const noexcept {
+    return "ProceedsAdjustmentPolicy";
+  }
+
+  [[nodiscard]] openpit::pretrade::PolicyAccountAdjustmentResult
+  ApplyAccountAdjustment(const aa::Context&, param::AccountId,
+                         const aa::AccountAdjustment& adjustment,
+                         openpit::tx::Mutations&,
+                         openpit::pretrade::AccountOutcomes& outcomes) const {
+    const auto& proceeds = *adjustment.operation->AsBalance()->shortProceeds;
+    aa::AccountOutcomeEntry entry(param::Asset("AAPL"));
+    entry.shortProceeds = aa::ShortProceedsOutcome(
+        proceeds.currency,
+        aa::OutcomeAmount(param::PositionSize::FromString("100"),
+                          param::PositionSize::FromString("100")),
+        proceeds.costBasis);
+    outcomes.Push(entry);
+    return {};
+  }
+};
+
 //------------------------------------------------------------------------------
 // BalanceOperation
 
@@ -518,3 +541,36 @@ TEST(AccountAdjustmentBatchError, MovedFromAccessorsThrow) {
 }
 
 }  // namespace
+
+TEST(AccountAdjustmentEngine, ShortProceedsCostBasisRoundTrips) {
+  openpit::EngineBuilder builder(openpit::SyncPolicy::None);
+  builder.Add(openpit::pretrade::CustomPolicy<ProceedsAdjustmentPolicy>(
+      "ProceedsAdjustmentPolicy", ProceedsAdjustmentPolicy{}));
+  const openpit::Engine engine = builder.Build();
+  for (const auto& cost :
+       {std::optional<param::CashFlow>{param::CashFlow::FromString("-332")},
+        std::optional<param::CashFlow>{}}) {
+    aa::AccountAdjustment adjustment;
+    aa::BalanceOperation operation;
+    operation.asset = param::Asset("AAPL");
+    operation.shortProceeds =
+        aa::ShortProceeds(param::Asset("EUR"),
+                          param::AdjustmentAmount::Absolute(
+                              param::PositionSize::FromString("100")),
+                          cost);
+    adjustment.operation = aa::Operation::OfBalance(operation);
+    const auto result = engine.ApplyAccountAdjustment(
+        param::AccountId::FromUint64(99224416),
+        std::vector<aa::AccountAdjustment>{adjustment});
+    ASSERT_TRUE(result.Passed());
+    ASSERT_EQ(result.accountAdjustmentOutcomes.size(), 1U);
+    const auto& proceeds =
+        result.accountAdjustmentOutcomes.front().entry.shortProceeds;
+    ASSERT_TRUE(proceeds.has_value());
+    EXPECT_EQ(proceeds->costBasis.has_value(), cost.has_value());
+    if (cost) {
+      ASSERT_TRUE(proceeds->costBasis);
+      EXPECT_EQ(proceeds->costBasis->ToString(), "-332");
+    }
+  }
+}

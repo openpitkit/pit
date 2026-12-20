@@ -22,6 +22,7 @@ mod adjustment_cost_basis;
 mod already_held;
 pub(super) mod movement_cost_basis;
 mod position_limit;
+mod proceeds_cost_basis;
 mod properties;
 mod review_funds;
 mod review_pnl;
@@ -4450,6 +4451,7 @@ fn proceeds_adj(
     crate::WithAccountAdjustmentBalanceShortProceeds {
         inner,
         short_proceeds: crate::AccountAdjustmentShortProceeds {
+            cost_basis: None,
             currency: asset(currency),
             amount,
         },
@@ -4512,6 +4514,7 @@ fn reseed_fields(
         let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
             inner,
             short_proceeds: crate::AccountAdjustmentShortProceeds {
+                cost_basis: None,
                 currency: currency.clone(),
                 amount: AdjustmentAmount::Absolute(*amount),
             },
@@ -4526,6 +4529,7 @@ fn reseed_fields(
         let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
             inner: adj(asset.clone(), None),
             short_proceeds: crate::AccountAdjustmentShortProceeds {
+                cost_basis: None,
                 currency: currency.clone(),
                 amount: AdjustmentAmount::Absolute(*amount),
             },
@@ -5491,7 +5495,17 @@ fn sell_fill_missing_charge_slot_debits_available_and_holds_the_proceeds() {
         policy
             .short_proceeds
             .with(&(acc, asset("AAPL")), Clone::clone),
-        Some([(asset("USD"), ps("2000"))].into_iter().collect())
+        Some(
+            [(
+                asset("USD"),
+                super::short_proceeds::HeldProceeds {
+                    amount: ps("2000"),
+                    cost: Some(crate::param::CashFlow::new(ps("2000").to_decimal()))
+                }
+            )]
+            .into_iter()
+            .collect()
+        )
     );
 }
 

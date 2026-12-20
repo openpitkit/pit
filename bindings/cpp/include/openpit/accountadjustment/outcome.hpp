@@ -82,19 +82,32 @@ struct ShortProceedsOutcome {
   param::Asset currency;
   /// Change of the held proceeds and their amount after the operation.
   OutcomeAmount amount;
+  /// Cost in account currency of the amount held after the operation, absent
+  /// when unknown or nothing is held.
+  /// Store it with the proceeds: without it, a cover after a restart halts
+  /// account P&L, unless the proceeds are in account currency.
+  std::optional<param::CashFlow> costBasis;
 
-  ShortProceedsOutcome(param::Asset proceedsCurrency,
-                       OutcomeAmount proceedsAmount)
-      : currency(std::move(proceedsCurrency)), amount(proceedsAmount) {}
+  ShortProceedsOutcome(
+      param::Asset proceedsCurrency, OutcomeAmount proceedsAmount,
+      std::optional<param::CashFlow> proceedsCostBasis = std::nullopt)
+      : currency(std::move(proceedsCurrency)),
+        amount(proceedsAmount),
+        costBasis(proceedsCostBasis) {}
 
  private:
   friend class ::openpit::detail::NativeAccess;
 
   [[nodiscard]] static ShortProceedsOutcome FromRaw(
       const OpenPitShortProceedsOutcome& raw) {
-    return ShortProceedsOutcome(
+    ShortProceedsOutcome out(
         ::openpit::detail::FromNative<param::Asset>(raw.currency),
         ::openpit::detail::FromNative<OutcomeAmount>(raw.amount));
+    if (raw.cost_basis.is_set) {
+      out.costBasis =
+          ::openpit::detail::FromNative<param::CashFlow>(raw.cost_basis.value);
+    }
+    return out;
   }
 
   // Borrows this object's currency bytes; valid only while it stays alive.
@@ -102,6 +115,10 @@ struct ShortProceedsOutcome {
     OpenPitShortProceedsOutcome raw{};
     raw.currency = ::openpit::detail::Native(currency);
     raw.amount = ::openpit::detail::Native(amount);
+    if (costBasis) {
+      raw.cost_basis.value = ::openpit::detail::Native(*costBasis);
+      raw.cost_basis.is_set = true;
+    }
     return raw;
   }
 };

@@ -123,8 +123,22 @@ fn report(base: &str, cash: &str, side: Side, quantity: &str, price: &str) -> Te
     )
 }
 
+fn seed_proceeds_cost(policy: &TestPolicy, adjustment: &mut ProceedsAdjustment) {
+    if let AdjustmentAmount::Absolute(amount) = adjustment.short_proceeds.amount {
+        adjustment.short_proceeds.cost_basis = policy
+            .account_currency_factor(
+                account(ACCOUNT),
+                None,
+                &adjustment.short_proceeds.currency,
+                &asset("USD"),
+            )
+            .and_then(|rate| amount.to_decimal().checked_mul(rate))
+            .map(crate::param::CashFlow::new);
+    }
+}
+
 fn seed_bucket(policy: &TestPolicy, currency: &str, amount: &str) {
-    let adjustment = proceeds_adj(
+    let mut adjustment = proceeds_adj(
         all_fields_adj(
             asset("ETH"),
             Some(AdjustmentAmount::Absolute(ps("-1"))),
@@ -134,6 +148,8 @@ fn seed_bucket(policy: &TestPolicy, currency: &str, amount: &str) {
         currency,
         AdjustmentAmount::Absolute(ps(amount)),
     );
+    seed_proceeds_cost(policy, &mut adjustment);
+
     let mut mutations = Mutations::new();
     run_proceeds_adjustment(policy, account(ACCOUNT), &adjustment, &mut mutations).unwrap();
     assert!(!mutations.commit_all().failed());
@@ -488,7 +504,7 @@ fn sale_fee_and_release_in_underlying_preserve_the_fee_expense() {
             .push(id, Quote::new().with_mark(px(rate)), Duration::ZERO)
             .unwrap();
     }
-    let adjustment = proceeds_adj(
+    let mut adjustment = proceeds_adj(
         all_fields_adj(
             asset("BTC"),
             Some(AdjustmentAmount::Absolute(ps("-0.005"))),
@@ -498,6 +514,8 @@ fn sale_fee_and_release_in_underlying_preserve_the_fee_expense() {
         "ETH",
         AdjustmentAmount::Absolute(ps("0.1")),
     );
+    seed_proceeds_cost(&policy, &mut adjustment);
+
     let mut mutations = Mutations::new();
     run_proceeds_adjustment(&policy, account(ACCOUNT), &adjustment, &mut mutations).unwrap();
     assert!(!mutations.commit_all().failed());
@@ -677,7 +695,7 @@ fn covering_with_a_rebate_realizes_only_the_net_credit() {
             .unwrap();
     }
     let mut mutations = Mutations::new();
-    let adjustment = proceeds_adj(
+    let mut adjustment = proceeds_adj(
         all_fields_adj(
             asset("ETH"),
             Some(AdjustmentAmount::Absolute(ps("-200"))),
@@ -687,6 +705,8 @@ fn covering_with_a_rebate_realizes_only_the_net_credit() {
         "BTC",
         AdjustmentAmount::Absolute(ps("10")),
     );
+    seed_proceeds_cost(&policy, &mut adjustment);
+
     run_proceeds_adjustment(&policy, account(ACCOUNT), &adjustment, &mut mutations).unwrap();
     assert!(!mutations.commit_all().failed());
     seed_with_avg(&policy, account(ACCOUNT), asset("ETH"), "-200", px("3000"));
@@ -946,6 +966,11 @@ fn a_movement_position_enters_unrealized_axes_and_prevents_retirement() {
 #[test]
 fn credit_overflow_survives_rollback_of_a_provisional_pnl_block() {
     let policy = fixture(true);
+    let market = &policy.market_orders.as_ref().unwrap().market_data;
+    let id = market.register(instr("AAA", "USD")).unwrap();
+    market
+        .push(id, Quote::new().with_mark(px("1")), Duration::ZERO)
+        .unwrap();
     seed_bucket(&policy, "AAA", "100");
     seed_with_avg(&policy, account(ACCOUNT), asset("ETH"), "-1", px("1"));
     seed(
@@ -1250,17 +1275,20 @@ fn chained_credits_book_each_positions_pnl() {
     market
         .push(id, Quote::new().with_mark(px("2")), Duration::ZERO)
         .unwrap();
-    for (code, size, average, currency, proceeds) in [
-        ("BTC", "-1", "70", "ETH", "2"),
-        ("ETH", "-2", "1", "EUR", "3"),
-        ("EUR", "-3", "1", "BTC", "1"),
+    for (code, size, average, currency, proceeds, basis) in [
+        ("BTC", "-1", "70", "ETH", "2", "1"),
+        ("ETH", "-2", "1", "EUR", "3", "4"),
+        ("EUR", "-3", "1", "BTC", "1", "90"),
     ] {
         seed_with_avg(&policy, account(ACCOUNT), asset(code), size, px(average));
-        let adjustment = proceeds_adj(
+        let mut adjustment = proceeds_adj(
             all_fields_adj(asset(code), None, None, None),
             currency,
             AdjustmentAmount::Absolute(ps(proceeds)),
         );
+        adjustment.short_proceeds.cost_basis =
+            Some(crate::param::CashFlow::new(ps(basis).to_decimal()));
+
         let mut mutations = Mutations::new();
         run_proceeds_adjustment(&policy, account(ACCOUNT), &adjustment, &mut mutations).unwrap();
         assert!(!mutations.commit_all().failed());
@@ -1273,14 +1301,22 @@ fn chained_credits_book_each_positions_pnl() {
     assert!(result.account_blocks.is_empty());
     assert_eq!(
         result.account_pnls[0].result.unwrap().delta,
-        pnl_value("67")
+        pnl_value("80")
     );
     assert_eq!(
         holdings_of(&policy, account(ACCOUNT), &asset("EUR"))
             .unwrap()
             .realized_pnl(),
-        Some(pnl_value("-3"))
+        Some(pnl_value("7"))
     );
+    for (code, expected) in [("BTC", "71"), ("ETH", "2")] {
+        assert_eq!(
+            holdings_of(&policy, account(ACCOUNT), &asset(code))
+                .unwrap()
+                .realized_pnl(),
+            Some(pnl_value(expected))
+        );
+    }
     assert_eq!(
         holdings_of(&policy, account(ACCOUNT), &asset("BTC"))
             .unwrap()
@@ -1415,7 +1451,7 @@ fn movement_entries_publish_their_own_pnl_and_average() {
                     }
                     "fee" => execution.fee = Some(money_fee(quantity, "BTC")),
                     "credit" => {
-                        let adjustment = proceeds_adj(
+                        let mut adjustment = proceeds_adj(
                             all_fields_adj(
                                 asset("ETH"),
                                 Some(AdjustmentAmount::Absolute(ps("-1"))),
@@ -1425,6 +1461,8 @@ fn movement_entries_publish_their_own_pnl_and_average() {
                             "BTC",
                             AdjustmentAmount::Absolute(ps(quantity)),
                         );
+                        seed_proceeds_cost(&policy, &mut adjustment);
+
                         let mut mutations = Mutations::new();
                         run_proceeds_adjustment(
                             &policy,

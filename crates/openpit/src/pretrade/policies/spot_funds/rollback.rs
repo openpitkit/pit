@@ -472,10 +472,12 @@ where
 {
     /// Registers the inverse of an adjustment's short-sale proceeds change.
     ///
-    /// The inverse delta applies to whatever the proceeds hold at rollback
-    /// time, so a concurrent fill is not overwritten. Held proceeds are never
-    /// negative: when a concurrent cover already released part of what the
-    /// adjustment added, the rollback takes back only what is still held.
+    /// Proceeds that still hold exactly what the adjustment wrote get their
+    /// previous value back, free of rounding. Otherwise the inverse delta
+    /// applies to whatever they hold at rollback time, so a concurrent fill is
+    /// not overwritten. Held proceeds are never negative: when a concurrent
+    /// cover already released part of what the adjustment added, the rollback
+    /// takes back only what is still held.
     /// A shortfall blocks an unblocked account with
     /// [`RejectCode::AccountBlocked`] or appends its reason and details to the
     /// existing cause, preserving its code and identity. The details name the
@@ -486,6 +488,7 @@ where
         account_control: Option<AccountControl<<Sync as SyncMode>::StorageLockingPolicyFactory>>,
         key: HoldingsKey,
         change: super::short_proceeds::ShortProceedsChange,
+        previous: super::short_proceeds::HeldProceeds,
     ) where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
@@ -495,7 +498,16 @@ where
             move || {
                 let key_for_remove = key.clone();
                 let emptied = proceeds.with_mut(key, Default::default, |held, _| {
-                    let current = super::short_proceeds::held_in(held, &change.currency);
+                    let value = super::short_proceeds::held_value(held, &change.currency);
+                    if value.amount == change.absolute && value.cost == change.cost {
+                        if previous.amount.is_zero() {
+                            held.remove(&change.currency);
+                        } else {
+                            held.insert(change.currency.clone(), previous);
+                        }
+                        return held.is_empty();
+                    }
+                    let current = value.amount;
                     let Ok(rolled_back) = current.checked_sub(change.delta) else {
                         // Practically unreachable for real amounts. The
                         // proceeds are left unchanged and the account is
@@ -511,10 +523,12 @@ where
                     };
                     if rolled_back < PositionSize::ZERO {
                         if let Some(ctrl) = &account_control {
+                            let message = "rejected adjustment could not take back \
+                                           released short-sale proceeds";
                             let block = AccountBlock::new(
                                 SPOT_FUNDS_POLICY_NAME,
                                 RejectCode::AccountBlocked,
-                                "rejected adjustment could not take back released short-sale proceeds",
+                                message,
                                 format!(
                                     "asset {}, currency {}, added {}, held {current}, missing {}",
                                     key_for_remove.1, change.currency, change.delta, -rolled_back,
@@ -527,7 +541,31 @@ where
                     if rolled_back.is_zero() {
                         held.remove(&change.currency);
                     } else {
-                        held.insert(change.currency.clone(), rolled_back);
+                        let cost = match value.cost.zip(change.cost.zip(previous.cost)) {
+                            Some((current, (written, previous))) => match written
+                                .checked_sub(previous)
+                                .and_then(|delta| current.checked_sub(delta))
+                            {
+                                Ok(cost) => Some(cost),
+                                Err(_) => {
+                                    let message = format!(
+                                        "short-sale proceeds cost rollback overflow: \
+                                         asset {}, currency {}",
+                                        key_for_remove.1, change.currency,
+                                    );
+                                    record_rollback_overflow(&account_control, || message);
+                                    return held.is_empty();
+                                }
+                            },
+                            None => None,
+                        };
+                        held.insert(
+                            change.currency.clone(),
+                            super::short_proceeds::HeldProceeds {
+                                amount: rolled_back,
+                                cost,
+                            },
+                        );
                     }
                     held.is_empty()
                 });

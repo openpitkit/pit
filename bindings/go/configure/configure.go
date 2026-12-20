@@ -636,9 +636,10 @@ func (c Configurator) SpotFundsPositionLimit(
 // ordinary funds check, and its trades release proceeds already held only by
 // closing the short. accountadjustment.AccountOutcomeEntry.ShortProceeds
 // reports each change of the held proceeds, and
-// model.AccountAdjustmentBalanceOperation's ShortProceeds corrects them. A
-// change applies from the next order and does not re-evaluate open
-// reservations.
+// model.AccountAdjustmentBalanceOperation's ShortProceeds corrects them.
+// Store CostBasis in account currency with the proceeds and seed both after
+// restart, or a cover with unknown cost halts account P&L. A change applies
+// from the next order and does not re-evaluate open reservations.
 //
 // optional.Some pins or replaces this mode's depth; optional.None clears only
 // this mode's depth. Other modes' depths are unchanged. With no depth left for

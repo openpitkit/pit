@@ -2833,3 +2833,61 @@ def test_nested_market_data_lookup_keeps_the_enclosing_exception() -> None:
     # The lookup raised its own group-resolution failure, not the drop copy's.
     assert len(caught) == 1
     assert "account group callback failed" in str(caught[0])
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cost", [None, "-332"])
+def test_custom_policy_round_trips_proceeds_cost(cost: str | None) -> None:
+    basis = None if cost is None else openpit.param.CashFlow(cost)
+
+    class ProceedsPolicy(FullParityPolicy):
+        def apply_account_adjustment(
+            self,
+            ctx: openpit.AccountAdjustmentContext,
+            account_id: openpit.param.AccountId,
+            adjustment: openpit.AccountAdjustment,
+        ) -> openpit.pretrade.PolicyAccountAdjustmentResult:
+            _ = ctx, account_id
+            assert adjustment.operation.short_proceeds.cost_basis == basis
+            return openpit.pretrade.PolicyAccountAdjustmentResult(
+                account_adjustments=[
+                    openpit.pretrade.AccountOutcomeEntry(
+                        asset="AAPL",
+                        short_proceeds=openpit.pretrade.ShortProceedsOutcome(
+                            currency="EUR",
+                            amount=openpit.pretrade.OutcomeAmount(
+                                delta="100", absolute="100"
+                            ),
+                            cost_basis=basis,
+                        ),
+                    )
+                ],
+            )
+
+    result = (
+        openpit.Engine.builder()
+        .no_sync()
+        .pre_trade(ProceedsPolicy())
+        .build()
+        .apply_account_adjustment(
+            account_id=openpit.param.AccountId.from_int(99224416),
+            adjustments=[
+                openpit.AccountAdjustment(
+                    operation=openpit.account_adjustment.BalanceOperation(
+                        asset=openpit.param.Asset("AAPL"),
+                        short_proceeds=openpit.account_adjustment.ShortProceeds(
+                            currency=openpit.param.Asset("EUR"),
+                            amount=openpit.param.AdjustmentAmount.absolute(
+                                openpit.param.PositionSize("100")
+                            ),
+                            cost_basis=basis,
+                        ),
+                    ),
+                )
+            ],
+        )
+    )
+    assert result.ok
+    proceeds = result.outcomes[0].entry.short_proceeds
+    assert proceeds is not None
+    assert proceeds.cost_basis == basis

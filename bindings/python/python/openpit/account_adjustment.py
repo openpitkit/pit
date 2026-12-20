@@ -39,6 +39,7 @@ from .core import Instrument
 from .param import (
     AdjustmentAmount,
     Asset,
+    CashFlow,
     Leverage,
     Pnl,
     PositionMode,
@@ -133,9 +134,15 @@ class ShortProceeds(_AccountAdjustmentShortProceeds):
     """
 
     # @typing.override
-    def __new__(cls, *, currency: Asset, amount: AdjustmentAmount) -> ShortProceeds:
+    def __new__(
+        cls,
+        *,
+        currency: Asset,
+        amount: AdjustmentAmount,
+        cost_basis: CashFlow | None = None,
+    ) -> ShortProceeds:
         return _AccountAdjustmentShortProceeds.__new__(
-            cls, currency=currency, amount=amount
+            cls, currency=currency, amount=amount, cost_basis=cost_basis
         )
 
     # @typing.override
@@ -152,6 +159,17 @@ class ShortProceeds(_AccountAdjustmentShortProceeds):
         if value.is_delta:
             return AdjustmentAmount.delta(value.as_delta)
         return AdjustmentAmount.absolute(value.as_absolute)
+
+    @property
+    def cost_basis(self) -> CashFlow | None:
+        """Cost in account currency of the whole resulting amount.
+
+        None keeps the cost per unit; from nothing the cost is unknown.
+        Store it with the proceeds: without it, a cover after a restart halts
+        account P&L, unless the proceeds are in account currency: those always
+        cost their own amount, whatever this field states.
+        """
+        return _AccountAdjustmentShortProceeds.cost_basis.__get__(self, type(self))
 
     def __repr__(self) -> str:
         return _AccountAdjustmentShortProceeds.__repr__(self)
@@ -223,7 +241,9 @@ class BalanceOperation(_AccountAdjustmentBalanceOperation):
         )
         if value is None:
             return None
-        return ShortProceeds(currency=value.currency, amount=value.amount)
+        return ShortProceeds(
+            currency=value.currency, amount=value.amount, cost_basis=value.cost_basis
+        )
 
     def __repr__(self) -> str:
         return _AccountAdjustmentBalanceOperation.__repr__(self)

@@ -39,7 +39,9 @@ pub struct PopulatedBalanceOperation {
     /// Realized PnL correction (optional, denominated in the account currency).
     pub realized_pnl: Option<PnlState>,
     /// Correction of the short-sale proceeds held for the slot's open short
-    /// (optional).
+    /// (optional). Its `cost_basis` is in account currency.
+    /// Store it with the proceeds: without it, a cover after a restart halts
+    /// account P&L, unless the proceeds are in account currency.
     pub short_proceeds: Option<AccountAdjustmentShortProceeds>,
 }
 
@@ -327,6 +329,7 @@ mod tests {
             average_entry_price: Some(Price::from_str("1.25").expect("valid")),
             realized_pnl: Some(PnlState::Halted(PnlHaltReason::MissingFx)),
             short_proceeds: Some(AccountAdjustmentShortProceeds {
+                cost_basis: None,
                 currency: Asset::new("EUR").expect("valid"),
                 amount: AdjustmentAmount::Delta(
                     openpit::param::PositionSize::from_str("2.5").expect("valid"),

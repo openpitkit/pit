@@ -203,6 +203,12 @@ pub struct AccountOutcomeEntry {
 /// Short-sale proceeds of one asset's open short in one currency.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShortProceedsOutcome {
+    /// Cost in account currency of the amount held after this operation.
+    /// Absent when unknown or empty. Store it with the proceeds: without it, a
+    /// cover after a restart halts account P&L, unless the proceeds are in
+    /// account currency.
+    pub cost_basis: Option<crate::param::CashFlow>,
+
     /// Currency the proceeds are held in: the settlement asset of the sales
     /// that produced them.
     pub currency: Asset,

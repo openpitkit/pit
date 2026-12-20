@@ -59,7 +59,9 @@ adjustment = openpit.AccountAdjustment(
 ```
 
 Each change of the held proceeds is reported in
-`AccountOutcomeEntry.short_proceeds`.
+`AccountOutcomeEntry.short_proceeds`; store its account-currency `cost_basis`
+with the proceeds and seed both after restart, or a cover with unknown cost
+halts account P&L.
 
 ## Position adjustment
 
