@@ -3944,6 +3944,66 @@ fn run_proceeds_adjustment(
     )
 }
 
+fn reseed_slot(
+    policy: &TestPolicy,
+    account_id: AccountId,
+    asset: Asset,
+    holdings: Holdings,
+    proceeds: &std::collections::BTreeMap<Asset, PositionSize>,
+) {
+    reseed_fields(
+        policy,
+        account_id,
+        asset,
+        holdings.available(),
+        holdings.held(),
+        holdings.incoming(),
+        proceeds,
+    );
+}
+
+fn reseed_fields(
+    policy: &TestPolicy,
+    account_id: AccountId,
+    asset: Asset,
+    available: PositionSize,
+    held: PositionSize,
+    incoming: PositionSize,
+    proceeds: &std::collections::BTreeMap<Asset, PositionSize>,
+) {
+    let mut inner = adj(asset.clone(), Some(AdjustmentAmount::Absolute(available)));
+    inner.held = Some(AdjustmentAmount::Absolute(held));
+    inner.incoming = Some(AdjustmentAmount::Absolute(incoming));
+    let mut currencies = proceeds.iter();
+    let mut mutations = Mutations::new();
+    if let Some((currency, amount)) = currencies.next() {
+        let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
+            inner,
+            short_proceeds: crate::AccountAdjustmentShortProceeds {
+                currency: currency.clone(),
+                amount: AdjustmentAmount::Absolute(*amount),
+            },
+        };
+        run_proceeds_adjustment(policy, account_id, &adjustment, &mut mutations)
+            .expect("snapshot must seed");
+    } else {
+        run_adjustment_result(policy, account_id, &inner, &mut mutations)
+            .expect("snapshot must seed");
+    }
+    for (currency, amount) in currencies {
+        let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
+            inner: adj(asset.clone(), None),
+            short_proceeds: crate::AccountAdjustmentShortProceeds {
+                currency: currency.clone(),
+                amount: AdjustmentAmount::Absolute(*amount),
+            },
+        };
+        run_proceeds_adjustment(policy, account_id, &adjustment, &mut mutations)
+            .expect("snapshot currency must seed");
+    }
+    assert!(!mutations.commit_all().failed());
+}
+
 fn run_report(policy: &TestPolicy, report: &TestReport) -> crate::pretrade::PostTradeResult {
     <TestPolicy as PreTradePolicy<TestOrder, TestReport, TestAdjustment, crate::core::FullSync>>::apply_execution_report(
         policy,
@@ -5399,8 +5459,7 @@ fn adjustment_rollback_overflow_blocks_account_via_engine() {
     // wiring through a directly-triggered rollback: we issue a batch
     // whose second element causes the first's rollback to run, and verify
     // that even when rollback succeeds the engine's blocked-accounts state
-    // remains untouched (the sink is only used on overflow, never on
-    // ordinary rollback paths).
+    // remains untouched when rollback restores the complete adjustment.
     seed_balance_via_engine(&engine, acc, usd.clone(), ps("1000"));
 
     // Two-element batch: first commits a Delta(+10); second fails because
@@ -5458,7 +5517,8 @@ fn adjustment_rollback_overflow_blocks_account_via_engine() {
     // already covered by the hold-rollback test above; here we document
     // the limitation explicitly: the adjustment-rollback closure uses the
     // same `record_rollback_overflow` helper, so an actual overflow on
-    // that path would surface through the same sink. Adding a multi-
+    // that path would surface through the same sink, which also records
+    // short-sale proceeds rollback shortfalls. Adding a multi-
     // threaded reproducer is out of scope for this regression - the
     // single-thread engine API exposes no path to trigger the race.
 }

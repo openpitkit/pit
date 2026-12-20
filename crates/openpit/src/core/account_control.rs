@@ -159,6 +159,14 @@ where
         }
     }
 
+    /// Preserves a rollback shortfall alongside any existing cause.
+    /// Adjustment contexts never defer account operations, so this writes
+    /// directly to the shared registry.
+    pub(crate) fn block_with_details(&self, block: AccountBlock) {
+        self.handle
+            .block_account_with_details(self.account_id, block);
+    }
+
     /// Unblocks the bound account when its cause is the one `provenance`
     /// raised, and does nothing otherwise. See
     /// [`BlockedAccounts::invalidate_provenance`].
@@ -348,6 +356,10 @@ where
         self.inner.block_account(account_id, block);
     }
 
+    pub(crate) fn block_account_with_details(&self, account_id: AccountId, block: AccountBlock) {
+        self.inner.block_account_with_details(account_id, block);
+    }
+
     /// Unblocks `account_id` when its cause is the one `provenance` raised, and
     /// does nothing otherwise. See
     /// [`BlockedAccounts::invalidate_provenance`].
@@ -508,7 +520,8 @@ fn new_unverifiable_block_check_rejects(scope: RejectScope) -> Rejects {
 ///   `unblock_group` once the blocked-group set is empty.
 /// - `accounts`: per-account storage mapping each blocked `AccountId` to the
 ///   `AccountBlock` recorded for it (kill-switch or admin). The first cause for
-///   an account wins until it is unblocked.
+///   an account wins until it is unblocked; a proceeds shortfall from a rolled
+///   back adjustment is appended to that cause's details.
 /// - `blocked_groups`: per-group storage mapping each blocked `AccountGroupId`
 ///   to its admin `AccountBlock`. Group membership is resolved live at check
 ///   time, so this set holds groups, never expanded members.
@@ -682,6 +695,26 @@ where
         let inserted = self.accounts.insert_if_absent(id, || cause);
         self.any_flag.store(true);
         inserted
+    }
+
+    /// Adds a rollback shortfall without replacing the first cause. A merged
+    /// cause no longer belongs to a provisional assertion and cannot be
+    /// withdrawn by its rollback.
+    pub(crate) fn block_account_with_details(&self, id: AccountId, cause: AccountBlock) {
+        let _guard = self.mutation_guard.write_index();
+        self.accounts.upsert(
+            id,
+            || cause.clone(),
+            |stored, inserted| {
+                if !inserted {
+                    stored
+                        .details
+                        .push_str(&format!("; {}: {}", cause.reason, cause.details));
+                    stored.provenance = None;
+                }
+            },
+        );
+        self.any_flag.store(true);
     }
 
     #[cfg(test)]
@@ -1160,6 +1193,51 @@ mod tests {
                 .reason,
             "first"
         );
+    }
+
+    #[test]
+    fn rollback_details_preserve_the_first_cause_and_retire_its_provenance() {
+        for provenance in [None, Some(42)] {
+            let set = new_set();
+            let id = account(1);
+            let first = AccountBlock::new("First", RejectCode::Other, "first", "original")
+                .with_user_data(7)
+                .with_provenance(provenance);
+            set.block_account_with_details(id, first.clone());
+            assert!(set.any_flag.load());
+            assert_eq!(set.account_block(id), Some(first.clone()));
+            assert_eq!(set.account_block(id).unwrap().provenance(), provenance);
+            set.block_account_with_details(
+                id,
+                AccountBlock::new(
+                    "Later",
+                    RejectCode::AccountBlocked,
+                    "shortfall",
+                    "missing 10",
+                ),
+            );
+            set.block_account_with_details(
+                id,
+                AccountBlock::new(
+                    "Later",
+                    RejectCode::AccountBlocked,
+                    "shortfall",
+                    "missing 20",
+                ),
+            );
+            assert!(set.invalidate_provenance(id, 42).is_none());
+            let stored = set.account_block(id).unwrap();
+            assert_eq!(
+                stored,
+                AccountBlock {
+                    details: "original; shortfall: missing 10; shortfall: missing 20".into(),
+                    provenance: None,
+                    ..first
+                }
+            );
+            assert_eq!(stored.provenance(), None);
+            assert!(set.any_flag.load());
+        }
     }
 
     #[test]

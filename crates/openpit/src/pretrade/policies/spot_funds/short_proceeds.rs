@@ -19,8 +19,9 @@
 //!
 //! A sale that takes a position below zero opens a short; its proceeds do not
 //! become spendable cash. They are held per `(account, shorted asset)` and per
-//! proceeds currency, and a buy that covers the short releases them to free
-//! cash in proportion to the covered quantity. The difference between the
+//! proceeds currency. A buy or settlement inflow releases a proportional
+//! share; other inflows empty the bucket when they close the short.
+//! The difference between the
 //! released share and the cover cost is the cover's gain or loss. An instrument
 //! whose underlying is its settlement asset pays in the asset it trades and
 //! holds no proceeds apart.
@@ -66,7 +67,7 @@ pub(super) struct ShortProceedsChange {
     pub(super) absolute: PositionSize,
 }
 
-/// How a fill of the underlying leg touches the held proceeds.
+/// How a movement of the shorted asset's slot touches its held proceeds.
 #[derive(Clone, Copy)]
 pub(super) enum ShortProceedsFill<'a> {
     /// A sale: the part below a flat position adds its proceeds in `currency`.
@@ -75,7 +76,7 @@ pub(super) enum ShortProceedsFill<'a> {
         price: Price,
         currency: &'a Asset,
     },
-    /// A buy: the part within the open short releases a proportional share.
+    /// An inflow: the part within the open short releases a proportional share.
     Cover { quantity: Quantity },
 }
 
@@ -93,8 +94,8 @@ fn net_position(holdings: &Holdings) -> Result<Option<PositionSize>, AdjustmentO
 }
 
 /// Whether a slot holds no short: its net position is not negative.
-pub(super) fn is_not_short(holdings: &Holdings) -> Result<bool, AdjustmentOverflowError> {
-    Ok(net_position(holdings)?.is_none_or(|position| position >= PositionSize::ZERO))
+pub(super) fn is_not_short(holdings: &Holdings) -> bool {
+    holdings.available() >= -holdings.held()
 }
 
 /// The open short of a slot: `max(0, -(available + held))`.
@@ -143,7 +144,7 @@ fn sale_proceeds(
         .max(PositionSize::ZERO))
 }
 
-/// New proceeds amounts after `fill`, given the underlying slot before it.
+/// New proceeds amounts after `fill`, given the shorted asset's slot before it.
 ///
 /// Returns only the currencies the fill changes, each with its new amount.
 fn plan_fill(
@@ -203,24 +204,24 @@ fn plan_fill(
 
 /// Applies new amounts to `proceeds` and returns the changes they make.
 ///
-/// Fails without touching `proceeds` when a delta is not representable.
+/// The caller supplies a scratch copy, discarded if a delta is not
+/// representable.
 fn apply_plan(
     proceeds: &mut ShortProceeds,
     plan: Vec<(Asset, PositionSize)>,
 ) -> Result<Vec<ShortProceedsChange>, AdjustmentOverflowError> {
-    let mut next = proceeds.clone();
     let mut changes = Vec::with_capacity(plan.len());
     for (currency, absolute) in plan {
         let delta = absolute
-            .checked_sub(held_in(&next, &currency))
+            .checked_sub(held_in(proceeds, &currency))
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
         if delta.is_zero() {
             continue;
         }
         if absolute.is_zero() {
-            next.remove(&currency);
+            proceeds.remove(&currency);
         } else {
-            next.insert(currency.clone(), absolute);
+            proceeds.insert(currency.clone(), absolute);
         }
         changes.push(ShortProceedsChange {
             currency,
@@ -228,12 +229,11 @@ fn apply_plan(
             absolute,
         });
     }
-    *proceeds = next;
     Ok(changes)
 }
 
 /// Adds `changes` to an accumulated change list, one entry per currency.
-pub(super) fn merge_changes(
+fn merge_changes(
     accumulated: &mut Vec<ShortProceedsChange>,
     changes: Vec<ShortProceedsChange>,
 ) -> Result<(), AdjustmentOverflowError> {
@@ -269,47 +269,88 @@ where
             .is_some_and(|held| held)
     }
 
-    /// Changes the proceeds held for `key` by a fill of its underlying leg and
-    /// returns the changes.
+    /// Updates a slot's bucket and queues its actual reductions as credits.
     ///
     /// `before` is the slot of `key` before the fill. The caller runs this
     /// from inside that slot's mutation, so the proceeds and the position
     /// change together; the lock order is always holdings first, then
-    /// proceeds. An error leaves the proceeds untouched. A fill that cannot
-    /// change them takes no write lock.
+    /// proceeds. The merged publication and pending credits are checked
+    /// before writing the bucket. An error leaves all three untouched.
     pub(super) fn fill_short_proceeds(
         &self,
         key: super::HoldingsKey,
         before: &Holdings,
-        fill: ShortProceedsFill<'_>,
-    ) -> Result<Vec<ShortProceedsChange>, AdjustmentOverflowError> {
+        after: &Holdings,
+        fill: Option<ShortProceedsFill<'_>>,
+        deltas: &mut super::views::FillCancelDeltas,
+    ) -> Result<(), AdjustmentOverflowError> {
+        if is_not_short(before) && is_not_short(after) {
+            return Ok(());
+        }
+        if fill.is_none() && !is_not_short(after) {
+            return Ok(());
+        }
         let touches = match fill {
-            ShortProceedsFill::Sale {
+            Some(ShortProceedsFill::Sale {
                 quantity, price, ..
-            } => !sale_proceeds(before, quantity, price)?.is_zero(),
-            ShortProceedsFill::Cover { .. } => self.holds_short_proceeds(&key),
+            }) => !sale_proceeds(before, quantity, price)?.is_zero(),
+            Some(ShortProceedsFill::Cover { .. }) | None => self.holds_short_proceeds(&key),
         };
         if !touches {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let key_for_remove = key.clone();
-        let (changes, emptied) = self.short_proceeds.with_mut_or_insert_prune_new_if(
+        let emptied = self.short_proceeds.with_mut_or_insert_prune_new_if(
             key,
             ShortProceeds::new,
             ShortProceeds::is_empty,
             |proceeds, is_new| {
                 // Planned under the write lock, so a concurrent rollback of an
                 // adjustment is never overwritten by a stale plan.
-                let plan = plan_fill(proceeds, before, fill)?;
-                let changes = apply_plan(proceeds, plan)?;
-                Ok((changes, !is_new && proceeds.is_empty()))
+                let plan = if is_not_short(after) {
+                    proceeds
+                        .keys()
+                        .map(|currency| (currency.clone(), PositionSize::ZERO))
+                        .collect()
+                } else if let Some(fill) = fill {
+                    plan_fill(proceeds, before, fill)?
+                } else {
+                    Vec::new()
+                };
+                let mut next = proceeds.clone();
+                let changes = apply_plan(&mut next, plan)?;
+                let mut credits = deltas.pending.clone();
+                for change in &changes {
+                    if change.delta < PositionSize::ZERO {
+                        let credit = credits
+                            .entry(change.currency.clone())
+                            .or_insert(PositionSize::ZERO);
+                        *credit = credit
+                            .checked_sub(change.delta)
+                            .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+                    }
+                }
+                if !changes.is_empty() {
+                    let mut merged = match deltas.short_proceeds.get(&key_for_remove.1) {
+                        Some(accumulated) => accumulated.clone(),
+                        None => Vec::new(),
+                    };
+                    merge_changes(&mut merged, changes)?;
+                    merged.sort_by(|left, right| left.currency.cmp(&right.currency));
+                    deltas
+                        .short_proceeds
+                        .insert(key_for_remove.1.clone(), merged);
+                }
+                *proceeds = next;
+                deltas.pending = credits;
+                Ok(!is_new && proceeds.is_empty())
             },
         )?;
         if emptied {
             self.short_proceeds
                 .remove_if(&key_for_remove, ShortProceeds::is_empty);
         }
-        Ok(changes)
+        Ok(())
     }
 
     /// Applies an account adjustment to the proceeds held for `key`.
@@ -334,7 +375,11 @@ where
                 format!("account adjustment overflow: asset {asset}, field {field}"),
             ))
         };
-        let not_short = || is_not_short(after).map_err(|_| overflow("net position"));
+        let not_short = || {
+            net_position(after)
+                .map(|position| position.is_none_or(|position| position >= PositionSize::ZERO))
+                .map_err(|_| overflow("net position"))
+        };
         let without_short = || {
             Rejects::from(short_proceeds_without_short_reject(
                 Self::NAME,

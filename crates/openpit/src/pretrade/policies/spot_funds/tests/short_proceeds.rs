@@ -135,6 +135,817 @@ fn fill_changes(result: &crate::pretrade::PostTradeResult) -> Vec<(Asset, ShortP
     )
 }
 
+fn movement(
+    policy: &TestPolicy,
+    base: &str,
+    cash: &str,
+    side: Side,
+    quantity: &str,
+    price: &str,
+    rebate: Option<(&str, &str)>,
+) -> crate::pretrade::PostTradeResult {
+    let mut report = make_report(
+        acc(),
+        instr(base, cash),
+        side,
+        Some(Trade {
+            quantity: qty(quantity),
+            price: px(price),
+        }),
+        TradeAmount::Quantity(qty("0")),
+        false,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px(price),
+        )])),
+    );
+    report.fee = rebate.map(|(currency, amount)| money_fee(amount, currency));
+    run_report(policy, &report)
+}
+
+#[test]
+fn a_settlement_close_allows_a_plain_adjustment_and_snapshot_restore() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    movement(&policy, "ETH", "USD", Side::Sell, "1", "2000", None);
+    seed(&policy, acc(), asset("BTC"), "1");
+    let result = movement(&policy, "BTC", "ETH", Side::Sell, "1", "1", None);
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("2000"));
+    let mut mutations = Mutations::new();
+    run_adjustment_result(
+        &policy,
+        acc(),
+        &adj(asset("ETH"), Some(AdjustmentAmount::Absolute(ps("0")))),
+        &mut mutations,
+    )
+    .unwrap();
+    assert!(!mutations.commit_all().failed());
+    let restored = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    for code in ["BTC", "ETH", "USD"] {
+        let entry = &result
+            .account_adjustments
+            .iter()
+            .find(|outcome| outcome.entry.asset == asset(code))
+            .expect("the report moves each asset")
+            .entry;
+        reseed_fields(
+            &restored,
+            acc(),
+            asset(code),
+            entry
+                .balance
+                .expect("each asset has a balance change")
+                .absolute,
+            entry
+                .held
+                .map_or(PositionSize::ZERO, |amount| amount.absolute),
+            entry
+                .incoming
+                .map_or(PositionSize::ZERO, |amount| amount.absolute),
+            &BTreeMap::new(),
+        );
+        assert_eq!(available(&restored, code), available(&policy, code));
+    }
+}
+
+#[test]
+fn settlement_inflow_releases_each_currency_proportionally() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    adjust(
+        &policy,
+        &proceeds_change(
+            "ETH",
+            Some("-1"),
+            "USD",
+            AdjustmentAmount::Absolute(ps("2000")),
+        ),
+    )
+    .unwrap();
+    adjust(
+        &policy,
+        &proceeds_change("ETH", None, "EUR", AdjustmentAmount::Absolute(ps("100"))),
+    )
+    .unwrap();
+    seed(&policy, acc(), asset("BTC"), "2");
+    let first = movement(&policy, "BTC", "ETH", Side::Sell, "1", "0.4", None);
+    assert!(first.account_blocks.is_empty());
+    assert_eq!(
+        held_proceeds(&policy, "ETH"),
+        proceeds(&[("EUR", "60"), ("USD", "1200")])
+    );
+    assert_eq!(available(&policy, "USD"), ps("800"));
+    for outcome in &first.account_adjustments {
+        if outcome.entry.asset == asset("ETH") {
+            assert!(outcome.entry.realized_pnl.is_none());
+            assert!(outcome.entry.average_entry_price.is_none());
+        }
+    }
+    assert_eq!(
+        fill_changes(&first),
+        vec![
+            (asset("ETH"), change("EUR", "-40", "60")),
+            (asset("ETH"), change("USD", "-800", "1200"))
+        ]
+    );
+    movement(&policy, "BTC", "ETH", Side::Sell, "1", "0.7", None);
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("2000"));
+    let mut mutations = Mutations::new();
+    run_adjustment_result(
+        &policy,
+        acc(),
+        &adj(asset("ETH"), Some(AdjustmentAmount::Absolute(ps("0.1")))),
+        &mut mutations,
+    )
+    .unwrap();
+    assert!(!mutations.commit_all().failed());
+    let restored = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    for code in ["BTC", "ETH", "USD", "EUR"] {
+        reseed_slot(
+            &restored,
+            acc(),
+            asset(code),
+            holdings_of(&policy, acc(), &asset(code)).unwrap_or_else(Holdings::zero),
+            &held_proceeds(&policy, code).unwrap_or_default(),
+        );
+        assert_eq!(available(&restored, code), available(&policy, code));
+    }
+}
+
+#[test]
+fn sale_and_closing_rebate_credit_the_sale_proceeds_once() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    seed(&policy, acc(), asset("ETH"), "1");
+    let result = movement(
+        &policy,
+        "ETH",
+        "USD",
+        Side::Sell,
+        "1.001",
+        "2000",
+        Some(("ETH", "-0.001")),
+    );
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("2002"));
+}
+
+#[test]
+fn own_asset_partial_inflow_keeps_the_bucket() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    adjust(
+        &policy,
+        &proceeds_change(
+            "ETH",
+            Some("-2"),
+            "USD",
+            AdjustmentAmount::Absolute(ps("200")),
+        ),
+    )
+    .unwrap();
+    let result = movement(&policy, "ETH", "ETH", Side::Buy, "1", "0.5", None);
+    let total = result
+        .account_adjustments
+        .iter()
+        .filter_map(|outcome| outcome.entry.balance)
+        .fold(PositionSize::ZERO, |sum, amount| {
+            sum.checked_add(amount.delta).unwrap()
+        });
+    assert_eq!(total, ps("0.5"));
+    assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "200")]));
+    movement(&policy, "ETH", "ETH", Side::Buy, "3", "0", None);
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("200"));
+}
+
+fn bucket(policy: &TestPolicy, shorted: &str, position: &str, currency: &str, amount: &str) {
+    adjust(
+        policy,
+        &proceeds_change(
+            shorted,
+            Some(position),
+            currency,
+            AdjustmentAmount::Absolute(ps(amount)),
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn released_cash_checks_its_short_after_the_fee() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "BTC", "-1", "USD", "1000");
+    bucket(&policy, "USD", "-100", "EUR", "90");
+    let result = movement(
+        &policy,
+        "BTC",
+        "USD",
+        Side::Buy,
+        "1",
+        "899",
+        Some(("USD", "2")),
+    );
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(available(&policy, "USD"), ps("-1"));
+    assert_eq!(held_proceeds(&policy, "USD"), proceeds(&[("EUR", "90")]));
+}
+
+#[test]
+fn releases_follow_a_chain_and_mutually_held_currencies() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "BTC", "-1", "ETH", "2");
+    bucket(&policy, "ETH", "-2", "EUR", "3");
+    bucket(&policy, "EUR", "-3", "BTC", "1");
+    let result = movement(&policy, "BTC", "USD", Side::Buy, "1", "0", None);
+    assert!(result.account_blocks.is_empty());
+    for code in ["BTC", "ETH", "EUR"] {
+        assert_eq!(held_proceeds(&policy, code), None);
+    }
+    assert_eq!(available(&policy, "BTC"), ps("1"));
+    let pair = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&pair, "BTC", "-1", "ETH", "1");
+    bucket(&pair, "ETH", "-1", "BTC", "1");
+    let result = movement(&pair, "BTC", "USD", Side::Buy, "1", "0", None);
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(held_proceeds(&pair, "BTC"), None);
+    assert_eq!(held_proceeds(&pair, "ETH"), None);
+    assert_eq!(available(&pair, "BTC"), ps("1"));
+    assert_eq!(available(&pair, "ETH"), ps("0"));
+}
+
+#[test]
+fn settlement_outflow_keeps_proceeds_and_the_return_releases_half() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "2000");
+    movement(&policy, "BTC", "ETH", Side::Buy, "0.05", "20", None);
+    assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "2000")]));
+    movement(&policy, "BTC", "ETH", Side::Sell, "0.05", "20", None);
+    assert_eq!(available(&policy, "ETH"), ps("-1"));
+    assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "1000")]));
+    assert_eq!(available(&policy, "USD"), ps("1000"));
+    movement(&policy, "BTC", "ETH", Side::Buy, "1", "-1", None);
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("2000"));
+    let empty = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    movement(&empty, "BTC", "ETH", Side::Buy, "1", "1", None);
+    assert_eq!(available(&empty, "ETH"), ps("-1"));
+    assert_eq!(held_proceeds(&empty, "ETH"), None);
+    movement(&empty, "BTC", "ETH", Side::Sell, "1", "2", None);
+    assert_eq!(available(&empty, "ETH"), ps("1"));
+    assert_eq!(held_proceeds(&empty, "ETH"), None);
+}
+
+#[test]
+fn a_later_leg_block_does_not_lose_a_release() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    seed(
+        &policy,
+        acc(),
+        asset("BTC"),
+        &rust_decimal::Decimal::MAX.to_string(),
+    );
+    let result = movement(&policy, "BTC", "ETH", Side::Buy, "1", "-1", None);
+    assert!(!result.account_blocks.is_empty());
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("100"));
+    let fee_policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&fee_policy, "ETH", "-1", "USD", "100");
+    seed(
+        &fee_policy,
+        acc(),
+        asset("AAA"),
+        &rust_decimal::Decimal::MIN.to_string(),
+    );
+    let result = movement(
+        &fee_policy,
+        "BTC",
+        "ETH",
+        Side::Buy,
+        "1",
+        "-1",
+        Some(("AAA", "1")),
+    );
+    assert!(result
+        .account_blocks
+        .iter()
+        .any(|block| block.code == RejectCode::ArithmeticOverflow));
+    assert_eq!(held_proceeds(&fee_policy, "ETH"), None);
+    assert_eq!(available(&fee_policy, "USD"), ps("100"));
+}
+
+#[test]
+fn only_the_free_sale_proceeds_cover_the_settlement_short() {
+    for (owned, released) in [("0.05", "2000"), ("0", "0")] {
+        let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+        bucket(&policy, "ETH", "-2", "USD", "4000");
+        seed(&policy, acc(), asset("BTC"), owned);
+        movement(&policy, "BTC", "ETH", Side::Sell, "0.1", "20", None);
+        assert_eq!(available(&policy, "USD"), ps(released));
+        let (position, held) = if owned == "0.05" {
+            ("-0.05", "1")
+        } else {
+            ("-0.1", "2")
+        };
+        assert_eq!(available(&policy, "BTC"), ps(position));
+        assert_eq!(held_proceeds(&policy, "BTC"), proceeds(&[("ETH", held)]));
+    }
+}
+
+#[test]
+fn returned_reservation_is_not_a_settlement_cover() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    let open = order(instr("BTC", "ETH"), Side::Buy, "1", "1");
+    let mut mutations = Mutations::new();
+    pre_trade_check(&policy, &open, &mut mutations).unwrap();
+    assert!(!mutations.commit_all().failed());
+    let report = make_report(
+        acc(),
+        open.instrument,
+        Side::Buy,
+        Some(Trade {
+            quantity: qty("1"),
+            price: px("-0.4"),
+        }),
+        TradeAmount::Quantity(qty("1")),
+        true,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px("1"),
+        )])),
+    );
+    assert!(run_report(&policy, &report).account_blocks.is_empty());
+    assert_eq!(available(&policy, "USD"), ps("40"));
+    assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "60")]));
+}
+
+#[test]
+fn rounded_releases_of_one_currency_are_credited_together() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "A", "-3", "B", "1");
+    reseed_fields(
+        &policy,
+        acc(),
+        asset("B"),
+        ps("-8.5"),
+        ps("7.5"),
+        ps("0"),
+        &BTreeMap::from([(asset("USD"), ps("100"))]),
+    );
+    seed(&policy, acc(), asset("X"), "1");
+    let result = movement(&policy, "X", "A", Side::Sell, "1", "1", Some(("A", "-2")));
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(available(&policy, "B"), ps("-7.5"));
+    let delta = result
+        .account_adjustments
+        .iter()
+        .filter(|entry| entry.entry.asset == asset("B"))
+        .filter_map(|entry| entry.entry.balance)
+        .fold(PositionSize::ZERO, |sum, amount| {
+            sum.checked_add(amount.delta).unwrap()
+        });
+    assert_eq!(delta, ps("1"));
+    assert_eq!(held_proceeds(&policy, "B"), None);
+    assert_eq!(available(&policy, "USD"), ps("100"));
+}
+
+#[test]
+fn rebates_release_only_when_the_short_closes_with_or_without_a_trade() {
+    for with_trade in [false, true] {
+        let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+        bucket(&policy, "ETH", "-1", "USD", "100");
+        for rebate in ["-0.4", "-0.6"] {
+            let result = if with_trade {
+                movement(
+                    &policy,
+                    "X",
+                    "Y",
+                    Side::Buy,
+                    "1",
+                    "0",
+                    Some(("ETH", rebate)),
+                )
+            } else {
+                run_report(
+                    &policy,
+                    &fee_only_report(
+                        acc(),
+                        instr("X", "Y"),
+                        Side::Buy,
+                        "0",
+                        false,
+                        money_fee(rebate, "ETH"),
+                    ),
+                )
+            };
+            assert!(result.account_blocks.is_empty());
+            if rebate == "-0.4" {
+                assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "100")]));
+            }
+        }
+        assert_eq!(held_proceeds(&policy, "ETH"), None);
+        assert_eq!(available(&policy, "USD"), ps("100"));
+    }
+}
+
+#[test]
+fn a_partial_cover_and_a_closing_rebate_release_exactly_once() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    seed(&policy, acc(), asset("BTC"), "1");
+    let result = movement(
+        &policy,
+        "BTC",
+        "ETH",
+        Side::Sell,
+        "1",
+        "0.4",
+        Some(("ETH", "-0.6")),
+    );
+    assert!(result.account_blocks.is_empty());
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("100"));
+    assert_eq!(
+        fill_changes(&result),
+        vec![(asset("ETH"), change("USD", "-100", "0"))]
+    );
+}
+
+#[test]
+fn overflowing_credit_does_not_stop_another_currency() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "AAA", "100");
+    adjust(
+        &policy,
+        &proceeds_change("ETH", None, "USD", AdjustmentAmount::Absolute(ps("50"))),
+    )
+    .unwrap();
+    seed(
+        &policy,
+        acc(),
+        asset("AAA"),
+        &rust_decimal::Decimal::MAX.to_string(),
+    );
+    let result = movement(&policy, "ETH", "BTC", Side::Buy, "1", "0", None);
+    assert!(result
+        .account_blocks
+        .iter()
+        .any(|block| block.code == RejectCode::ArithmeticOverflow));
+    assert_eq!(available(&policy, "USD"), ps("50"));
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+}
+
+#[test]
+fn extreme_short_sign_check_needs_no_representable_sum() {
+    for with_bucket in [false, true] {
+        let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+        let min = rust_decimal::Decimal::MIN.to_string();
+        // Set the extreme fields together through the public adjustment path.
+        let mut inner = adj(asset("ETH"), Some(AdjustmentAmount::Absolute(ps(&min))));
+        inner.held = Some(AdjustmentAmount::Absolute(ps("-2")));
+        let mut mutations = Mutations::new();
+        if with_bucket {
+            let before = holdings_of(&policy, acc(), &asset("ETH"));
+            let error = run_proceeds_adjustment(
+                &policy,
+                acc(),
+                &proceeds_adj(inner, "USD", AdjustmentAmount::Absolute(ps("100"))),
+                &mut mutations,
+            )
+            .unwrap_err();
+            assert!(error.iter().any(|reject| {
+                reject.code == RejectCode::ArithmeticOverflow
+                    && reject.details.contains("field net position")
+            }));
+            assert_eq!(holdings_of(&policy, acc(), &asset("ETH")), before);
+            assert_eq!(held_proceeds(&policy, "ETH"), None);
+        } else {
+            run_adjustment_result(&policy, acc(), &inner, &mut mutations).unwrap();
+        }
+        assert!(!mutations.commit_all().failed());
+        if !with_bucket {
+            let result = run_report(
+                &policy,
+                &fee_only_report(
+                    acc(),
+                    instr("BTC", "ETH"),
+                    Side::Buy,
+                    "0",
+                    false,
+                    money_fee("-1", "ETH"),
+                ),
+            );
+            assert!(result.account_blocks.is_empty());
+            let before = holdings_of(&policy, acc(), &asset("ETH"));
+            let bucket_before = held_proceeds(&policy, "ETH");
+            let result = movement(&policy, "ETH", "USD", Side::Sell, "1", "100", None);
+            assert!(result
+                .account_blocks
+                .iter()
+                .any(|block| block.code == RejectCode::ArithmeticOverflow));
+            assert_eq!(holdings_of(&policy, acc(), &asset("ETH")), before);
+            assert_eq!(held_proceeds(&policy, "ETH"), bucket_before);
+        }
+    }
+}
+
+#[test]
+fn admitted_round_trip_releases_half_of_the_settlement_bucket() {
+    let policy = short_policy(&[("ETH", "2")], SpotFundsLimitMode::Enforce);
+    seed(&policy, acc(), asset("ETH"), "1");
+    let buy = order(instr("BTC", "ETH"), Side::Buy, "0.05", "20");
+    let mut mutations = Mutations::new();
+    pre_trade_check(&policy, &buy, &mut mutations).unwrap();
+    assert!(!mutations.commit_all().failed());
+    trade(
+        &policy,
+        &order(instr("ETH", "USD"), Side::Sell, "2", "2000"),
+    );
+    let report = make_report(
+        acc(),
+        buy.instrument,
+        Side::Buy,
+        Some(Trade {
+            quantity: qty("0.05"),
+            price: px("20"),
+        }),
+        TradeAmount::Quantity(qty("0.05")),
+        true,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px("20"),
+        )])),
+    );
+    assert!(run_report(&policy, &report).account_blocks.is_empty());
+    trade(
+        &policy,
+        &order(instr("BTC", "ETH"), Side::Sell, "0.05", "20"),
+    );
+    assert_eq!(available(&policy, "ETH"), ps("-1"));
+    assert_eq!(available(&policy, "USD"), ps("3000"));
+    assert_eq!(held_proceeds(&policy, "ETH"), proceeds(&[("USD", "1000")]));
+}
+
+#[test]
+fn released_proceeds_are_not_projected_by_the_currency_position_limit() {
+    for settlement_cover in [false, true] {
+        let mut configured = settings(0);
+        configured.set_global_limit_mode(SpotFundsLimitMode::TrackOnly);
+        configured.set_position_limit(acc(), asset("USD"), RuleMode::Reject, Some(qty("10")));
+        let policy = build_policy_from_settings(configured, None);
+        bucket(&policy, "ETH", "-1", "USD", "100");
+        if settlement_cover {
+            seed(&policy, acc(), asset("BTC"), "1");
+            movement(&policy, "BTC", "ETH", Side::Sell, "1", "1", None);
+        } else {
+            movement(&policy, "ETH", "BTC", Side::Buy, "1", "0", None);
+        }
+        assert_eq!(available(&policy, "USD"), ps("100"));
+    }
+}
+
+#[test]
+fn concurrent_sales_and_settlement_covers_keep_exact_proceeds() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    seed(&policy, acc(), asset("BTC"), "64");
+    std::thread::scope(|scope| {
+        for side in [true, false, true, false] {
+            let policy = &policy;
+            scope.spawn(move || {
+                for _ in 0..32 {
+                    let result = if side {
+                        movement(policy, "ETH", "USD", Side::Sell, "1", "100", None)
+                    } else {
+                        movement(policy, "BTC", "ETH", Side::Sell, "1", "1", None)
+                    };
+                    assert!(result.account_blocks.is_empty());
+                }
+            });
+        }
+    });
+    let position = available(&policy, "ETH");
+    let held = held_proceeds(&policy, "ETH")
+        .unwrap_or_default()
+        .get(&asset("USD"))
+        .copied()
+        .unwrap_or(PositionSize::ZERO);
+    assert_eq!(
+        held,
+        PositionSize::new(
+            px("100")
+                .to_decimal()
+                .checked_mul((-position).max(PositionSize::ZERO).to_decimal())
+                .unwrap()
+        )
+    );
+    assert_eq!(
+        available(&policy, "USD").checked_add(held).unwrap(),
+        ps("6500")
+    );
+}
+
+#[test]
+fn concurrent_reverse_pairs_conserve_each_currency() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    seed(&policy, acc(), asset("BTC"), "1000");
+    std::thread::scope(|scope| {
+        for (base, cash) in [("BTC", "ETH"), ("ETH", "BTC")] {
+            let policy = &policy;
+            scope.spawn(move || {
+                for _ in 0..64 {
+                    assert!(movement(policy, base, cash, Side::Sell, "1", "1", None)
+                        .account_blocks
+                        .is_empty());
+                }
+            });
+        }
+    });
+    let mut total = BTreeMap::new();
+    for code in ["BTC", "ETH", "USD"] {
+        total.insert(asset(code), available(&policy, code));
+    }
+    for code in ["BTC", "ETH", "USD"] {
+        if let Some(bucket) = held_proceeds(&policy, code) {
+            assert!(available(&policy, code) < PositionSize::ZERO);
+            for (currency, amount) in bucket {
+                let value = total.entry(currency).or_insert(PositionSize::ZERO);
+                *value = value.checked_add(amount).unwrap();
+            }
+        }
+    }
+    let tolerance = ps("0.000000000000000001");
+    for (currency, initial) in [("BTC", "1000"), ("ETH", "-1"), ("USD", "100")] {
+        assert!(
+            total[&asset(currency)]
+                .checked_sub(ps(initial))
+                .unwrap()
+                .to_decimal()
+                .abs()
+                <= tolerance.to_decimal()
+        );
+    }
+}
+
+#[test]
+fn final_reservation_release_and_credit_both_reach_the_underlying() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "BTC", "2");
+    seed(&policy, acc(), asset("BTC"), "2");
+    let open = order(instr("BTC", "ETH"), Side::Sell, "2", "1");
+    let mut mutations = Mutations::new();
+    pre_trade_check(&policy, &open, &mut mutations).unwrap();
+    assert!(!mutations.commit_all().failed());
+    let report = make_report(
+        acc(),
+        open.instrument,
+        Side::Sell,
+        Some(Trade {
+            quantity: qty("1"),
+            price: px("1"),
+        }),
+        TradeAmount::Quantity(qty("2")),
+        true,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px("1"),
+        )])),
+    );
+    let result = run_report(&policy, &report);
+    assert!(result.account_blocks.is_empty());
+    let delta = result
+        .account_adjustments
+        .iter()
+        .filter(|entry| entry.entry.asset == asset("BTC"))
+        .filter_map(|entry| entry.entry.balance)
+        .fold(PositionSize::ZERO, |total, amount| {
+            total.checked_add(amount.delta).unwrap()
+        });
+    assert_eq!(delta, ps("3"));
+    assert_eq!(available(&policy, "BTC"), ps("3"));
+}
+
+#[test]
+fn published_engine_state_seeds_a_new_engine() {
+    let build = || {
+        let builder =
+            crate::Engine::builder::<TestOrder, TestReport, ProceedsAdjustment>().full_sync();
+        let mut configured = settings(0);
+        configured.set_global_limit_mode(SpotFundsLimitMode::TrackOnly);
+        let policy: TestPolicy = SpotFundsPolicy::new(configured, None, builder.storage_builder());
+        let holdings = policy.holdings.clone();
+        let buckets = policy.short_proceeds.clone();
+        (
+            builder.pre_trade(policy).build().unwrap(),
+            holdings,
+            buckets,
+        )
+    };
+    let (engine, holdings, buckets) = build();
+    engine
+        .apply_account_adjustment(
+            acc(),
+            &[proceeds_adj(
+                adj(asset("BTC"), Some(AdjustmentAmount::Absolute(ps("2")))),
+                "USD",
+                AdjustmentAmount::Absolute(ps("0")),
+            )],
+        )
+        .unwrap();
+    let mut balances = BTreeMap::from([(asset("BTC"), ps("2"))]);
+    let mut proceeds: BTreeMap<Asset, BTreeMap<Asset, PositionSize>> = BTreeMap::new();
+    for (base, cash, side, quantity, price) in [
+        ("ETH", "USD", Side::Sell, "1", "2000"),
+        ("ETH", "EUR", Side::Sell, "1", "1800"),
+        ("BTC", "ETH", Side::Sell, "1", "0.4"),
+    ] {
+        let report = make_report(
+            acc(),
+            instr(base, cash),
+            side,
+            Some(Trade {
+                quantity: qty(quantity),
+                price: px(price),
+            }),
+            TradeAmount::Quantity(qty("0")),
+            false,
+            Some(PreTradeLock::from_entries([(
+                DEFAULT_POLICY_GROUP_ID,
+                px(price),
+            )])),
+        );
+        let result = engine.apply_execution_report(&report);
+        assert!(result.account_blocks.is_empty());
+        for outcome in result.account_adjustments {
+            let entry = outcome.entry;
+            if let Some(balance) = entry.balance {
+                let total = balances
+                    .entry(entry.asset.clone())
+                    .or_insert(PositionSize::ZERO);
+                *total = total.checked_add(balance.delta).unwrap();
+            }
+            if let Some(change) = entry.short_proceeds {
+                let total = proceeds
+                    .entry(entry.asset)
+                    .or_default()
+                    .entry(change.currency)
+                    .or_insert(PositionSize::ZERO);
+                *total = total.checked_add(change.amount.delta).unwrap();
+            }
+        }
+    }
+    let (restored, restored_holdings, restored_buckets) = build();
+    for code in ["BTC", "ETH", "USD", "EUR"] {
+        let key = (acc(), asset(code));
+        let balance = balances.get(&key.1).copied().unwrap_or(PositionSize::ZERO);
+        let mut bucket = proceeds.get(&key.1).cloned().unwrap_or_default();
+        bucket.retain(|_, amount| !amount.is_zero());
+        let currencies = if bucket.is_empty() {
+            BTreeMap::from([(asset("USD"), PositionSize::ZERO)])
+        } else {
+            bucket
+        };
+        let mut first = true;
+        for (currency, amount) in currencies {
+            let mut inner = adj(
+                key.1.clone(),
+                first.then_some(AdjustmentAmount::Absolute(balance)),
+            );
+            if first {
+                inner.held = Some(AdjustmentAmount::Absolute(ps("0")));
+                inner.incoming = Some(AdjustmentAmount::Absolute(ps("0")));
+            }
+            let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
+                inner,
+                short_proceeds: crate::AccountAdjustmentShortProceeds {
+                    currency,
+                    amount: AdjustmentAmount::Absolute(amount),
+                },
+            };
+            restored
+                .apply_account_adjustment(acc(), &[adjustment])
+                .unwrap();
+            first = false;
+        }
+        let values = |h: Holdings| (h.available(), h.held(), h.incoming());
+        assert_eq!(
+            holdings
+                .with(&key, |h| values(*h))
+                .unwrap_or_else(|| values(Holdings::zero())),
+            restored_holdings
+                .with(&key, |h| values(*h))
+                .unwrap_or_else(|| values(Holdings::zero()))
+        );
+        assert_eq!(
+            buckets.with(&key, Clone::clone),
+            restored_buckets.with(&key, Clone::clone)
+        );
+    }
+}
+
 #[test]
 fn proceeds_are_held_until_covered_and_covers_settle_the_difference() {
     let btc_usd = instr("BTC", "USD");
@@ -539,6 +1350,294 @@ fn held_proceeds_refuse_retirement() {
         policy.retire_account_state(acc(), &mut mutations),
         Err(AccountRetirementRefusal::NonZeroState)
     );
+}
+
+fn adjustment_proceeds_rollback_case(
+    initial: Option<&str>,
+    settlement_price: Option<&str>,
+    expected_held: &str,
+    expected_missing: Option<&str>,
+    expected_remaining: Option<&str>,
+    expected_eth: &str,
+) {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    let engine = build_engine_with_spot_funds_policy();
+    let control = crate::core::AccountControl::new(
+        crate::core::AccountBlockHandle::from_inner(engine.inner.blocked_accounts.clone()),
+        acc(),
+    );
+    seed(&policy, acc(), asset("BTC"), "1");
+    seed(&policy, acc(), asset("ETH"), "0");
+    seed(&policy, acc(), asset("USD"), "0");
+    if let Some(initial) = initial {
+        adjust(
+            &policy,
+            &proceeds_change(
+                "ETH",
+                Some("-1"),
+                "USD",
+                AdjustmentAmount::Absolute(ps(initial)),
+            ),
+        )
+        .unwrap();
+    }
+    let mut mutations = Mutations::new();
+    <TestPolicy as PreTradePolicy<TestOrder, TestReport, ProceedsAdjustment, FullSync>>::apply_account_adjustment(
+        &policy,
+        &AccountAdjustmentContext::new_test(control),
+        acc(),
+        &proceeds_change("ETH", Some("-1"), "USD", AdjustmentAmount::Delta(ps("2000"))),
+        &mut mutations,
+    ).unwrap();
+    if let Some(price) = settlement_price {
+        let report = movement(&policy, "BTC", "ETH", Side::Sell, "0.05", price, None);
+        assert!(report.account_blocks.is_empty());
+    }
+    assert_eq!(
+        held_proceeds(&policy, "ETH"),
+        if expected_held == "0" {
+            None
+        } else {
+            proceeds(&[("USD", expected_held)])
+        }
+    );
+    assert!(engine.inner.blocked_accounts.account_block(acc()).is_none());
+    assert!(!mutations.rollback_all().failure().failed());
+    assert_eq!(available(&policy, "ETH"), ps(expected_eth));
+    assert_eq!(
+        held_proceeds(&policy, "ETH"),
+        expected_remaining.map(|amount| BTreeMap::from([(asset("USD"), ps(amount))]))
+    );
+    let cause = engine.inner.blocked_accounts.account_block(acc());
+    if let Some(missing) = expected_missing {
+        let cause = cause.expect("released adjustment proceeds must block the account");
+        assert_eq!(cause.policy, SPOT_FUNDS_POLICY_NAME);
+        assert_eq!(cause.code, RejectCode::AccountBlocked);
+        assert_eq!(
+            cause.reason,
+            "rejected adjustment could not take back released short-sale proceeds"
+        );
+        assert_eq!(
+            cause.details,
+            format!("asset ETH, currency USD, added 2000, held {expected_held}, missing {missing}")
+        );
+        assert!(!format!("{cause:?}").contains(&ACCOUNT.to_string()));
+        let rejects = engine
+            .start_pre_trade(order(instr("BTC", "USD"), Side::Sell, "0", "1"))
+            .expect_err("rollback block must reject orders");
+        assert!(rejects
+            .iter()
+            .any(|reject| reject.code == RejectCode::AccountBlocked));
+    } else {
+        assert!(cause.is_none(), "a complete rollback must not block");
+    }
+}
+
+#[test]
+fn blocking_own_asset_report_publishes_all_bucket_changes() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    bucket(&policy, "ETH", "-1", "USD", "100");
+    bucket(&policy, "ETH", "-1", "EUR", "90");
+    let before = available(&policy, "ETH");
+    let result = movement(
+        &policy,
+        "ETH",
+        "ETH",
+        Side::Buy,
+        "5",
+        "-15845632502852867518708790067",
+        None,
+    );
+    assert!(result
+        .account_blocks
+        .iter()
+        .any(|block| block.code == RejectCode::ArithmeticOverflow));
+    for (code, initial) in [
+        ("ETH", before),
+        ("USD", PositionSize::ZERO),
+        ("EUR", PositionSize::ZERO),
+    ] {
+        let delta = result
+            .account_adjustments
+            .iter()
+            .filter(|outcome| outcome.entry.asset == asset(code))
+            .filter_map(|outcome| outcome.entry.balance)
+            .fold(PositionSize::ZERO, |sum, amount| {
+                sum.checked_add(amount.delta).unwrap()
+            });
+        assert_eq!(
+            delta,
+            available(&policy, code).checked_sub(initial).unwrap()
+        );
+    }
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(
+        fill_changes(&result),
+        vec![
+            (asset("ETH"), change("EUR", "-90", "0")),
+            (asset("ETH"), change("USD", "-100", "0")),
+        ]
+    );
+    let applied = result
+        .account_adjustments
+        .iter()
+        .find(|outcome| outcome.entry.asset == asset("ETH") && outcome.entry.balance.is_some())
+        .unwrap();
+    assert_eq!(
+        applied.entry.short_proceeds,
+        Some(change("EUR", "-90", "0"))
+    );
+    let additional = result
+        .account_adjustments
+        .iter()
+        .find(|outcome| outcome.entry.short_proceeds == Some(change("USD", "-100", "0")))
+        .unwrap();
+    assert!(additional.entry.balance.is_none());
+    assert!(additional.entry.held.is_none());
+    assert!(additional.entry.incoming.is_none());
+    assert!(additional.entry.realized_pnl.is_none());
+    assert!(additional.entry.average_entry_price.is_none());
+}
+
+fn shortfall_with_existing_cause(case: u8) {
+    let policy = build_policy_with_pnl_global_barrier(SpotFundsPnlBoundsBarrier {
+        currency: asset("ETH"),
+        lower_bound: Some(pnl_value("-3")),
+        upper_bound: None,
+        mode: RuleMode::Reject,
+    });
+    let engine = build_engine_with_spot_funds_policy();
+    let control = crate::core::AccountControl::new(
+        crate::core::AccountBlockHandle::from_inner(engine.inner.blocked_accounts.clone()),
+        acc(),
+    );
+    let ctx = AccountAdjustmentContext::new(control.clone(), acc());
+    seed_with_avg(&policy, acc(), asset("BTC"), "1", px("100"));
+    let mut mutations = Mutations::new();
+    if case == 0 {
+        <TestPolicy as PreTradePolicy<TestOrder, TestReport, AccountPnlAdjustment, FullSync>>::apply_account_adjustment(
+            &policy, &ctx, acc(), &account_pnl_adjustment(crate::PnlState::Value(pnl_value("100"))), &mut mutations).unwrap();
+        assert!(!mutations.commit_all().failed());
+        mutations = Mutations::new();
+        <TestPolicy as PreTradePolicy<TestOrder, TestReport, AccountPnlAdjustment, FullSync>>::apply_account_adjustment(
+            &policy, &ctx, acc(), &account_pnl_adjustment(crate::PnlState::Value(Pnl::ZERO)), &mut mutations).unwrap();
+    }
+    for (currency, amount) in [("USD", "2000"), ("EUR", "3000")]
+        .into_iter()
+        .take(if case == 1 { 2 } else { 1 })
+    {
+        <TestPolicy as PreTradePolicy<TestOrder, TestReport, ProceedsAdjustment, FullSync>>::apply_account_adjustment(
+            &policy, &ctx, acc(), &proceeds_change("ETH", Some("-1"), currency, AdjustmentAmount::Delta(ps(amount))), &mut mutations).unwrap();
+    }
+    let report = movement(&policy, "BTC", "ETH", Side::Sell, "0.05", "20", None);
+    if case == 0 {
+        assert_eq!(
+            account_pnl_state_of(&policy, acc()),
+            Some(crate::PnlState::Value(pnl_value("-4.00")))
+        );
+        let block = report
+            .account_blocks
+            .into_iter()
+            .find(|block| block.provenance().is_some())
+            .expect("assertion-owned barrier breach");
+        control.block(block);
+    } else if case == 2 {
+        control.block(
+            crate::pretrade::AccountBlock::new(
+                "Operator",
+                RejectCode::SystemUnavailable,
+                "manual review",
+                "original",
+            )
+            .with_user_data(7),
+        );
+    }
+    <TestPolicy as PreTradePolicy<TestOrder, TestReport, ProceedsAdjustment, FullSync>>::apply_account_adjustment(
+        &policy, &ctx, acc(), &proceeds_change("ETH", None, "USD", AdjustmentAmount::Delta(ps("-1"))), &mut mutations).expect_err("the last batch entry must reject");
+    assert!(!mutations.rollback_all().failure().failed());
+    assert_eq!(held_proceeds(&policy, "ETH"), None);
+    assert_eq!(available(&policy, "USD"), ps("2000"));
+    assert_eq!(available(&policy, "ETH"), ps("1"));
+    assert_eq!(available(&policy, "BTC"), ps("0.95"));
+    if case == 0 {
+        assert_eq!(
+            account_pnl_state_of(&policy, acc()),
+            Some(crate::PnlState::Value(pnl_value("96")))
+        );
+    }
+    let cause = engine
+        .inner
+        .blocked_accounts
+        .account_block(acc())
+        .expect("shortfall must survive rollback");
+    assert!(
+        cause
+            .details
+            .contains("currency USD, added 2000, held 0, missing 2000"),
+        "{}",
+        cause.details
+    );
+    assert_eq!(cause.provenance(), None);
+    if case == 1 {
+        assert!(
+            cause
+                .details
+                .contains("currency EUR, added 3000, held 0, missing 3000"),
+            "{}",
+            cause.details
+        );
+        assert_eq!(available(&policy, "EUR"), ps("3000"));
+    } else if case == 2 {
+        assert_eq!(
+            (
+                cause.policy.as_str(),
+                cause.code,
+                cause.reason.as_str(),
+                cause.user_data
+            ),
+            (
+                "Operator",
+                RejectCode::SystemUnavailable,
+                "manual review",
+                7
+            )
+        );
+    }
+}
+
+#[test]
+fn shortfall_survives_batch_pnl_rollback() {
+    shortfall_with_existing_cause(0);
+}
+
+#[test]
+fn shortfall_preserves_both_missing_amounts() {
+    shortfall_with_existing_cause(1);
+}
+
+#[test]
+fn shortfall_preserves_operator_cause() {
+    shortfall_with_existing_cause(2);
+}
+
+#[test]
+fn adjustment_proceeds_rollback_full_shortfall_blocks_account() {
+    adjustment_proceeds_rollback_case(None, Some("20"), "0", Some("2000"), None, "1");
+}
+
+#[test]
+fn adjustment_proceeds_rollback_partial_shortfall_blocks_account() {
+    adjustment_proceeds_rollback_case(None, Some("5"), "1500.00", Some("500.00"), None, "0.25");
+}
+
+#[test]
+fn adjustment_proceeds_rollback_without_fill_does_not_block() {
+    adjustment_proceeds_rollback_case(None, None, "2000", None, None, "0");
+}
+
+#[test]
+fn adjustment_proceeds_rollback_with_sufficient_remainder_does_not_block() {
+    adjustment_proceeds_rollback_case(Some("2000"), Some("5"), "3000", None, Some("1000"), "-0.75");
 }
 
 proptest! {

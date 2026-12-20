@@ -165,8 +165,12 @@ pub struct AccountOutcomeEntry {
     ///
     /// Proceeds of the part of a sale that takes the position below zero are
     /// held apart from free funds and released to them, in proportion to the
-    /// covered quantity, when a buy covers the short. When one operation
-    /// changes the proceeds in several currencies, the first currency is
+    /// covered quantity, when a buy or a settlement inflow of an instrument
+    /// with distinct assets covers the short. Other inflows, including an
+    /// own-asset trade, release the whole bucket when they close the short.
+    /// The entry belongs to the shorted asset, including settlement, fee and
+    /// released-proceeds currencies. When one operation changes the proceeds
+    /// in several currencies, the first currency in currency order is
     /// reported on this entry and each further currency on an additional
     /// entry for the same asset that carries only this field.
     pub short_proceeds: Option<ShortProceedsOutcome>,

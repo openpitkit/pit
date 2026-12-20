@@ -28,7 +28,6 @@ use proptest::sample::Index;
 use crate::param::RoundingStrategy;
 use crate::pretrade::policies::proptest_config::config;
 
-// Sized for about 3 s per property in a debug build.
 const CASES: u32 = 1280;
 const MAX_OPS: usize = 40;
 // The largest generated order quantity, in hundredths.
@@ -36,11 +35,13 @@ const MAX_QUANTITY: i64 = 5_000;
 
 const ACCOUNTS: [u64; 2] = [99_224_416, 11_223_344];
 const ASSETS: [&str; 3] = ["AAPL", "MSFT", "USD"];
-const INSTRUMENTS: [(&str, &str); 4] = [
+const INSTRUMENTS: [(&str, &str); 6] = [
     ("AAPL", "USD"),
     ("MSFT", "USD"),
     ("AAPL", "MSFT"),
     ("USD", "USD"),
+    ("USD", "AAPL"),
+    ("AAPL", "AAPL"),
 ];
 // Positive prices with terminating inverses, so most quantities derived
 // through them land a projection exactly on its target.
@@ -78,6 +79,14 @@ struct Case {
 
 #[derive(Debug, Clone)]
 enum Op {
+    Adjustment {
+        account_id: AccountId,
+        asset: Asset,
+        currency: Asset,
+        balance: PositionSize,
+        proceeds: PositionSize,
+        absolute: bool,
+    },
     Order {
         account_id: AccountId,
         instrument: Instrument,
@@ -324,6 +333,23 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
             side,
             fee,
         });
+    let adjustment = (
+        subject(),
+        prop::sample::select(ASSETS.to_vec()),
+        -1000i64..=1000,
+        -100i64..=1000,
+        any::<bool>(),
+    )
+        .prop_map(
+            |((account_id, instrument, _), currency, balance, proceeds, absolute)| Op::Adjustment {
+                account_id,
+                asset: instrument.underlying_asset().clone(),
+                currency: asset(currency),
+                balance: ps(&hundredths(balance)),
+                proceeds: ps(&hundredths(proceeds)),
+                absolute,
+            },
+        );
     match profile {
         Profile::ExactExecution => prop_oneof![
             4 => order,
@@ -333,7 +359,17 @@ fn op(profile: Profile, exclusions: &'static [Exclusion]) -> BoxedStrategy<Op> {
             1 => held_across_fill,
         ]
         .boxed(),
-        Profile::Arbitrary | Profile::WithinQuantity => prop_oneof![
+        Profile::Arbitrary => prop_oneof![
+            4 => order,
+            2 => boundary,
+            4 => fill,
+            1 => cancel,
+            1 => held_across_fill,
+            1 => fee_only,
+            2 => adjustment,
+        ]
+        .boxed(),
+        Profile::WithinQuantity => prop_oneof![
             4 => order,
             2 => boundary,
             4 => fill,
@@ -403,6 +439,7 @@ impl Slot {
 type Proceeds = BTreeMap<Asset, PositionSize>;
 
 // One reservation step: the held outflow and incoming inflow of one asset.
+#[derive(Clone)]
 struct Step {
     asset: Asset,
     held: PositionSize,
@@ -429,6 +466,12 @@ struct Admission {
     slots: HashMap<Asset, Slot>,
     order: OpenOrder,
     review: Option<RuleMode>,
+}
+
+#[derive(Default)]
+struct AdmissionAttempt {
+    slots: HashMap<Asset, Slot>,
+    steps: Vec<Step>,
 }
 
 // The settlement a buy holds without the funds gate: the share of its hold
@@ -503,6 +546,8 @@ struct Model {
     slots: HashMap<(AccountId, Asset), Slot>,
     proceeds: HashMap<(AccountId, Asset), Proceeds>,
     open: Vec<OpenOrder>,
+    pending: BTreeMap<(AccountId, Asset), PositionSize>,
+    credited: HashMap<(AccountId, Asset), PositionSize>,
 }
 
 impl Model {
@@ -510,7 +555,11 @@ impl Model {
         self.slots.get(key).copied().unwrap_or(Slot::ZERO)
     }
 
-    fn admit(&self, order: &TestOrder) -> Result<Admission, RejectCode> {
+    fn admit(
+        &self,
+        order: &TestOrder,
+        attempt: &mut AdmissionAttempt,
+    ) -> Result<Admission, RejectCode> {
         let price = order.price.expect("model orders carry a price");
         let steps = order_steps(order.side, &order.instrument, order.trade_amount, price)?;
         // A sale that opens a short with negative free funds is restricted,
@@ -567,24 +616,27 @@ impl Model {
                     .expect("incoming after projection"),
             };
             after.insert(step.asset.clone(), next);
-            let Some(limit) = self.limits.get(&key) else {
-                continue;
-            };
-            let on_asset: Vec<&Step> = steps
-                .iter()
-                .filter(|other| other.asset == step.asset)
-                .collect();
-            if steps[index + 1..]
-                .iter()
-                .all(|later| later.asset != step.asset)
-            {
-                barrier(pre, &on_asset, *limit)?;
-            } else if net(&on_asset) != Ok(PositionSize::ZERO) {
-                // The first of two steps on one asset proves its own write
-                // exact unless the order's net on the asset is zero.
-                exact_sub(pre.available, step.held)?;
-                exact_add(pre.held, step.held)?;
-                exact_add(pre.incoming, step.incoming)?;
+            if let Some(limit) = self.limits.get(&key) {
+                let on_asset: Vec<&Step> = steps
+                    .iter()
+                    .filter(|other| other.asset == step.asset)
+                    .collect();
+                if steps[index + 1..]
+                    .iter()
+                    .all(|later| later.asset != step.asset)
+                {
+                    barrier(pre, &on_asset, *limit)?;
+                } else if net(&on_asset) != Ok(PositionSize::ZERO) {
+                    // The first of two steps on one asset proves its own write
+                    // exact unless the order's net on the asset is zero.
+                    exact_sub(pre.available, step.held)?;
+                    exact_add(pre.held, step.held)?;
+                    exact_add(pre.incoming, step.incoming)?;
+                }
+            }
+            if review != Some(RuleMode::ReviewWithoutHold) {
+                attempt.slots.insert(step.asset.clone(), next);
+                attempt.steps.push(step.clone());
             }
         }
         Ok(Admission {
@@ -635,36 +687,6 @@ impl Model {
         } else {
             PositionSize::ZERO
         };
-        // A cover releases its share of every currency held for the short.
-        let mut released = Vec::new();
-        if distinct && order.side == Side::Buy {
-            let short = before.short();
-            let cover = filled.min(short);
-            if !cover.is_zero() {
-                let held = self.proceeds.entry(shorted.clone()).or_default();
-                for (currency, amount) in held.iter_mut() {
-                    let share = if cover == short {
-                        *amount
-                    } else {
-                        PositionSize::new(
-                            amount
-                                .to_decimal()
-                                .checked_mul(cover.to_decimal())
-                                .and_then(|value| value.checked_div(short.to_decimal()))
-                                .expect("released share"),
-                        )
-                        .min(*amount)
-                    };
-                    let remaining = amount.checked_sub(share).expect("remaining proceeds");
-                    // Free cash takes exactly what the proceeds lost, which
-                    // differs from the share when the remainder rounds.
-                    let delta = remaining.checked_sub(*amount).expect("proceeds delta");
-                    *amount = remaining;
-                    released.push((currency.clone(), -delta));
-                }
-                held.retain(|_, amount| !amount.is_zero());
-            }
-        }
         if !held_proceeds.is_zero() {
             let held = self.proceeds.entry(shorted.clone()).or_default();
             let amount = held.entry(settlement.clone()).or_insert(PositionSize::ZERO);
@@ -696,13 +718,91 @@ impl Model {
                 steps
             }
         };
-        self.settle(order, steps, base_flow, cash_flow);
-        for (currency, amount) in released {
-            let slot = self
-                .slots
-                .entry((order.account_id, currency))
-                .or_insert(Slot::ZERO);
-            slot.available = slot.available.checked_add(amount).expect("released");
+        let flows = match order.side {
+            Side::Buy => [cash_flow, base_flow],
+            Side::Sell => [base_flow, cash_flow],
+        };
+        for (leg, flow) in steps.into_iter().zip(flows) {
+            let key = (order.account_id, leg.asset.clone());
+            let before = self.slot(&key);
+            self.settle_one(order.account_id, leg, flow);
+            let cover = if distinct && flow > PositionSize::ZERO {
+                Some(flow)
+            } else {
+                None
+            };
+            self.release_bucket(&key, before, cover);
+        }
+    }
+
+    fn release_bucket(
+        &mut self,
+        key: &(AccountId, Asset),
+        before: Slot,
+        cover: Option<PositionSize>,
+    ) {
+        let after = self.slot(key);
+        let short = before.short();
+        let flat = after.available >= -after.held;
+        let Some(bucket) = self.proceeds.get_mut(key) else {
+            return;
+        };
+        for (currency, amount) in bucket.iter_mut() {
+            let share = if flat {
+                *amount
+            } else if let Some(cover) = cover.filter(|_| !short.is_zero()) {
+                let cover = cover.min(short);
+                if cover == short {
+                    *amount
+                } else {
+                    PositionSize::new(
+                        amount
+                            .to_decimal()
+                            .checked_mul(cover.to_decimal())
+                            .and_then(|value| value.checked_div(short.to_decimal()))
+                            .expect("share"),
+                    )
+                    .min(*amount)
+                }
+            } else {
+                PositionSize::ZERO
+            };
+            let remaining = amount.checked_sub(share).expect("remainder");
+            let reduction = amount.checked_sub(remaining).expect("actual reduction");
+            *amount = remaining;
+            if !reduction.is_zero() {
+                let credit = self
+                    .pending
+                    .entry((key.0, currency.clone()))
+                    .or_insert(PositionSize::ZERO);
+                *credit = credit.checked_add(reduction).expect("pending credit");
+            }
+        }
+        bucket.retain(|_, amount| !amount.is_zero());
+        if bucket.is_empty() {
+            self.proceeds.remove(key);
+        }
+    }
+
+    fn credits(&mut self) {
+        while let Some((key, amount)) = self.pending.pop_first() {
+            let before = self.slot(&key);
+            let mut after = before;
+            after.available = after
+                .available
+                .checked_add(amount)
+                .expect("credited proceeds");
+            let actual = after
+                .available
+                .checked_sub(before.available)
+                .expect("credit delta");
+            let credited = self
+                .credited
+                .entry(key.clone())
+                .or_insert(PositionSize::ZERO);
+            *credited = credited.checked_add(actual).expect("credited total");
+            self.slots.insert(key.clone(), after);
+            self.release_bucket(&key, before, None);
         }
     }
 
@@ -737,10 +837,30 @@ impl Model {
     // value before that step when negative, zero otherwise. `before` holds
     // the slots as they were before the order.
     fn roll_back_hold(&mut self, order: &OpenOrder, before: &HashMap<Asset, Slot>) {
-        let steps = order.steps(order.amount);
+        self.roll_back_steps(order.account_id, &order.steps(order.amount), before);
+    }
+
+    fn roll_back_attempt(&mut self, account_id: AccountId, attempt: AdmissionAttempt) {
+        let before: HashMap<_, _> = attempt
+            .slots
+            .keys()
+            .map(|asset| (asset.clone(), self.slot(&(account_id, asset.clone()))))
+            .collect();
+        for (asset, slot) in attempt.slots {
+            self.slots.insert((account_id, asset), slot);
+        }
+        self.roll_back_steps(account_id, &attempt.steps, &before);
+    }
+
+    fn roll_back_steps(
+        &mut self,
+        account_id: AccountId,
+        steps: &[Step],
+        before: &HashMap<Asset, Slot>,
+    ) {
         let mut current = before.clone();
         let mut floors = Vec::new();
-        for step in &steps {
+        for step in steps {
             if step.held.is_zero() && step.incoming.is_zero() {
                 continue;
             }
@@ -756,7 +876,7 @@ impl Model {
         for (step, held_floor, incoming_floor) in floors.into_iter().rev() {
             let slot = self
                 .slots
-                .entry((order.account_id, step.asset.clone()))
+                .entry((account_id, step.asset.clone()))
                 .or_insert(Slot::ZERO);
             let above = |field: PositionSize, floor: PositionSize| {
                 field
@@ -785,23 +905,30 @@ impl Model {
             Side::Sell => [base, cash],
         };
         for (leg, flow) in steps.into_iter().zip(flows) {
-            let asset = leg.asset;
-            let slot = self
-                .slots
-                .entry((order.account_id, asset.clone()))
-                .or_insert(Slot::ZERO);
-            let consumed = leg.held.min(slot.held.max(PositionSize::ZERO));
-            let drained = leg.incoming.min(slot.incoming.max(PositionSize::ZERO));
-            let credit = consumed.checked_add(flow).expect("available credit");
-            slot.held = slot.held.checked_sub(consumed).expect("held");
-            slot.available = slot.available.checked_add(credit).expect("available");
-            slot.incoming = slot.incoming.checked_sub(drained).expect("incoming");
+            self.settle_one(order.account_id, leg, flow);
         }
+    }
+
+    fn settle_one(&mut self, account_id: AccountId, leg: Step, flow: PositionSize) {
+        let slot = self
+            .slots
+            .entry((account_id, leg.asset))
+            .or_insert(Slot::ZERO);
+        let consumed = leg.held.min(slot.held.max(PositionSize::ZERO));
+        let drained = leg.incoming.min(slot.incoming.max(PositionSize::ZERO));
+        slot.held = slot.held.checked_sub(consumed).expect("held");
+        slot.available = slot
+            .available
+            .checked_add(consumed.checked_add(flow).expect("credit"))
+            .expect("available");
+        slot.incoming = slot.incoming.checked_sub(drained).expect("incoming");
     }
 
     // A positive fee amount is a charge and a negative one a rebate, so the
     // slot moves by the fee's outflow, never touching held.
     fn fee(&mut self, account_id: AccountId, fee: &MonetaryAmount) {
+        let key = (account_id, fee.currency.clone());
+        let before = self.slot(&key);
         let slot = self
             .slots
             .entry((account_id, fee.currency.clone()))
@@ -810,6 +937,7 @@ impl Model {
             .available
             .checked_add(fee.amount.to_position_size())
             .expect("available after fee");
+        self.release_bucket(&key, before, None);
     }
 }
 
@@ -983,6 +1111,9 @@ struct Runner {
     policy: TestPolicy,
     model: Model,
     exclusions: &'static [Exclusion],
+    ledger: HashMap<(AccountId, Asset), Slot>,
+    ledger_proceeds: HashMap<(AccountId, Asset), Proceeds>,
+    rounded_legs: std::collections::HashSet<(AccountId, Asset)>,
 }
 
 impl Runner {
@@ -1015,12 +1146,17 @@ impl Runner {
         }
         Self {
             policy,
+            ledger: slots.clone(),
+            ledger_proceeds: HashMap::new(),
+            rounded_legs: std::collections::HashSet::new(),
             model: Model {
                 mode: case.mode,
                 limits,
                 slots,
                 proceeds: HashMap::new(),
                 open: Vec::new(),
+                pending: BTreeMap::new(),
+                credited: HashMap::new(),
             },
             exclusions: case.exclusions,
         }
@@ -1028,6 +1164,68 @@ impl Runner {
 
     fn run(&mut self, op: &Op, step: usize) -> Result<(), TestCaseError> {
         match op {
+            Op::Adjustment {
+                account_id,
+                asset,
+                currency,
+                balance,
+                proceeds,
+                absolute,
+            } => {
+                let key = (*account_id, asset.clone());
+                let mut after = self.model.slot(&key);
+                after.available = if *absolute {
+                    *balance
+                } else {
+                    after.available.checked_add(*balance).unwrap()
+                };
+                let mut bucket = self.model.proceeds.get(&key).cloned().unwrap_or_default();
+                let current = bucket.get(currency).copied().unwrap_or(PositionSize::ZERO);
+                let next = if *absolute {
+                    *proceeds
+                } else {
+                    current.checked_add(*proceeds).unwrap()
+                };
+                if next.is_zero() {
+                    bucket.remove(currency);
+                } else {
+                    bucket.insert(currency.clone(), next);
+                }
+                let valid = next >= PositionSize::ZERO
+                    && (bucket.is_empty() || after.available < -after.held);
+                let amount = |value| {
+                    if *absolute {
+                        AdjustmentAmount::Absolute(value)
+                    } else {
+                        AdjustmentAmount::Delta(value)
+                    }
+                };
+                let adjustment = crate::WithAccountAdjustmentBalanceShortProceeds {
+                    inner: adj(asset.clone(), Some(amount(*balance))),
+                    short_proceeds: crate::AccountAdjustmentShortProceeds {
+                        currency: currency.clone(),
+                        amount: amount(*proceeds),
+                    },
+                };
+                let mut mutations = Mutations::new();
+                let result =
+                    run_proceeds_adjustment(&self.policy, *account_id, &adjustment, &mut mutations);
+                prop_assert_eq!(result.is_ok(), valid, "adjustment verdict at step {}", step);
+                if valid {
+                    for entry in &result.as_ref().unwrap().account_adjustments {
+                        self.record(*account_id, entry, false);
+                    }
+                    prop_assert!(!mutations.commit_all().failed());
+                    self.model.slots.insert(key.clone(), after);
+                    if bucket.is_empty() {
+                        self.model.proceeds.remove(&key);
+                    } else {
+                        self.model.proceeds.insert(key, bucket);
+                    }
+                } else {
+                    prop_assert!(!mutations.rollback_all().callback_failed());
+                }
+            }
             Op::Order {
                 amount: TradeAmount::Volume(volume),
                 price,
@@ -1128,6 +1326,7 @@ impl Runner {
                 );
                 self.report(&report, step)?;
                 self.model.fee(*account_id, fee);
+                self.model.credits();
             }
         }
         self.assert_matches_model(step)
@@ -1194,7 +1393,8 @@ impl Runner {
                 step
             ),
         }
-        let admission = self.model.admit(order);
+        let mut attempt = AdmissionAttempt::default();
+        let admission = self.model.admit(order, &mut attempt);
         let (actual, result) = match &real {
             Ok(result) => (Ok(()), Some(result.clone())),
             Err(rejects) => actual_entries(rejects.clone()),
@@ -1207,7 +1407,9 @@ impl Runner {
             step
         );
         if let Ok(admission) = &admission {
-            let real = result.expect("an admitted order must carry its policy output");
+            let real = result
+                .as_ref()
+                .expect("an admitted order must carry its policy output");
             prop_assert_eq!(
                 real.lock_prices.as_slice(),
                 &[admission.order.lock],
@@ -1224,12 +1426,18 @@ impl Runner {
                     step
                 );
                 self.model.commit(admission);
+                for entry in &result.as_ref().unwrap().account_adjustments {
+                    self.record(order.account_id, entry, false);
+                }
             }
-            Ok(_) | Err(_) => prop_assert!(
-                !mutations.rollback_all().callback_failed(),
-                "rollback failed at step {}",
-                step
-            ),
+            Ok(_) | Err(_) => {
+                prop_assert!(
+                    !mutations.rollback_all().callback_failed(),
+                    "rollback failed at step {}",
+                    step
+                );
+                self.model.roll_back_attempt(order.account_id, attempt);
+            }
         }
         Ok(())
     }
@@ -1371,6 +1579,7 @@ impl Runner {
         } else {
             self.model.open[index].filled = true;
         }
+        self.model.credits();
         self.assert_isolation(&open, step)
     }
 
@@ -1387,7 +1596,8 @@ impl Runner {
     ) -> Result<(), TestCaseError> {
         let mut mutations = Mutations::new();
         let real = pre_trade_full(&self.policy, order, &mut mutations);
-        let admission = match self.model.admit(order) {
+        let mut attempt = AdmissionAttempt::default();
+        let admission = match self.model.admit(order, &mut attempt) {
             Ok(admission)
                 if real.is_ok() && admission.review.is_none() && !self.model.open.is_empty() =>
             {
@@ -1399,6 +1609,7 @@ impl Runner {
                     "rollback failed at step {}",
                     step
                 );
+                self.model.roll_back_attempt(order.account_id, attempt);
                 return Ok(());
             }
         };
@@ -1416,13 +1627,53 @@ impl Runner {
                 .insert((order.account_id, asset.clone()), *slot);
         }
         let index = fill.index(self.model.open.len());
+        let held_entries = real.as_ref().unwrap().account_adjustments.clone();
+        for entry in &held_entries {
+            self.record(order.account_id, entry, false);
+        }
         self.fill(index, quantity, TradePrice::AtLock, None, true, step)?;
+        let mut temporary = BTreeMap::new();
+        for entry in &held_entries {
+            let amounts = temporary
+                .entry(entry.asset.clone())
+                .or_insert((PositionSize::ZERO, PositionSize::ZERO));
+            if let Some(amount) = entry.held {
+                amounts.0 = amounts.0.checked_add(amount.delta).unwrap();
+            }
+            if let Some(amount) = entry.incoming {
+                amounts.1 = amounts.1.checked_add(amount.delta).unwrap();
+            }
+        }
+        let consumed_temporary_hold = temporary.iter().any(|(asset, (held, incoming))| {
+            let slot = self.holdings(&(order.account_id, asset.clone()));
+            *held > slot.held().max(PositionSize::ZERO)
+                || *incoming > slot.incoming().max(PositionSize::ZERO)
+        });
         prop_assert!(
             !mutations.rollback_all().callback_failed(),
             "rollback failed at step {}",
             step
         );
         self.model.roll_back_hold(&admission.order, &before);
+        for entry in &held_entries {
+            self.record(order.account_id, entry, true);
+        }
+        // The inverse entries above are already counted. Only this temporary
+        // order's slots need reconciliation when the fill consumed its hold.
+        if consumed_temporary_hold {
+            for asset in temporary.keys() {
+                let key = (order.account_id, asset.clone());
+                let holdings = self.holdings(&key);
+                self.ledger.insert(
+                    key,
+                    Slot {
+                        available: holdings.available(),
+                        held: holdings.held(),
+                        incoming: holdings.incoming(),
+                    },
+                );
+            }
+        }
         Ok(())
     }
 
@@ -1461,8 +1712,72 @@ impl Runner {
         Ok(())
     }
 
-    fn report(&self, report: &TestReport, step: usize) -> Result<(), TestCaseError> {
-        let blocks = report_blocks(&self.policy, report);
+    fn report(&mut self, report: &TestReport, step: usize) -> Result<(), TestCaseError> {
+        let before: HashMap<_, _> = universe()
+            .map(|key| {
+                let holdings = self.holdings(&key);
+                (key, holdings)
+            })
+            .collect();
+        let result = <TestPolicy as PreTradePolicy<
+            TestOrder,
+            TestReport,
+            TestAdjustment,
+            FullSync,
+        >>::apply_execution_report(
+            &self.policy, &post_trade_ctx(report), report
+        );
+        let mut published = BTreeMap::new();
+        if let Some(result) = &result {
+            for outcome in &result.account_adjustments {
+                if let Some(balance) = outcome.entry.balance {
+                    let total = published
+                        .entry(outcome.entry.asset.clone())
+                        .or_insert(PositionSize::ZERO);
+                    *total = total.checked_add(balance.delta).unwrap();
+                }
+            }
+        }
+        let tolerance = ps("0.000000000000000001");
+        for key in universe().filter(|key| key.0 == report.account_id) {
+            let delta = published.get(&key.1).copied().unwrap_or(PositionSize::ZERO);
+            let old = before[&key].available();
+            let new = self.holdings(&key).available();
+            let expected = old.checked_add(delta).unwrap();
+            prop_assert!(
+                expected.checked_sub(new).unwrap().to_decimal().abs() <= tolerance.to_decimal(),
+                "published balance {} + {} versus stored {} for {:?} at step {}",
+                old,
+                delta,
+                new,
+                key,
+                step
+            );
+            // Existing legs publish a nominal delta even when adding it to
+            // the slot rounds. Bucket and exact model checks still run.
+            if old.checked_add(delta) == Ok(new) && new.checked_sub(old) != Ok(delta) {
+                self.rounded_legs.insert(key);
+            }
+        }
+        let Some(result) = result else {
+            return Ok(());
+        };
+        for outcome in &result.account_adjustments {
+            self.record(report.account_id, &outcome.entry, false);
+            if let Some(change) = &outcome.entry.short_proceeds {
+                let actual = self
+                    .policy
+                    .short_proceeds
+                    .with(
+                        &(report.account_id, outcome.entry.asset.clone()),
+                        |bucket| bucket.get(&change.currency).copied(),
+                    )
+                    .flatten()
+                    .unwrap_or(PositionSize::ZERO);
+                prop_assert_eq!(change.amount.absolute, actual);
+            }
+        }
+        let blocks = result.account_blocks;
         prop_assert!(
             blocks.is_empty(),
             "account blocks {:?} at step {}",
@@ -1478,11 +1793,42 @@ impl Runner {
             .collect()
     }
 
+    fn record(&mut self, account_id: AccountId, entry: &crate::AccountOutcomeEntry, reverse: bool) {
+        let key = (account_id, entry.asset.clone());
+        let slot = self.ledger.entry(key.clone()).or_insert(Slot::ZERO);
+        let delta =
+            |amount: crate::OutcomeAmount| if reverse { -amount.delta } else { amount.delta };
+        if let Some(amount) = entry.balance {
+            slot.available = slot.available.checked_add(delta(amount)).unwrap();
+        }
+        if let Some(amount) = entry.held {
+            slot.held = slot.held.checked_add(delta(amount)).unwrap();
+        }
+        if let Some(amount) = entry.incoming {
+            slot.incoming = slot.incoming.checked_add(delta(amount)).unwrap();
+        }
+        if let Some(change) = &entry.short_proceeds {
+            let bucket = self.ledger_proceeds.entry(key.clone()).or_default();
+            let value = bucket
+                .entry(change.currency.clone())
+                .or_insert(PositionSize::ZERO);
+            *value = value.checked_add(delta(change.amount)).unwrap();
+            if value.is_zero() {
+                bucket.remove(&change.currency);
+            }
+            if bucket.is_empty() {
+                self.ledger_proceeds.remove(&key);
+            }
+        }
+    }
+
     fn holdings(&self, key: &(AccountId, Asset)) -> Holdings {
         holdings_of(&self.policy, key.0, &key.1).unwrap_or_else(Holdings::zero)
     }
 
     fn assert_matches_model(&self, step: usize) -> Result<(), TestCaseError> {
+        let restored = build_policy(None, None);
+        let host_restored = build_policy(None, None);
         for key in universe() {
             let holdings = self.holdings(&key);
             let actual = Slot {
@@ -1506,6 +1852,60 @@ impl Runner {
                 key.1,
                 step
             );
+            let bucket = self.model.proceeds.get(&key).cloned().unwrap_or_default();
+            if !self.rounded_legs.contains(&key) {
+                let host = self.ledger.get(&key).copied().unwrap_or(Slot::ZERO);
+                let host_bucket = self.ledger_proceeds.get(&key).cloned().unwrap_or_default();
+                let tolerance = ps("0.000000000000000001");
+                for (observed, expected) in [
+                    (host.available, actual.available),
+                    (host.held, actual.held),
+                    (host.incoming, actual.incoming),
+                ] {
+                    prop_assert!(
+                        observed.checked_sub(expected).unwrap().to_decimal().abs()
+                            <= tolerance.to_decimal(),
+                        "host ledger {:?} versus {:?} for {:?} at {}",
+                        host,
+                        actual,
+                        key,
+                        step
+                    );
+                }
+                prop_assert_eq!(host.available < -host.held, actual.available < -actual.held);
+                prop_assert_eq!(host_bucket.is_empty(), bucket.is_empty());
+                for currency in ASSETS.map(asset) {
+                    let observed = host_bucket
+                        .get(&currency)
+                        .copied()
+                        .unwrap_or(PositionSize::ZERO);
+                    let expected = bucket.get(&currency).copied().unwrap_or(PositionSize::ZERO);
+                    prop_assert!(
+                        observed.checked_sub(expected).unwrap().to_decimal().abs()
+                            <= tolerance.to_decimal()
+                    );
+                }
+                reseed_fields(
+                    &host_restored,
+                    key.0,
+                    key.1.clone(),
+                    host.available,
+                    host.held,
+                    host.incoming,
+                    &host_bucket,
+                );
+            }
+            prop_assert!(bucket.is_empty() || actual.available < -actual.held);
+            reseed_slot(&restored, key.0, key.1.clone(), holdings, &bucket);
+            let seeded = holdings_of(&restored, key.0, &key.1).unwrap_or_else(Holdings::zero);
+            prop_assert_eq!(
+                (seeded.available(), seeded.held(), seeded.incoming()),
+                (actual.available, actual.held, actual.incoming)
+            );
+            prop_assert_eq!(
+                restored.short_proceeds.with(&key, Clone::clone),
+                self.model.proceeds.get(&key).cloned()
+            );
         }
         Ok(())
     }
@@ -1521,7 +1921,17 @@ impl Runner {
                 .checked_add(holdings.held())
                 .expect("owned position");
             prop_assert!(
-                -*limit <= owned && owned <= *limit,
+                -*limit <= owned
+                    && owned
+                        <= limit
+                            .checked_add(
+                                self.model
+                                    .credited
+                                    .get(&key)
+                                    .copied()
+                                    .unwrap_or(PositionSize::ZERO)
+                            )
+                            .expect("limit with unprojected credits"),
                 "account {} asset {} owns {} beyond limit {} after step {}",
                 key.0,
                 key.1,
@@ -1533,8 +1943,8 @@ impl Runner {
         Ok(())
     }
 
-    // No operation here is an account adjustment, so no fill, over-fill or
-    // release may leave a reservation field negative.
+    // Generated adjustments change no reservations, so their nonnegative
+    // invariant still applies after every operation.
     fn assert_reservations_non_negative(&self, step: usize) -> Result<(), TestCaseError> {
         for key in universe() {
             let holdings = self.holdings(&key);
@@ -1575,6 +1985,31 @@ fn sequences_match_the_model(case: &Case) -> Result<(), TestCaseError> {
         runner.assert_reservations_non_negative(step)?;
     }
     Ok(())
+}
+
+#[test]
+fn rolled_back_reservations_preserve_the_models_decimal_rounding() {
+    for rejected in [false, true] {
+        let mut slots = [(PositionSize::ZERO, None); 6];
+        slots[0].0 = ps("-0.0815254237288135593220338983");
+        if rejected {
+            slots[2].1 = Some(qty("0"));
+        }
+        let case = Case {
+            mode: SpotFundsLimitMode::TrackOnly,
+            slots,
+            ops: vec![Op::Order {
+                account_id: account(ACCOUNTS[0]),
+                instrument: instr("USD", "AAPL"),
+                side: Side::Buy,
+                amount: TradeAmount::Quantity(qty("0.34")),
+                price: px("23.07"),
+                commit: rejected,
+            }],
+            exclusions: &[Exclusion::InexactQuantities],
+        };
+        sequences_match_the_model(&case).unwrap();
+    }
 }
 
 fn positions_stay_within_limits(case: &Case) -> Result<(), TestCaseError> {
@@ -1622,7 +2057,7 @@ fn already_held_reruns_match_released_model(case: &Case) -> Result<(), TestCaseE
             };
             let mut released = runner.model.clone();
             released.unadmit(open);
-            let admission = released.admit(&order.inner);
+            let admission = released.admit(&order.inner, &mut AdmissionAttempt::default());
             for confirmed in [true, false] {
                 order.review.confirmed = confirmed;
                 // A confirmed rerun resolves fund reviews as TrackOnly, so it

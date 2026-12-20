@@ -463,6 +463,10 @@ where
     /// time, so a concurrent fill is not overwritten. Held proceeds are never
     /// negative: when a concurrent cover already released part of what the
     /// adjustment added, the rollback takes back only what is still held.
+    /// A shortfall blocks an unblocked account with
+    /// [`RejectCode::AccountBlocked`] or appends its reason and details to the
+    /// existing cause, preserving its code and identity. The details name the
+    /// asset, currency, added, held and missing amounts for reconciliation.
     pub(super) fn register_short_proceeds_rollback(
         &self,
         mutations: &mut Mutations,
@@ -492,6 +496,20 @@ where
                         });
                         return held.is_empty();
                     };
+                    if rolled_back < PositionSize::ZERO {
+                        if let Some(ctrl) = &account_control {
+                            let block = AccountBlock::new(
+                                SPOT_FUNDS_POLICY_NAME,
+                                RejectCode::AccountBlocked,
+                                "rejected adjustment could not take back released short-sale proceeds",
+                                format!(
+                                    "asset {}, currency {}, added {}, held {current}, missing {}",
+                                    key_for_remove.1, change.currency, change.delta, -rolled_back,
+                                ),
+                            );
+                            ctrl.block_with_details(block);
+                        }
+                    }
                     let rolled_back = rolled_back.max(PositionSize::ZERO);
                     if rolled_back.is_zero() {
                         held.remove(&change.currency);

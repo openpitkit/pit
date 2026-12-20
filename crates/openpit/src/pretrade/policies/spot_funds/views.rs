@@ -129,12 +129,15 @@ impl LegDelta {
 /// entries. `other` collects the assets outside the instrument that the report
 /// moves: a fee currency, or a currency of short-sale proceeds a cover
 /// releases. `short_proceeds` collects the changes of the proceeds held for the
-/// underlying asset's open short, one entry per currency.
+/// shorted assets, one entry per currency. `pending` holds credits separately
+/// from the published net changes.
 pub(super) struct FillCancelDeltas {
     pub(super) underlying: LegDelta,
     pub(super) settlement: LegDelta,
-    pub(super) other: Vec<(Asset, LegDelta)>,
-    pub(super) short_proceeds: Vec<super::short_proceeds::ShortProceedsChange>,
+    pub(super) other: std::collections::BTreeMap<Asset, LegDelta>,
+    pub(super) short_proceeds:
+        std::collections::BTreeMap<Asset, Vec<super::short_proceeds::ShortProceedsChange>>,
+    pub(super) pending: std::collections::BTreeMap<Asset, PositionSize>,
 }
 
 impl FillCancelDeltas {
@@ -142,8 +145,9 @@ impl FillCancelDeltas {
         Self {
             underlying: LegDelta::new(),
             settlement: LegDelta::new(),
-            other: Vec::new(),
-            short_proceeds: Vec::new(),
+            other: std::collections::BTreeMap::new(),
+            short_proceeds: std::collections::BTreeMap::new(),
+            pending: std::collections::BTreeMap::new(),
         }
     }
 
@@ -167,13 +171,8 @@ impl FillCancelDeltas {
         if asset == settlement_asset {
             return &mut self.settlement;
         }
-        let index = match self.other.iter().position(|(other, _)| other == asset) {
-            Some(index) => index,
-            None => {
-                self.other.push((asset.clone(), LegDelta::new()));
-                self.other.len() - 1
-            }
-        };
-        &mut self.other[index].1
+        self.other
+            .entry(asset.clone())
+            .or_insert_with(LegDelta::new)
     }
 }
