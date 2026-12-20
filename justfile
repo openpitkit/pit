@@ -17,6 +17,9 @@
 
 # Workspace build and test shortcuts.
 
+# Parallel recipes need the dependency waiting of just 1.47.1, and [macos] on an
+# assignment needs 1.56.0.
+set minimum-version := '1.56.0'
 set windows-shell := ["cmd.exe", "/c"]
 set dotenv-load
 set dotenv-path := ".github/ci-versions.env"
@@ -269,7 +272,6 @@ check-go-full: _ensure-python-env fmt-go gen-api-c check-go-dry-full
 check-go-dry-debug: lint-go test-go-debug test-go-race
 
 # Lint and test Go in release mode (non-mutating).
-[parallel]
 check-go-dry-release: lint-go test-go-release
 
 # Lint and test Go in debug and release modes (non-mutating).
@@ -372,8 +374,8 @@ lint-go: check-golangci-lint
     cd bindings/go && go vet -all ./... > /dev/null
     cd bindings/go && golangci-lint run --timeout=5m ./...
     gofmt -l examples/go | (! grep .)
-    just _go-examples debug go vet -all ./...
-    just _go-examples debug golangci-lint run --timeout=5m ./...
+    {{ bootstrap_python }} {{ just_helper }} go-examples debug go vet -all ./...
+    {{ bootstrap_python }} {{ just_helper }} go-examples debug golangci-lint run --timeout=5m ./...
 [windows]
 lint-go: check-golangci-lint _ensure-python-env
     {{ python_path }} {{ just_helper }} check-gofmt bindings/go
@@ -409,10 +411,10 @@ check-semgrep: _ensure-python-env
     {{ semgrep_path }} --test --config checks/semgrep/text-style.yml --metrics=off --disable-version-check checks/semgrep/tests/comment-width.c
     {{ semgrep_path }} --test --config checks/semgrep/text-style.yml --metrics=off --disable-version-check checks/semgrep/tests/comment-width.js
     {{ semgrep_path }} --test --config checks/semgrep/text-style.yml --metrics=off --disable-version-check checks/semgrep/tests/comment-width.ts
-
-# Lint JS (type-check, eslint, prettier --check).
     {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.py
     {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.cpp
+
+# Lint JS (type-check, eslint, prettier --check).
 lint-js: build-js
     cd bindings/js && npm run typecheck
     cd bindings/js && npm run lint
@@ -623,17 +625,13 @@ run-examples-python-table-repeat-release test_file="examples/tables/spot/coverag
     {{ binding_python_path }} {{ just_helper }} run-python-spot-table "{{ test_file }}" --min-duration "{{ dur }}"
 
 # Full Go test suite (debug).
-test-go-debug:
-    just _go debug go test ./...
-    just _go-examples debug go test ./...
+test-go-debug: (_go-in "debug" "bindings/go" "go test ./...") (_go-examples "debug" "go test ./...")
 
 # Full Go debug test suite including race instrumentation.
 test-go-debug-suite: test-go-debug test-go-race
 
 # Full Go test suite (release runtime).
-test-go-release:
-    just _go release go test ./...
-    just _go-examples release go test ./...
+test-go-release: (_go-in "release" "bindings/go" "go test ./...") (_go-examples "release" "go test ./...")
 
 # Full Go test suite (debug and release runtime, plus race instrumentation).
 test-go-full: test-go-debug test-go-release test-go-race
@@ -675,9 +673,7 @@ check-js: check-js-dry-debug
 
 # Go race test suite. Race instrumentation is debug-only.
 [unix]
-test-go-race:
-    just _go debug go test -race ./...
-    just _go-examples debug go test -race ./...
+test-go-race: (_go-in "debug" "bindings/go" "go test -race ./...") (_go-examples "debug" "go test -race ./...")
 [windows]
 test-go-race:
     @echo Skipping Go race tests on Windows: Go ThreadSanitizer is not compatible with the LLVM/MSVC CGo toolchain.
@@ -688,8 +684,7 @@ test-go-cov:
     just _go debug go test -coverprofile=coverage.out -coverpkg=./... ./...
     cd bindings/go && go tool cover -func=coverage.out | grep -v '100.0%'
 [windows]
-test-go-cov: _ensure-python-env
-    {{ python_path }} {{ just_helper }} go-in debug bindings/go go test -coverprofile=coverage.out -coverpkg=./... ./...
+test-go-cov: (_go-in "debug" "bindings/go" "go test -coverprofile=coverage.out -coverpkg=./... ./...")
     {{ python_path }} {{ just_helper }} go-cover-summary
 
 # Run workspace Go examples from examples/go against local sources (debug).
@@ -709,7 +704,7 @@ run-examples-go-release:
 run-examples-go-table-debug test_file="examples/tables/spot/coverage.md":
     just _go-in debug examples/go/spot_table go run . -table $(pwd)/{{ test_file }}
 [windows]
-run-examples-go-table-debug test_file="examples/tables/spot/coverage.md":
+run-examples-go-table-debug test_file="examples/tables/spot/coverage.md": (_build-ffi "debug")
     just _go-embed-runtime debug
     {{ python_path }} {{ just_helper }} go-in debug "examples/go/spot_table" go run . -table "%CD%\{{ test_file }}"
 
@@ -718,7 +713,7 @@ run-examples-go-table-debug test_file="examples/tables/spot/coverage.md":
 run-examples-go-table-release test_file="examples/tables/spot/coverage.md":
     just _go-in release examples/go/spot_table go run . -table $(pwd)/{{ test_file }}
 [windows]
-run-examples-go-table-release test_file="examples/tables/spot/coverage.md":
+run-examples-go-table-release test_file="examples/tables/spot/coverage.md": (_build-ffi "release")
     just _go-embed-runtime release
     {{ python_path }} {{ just_helper }} go-in release "examples/go/spot_table" go run . -table "%CD%\{{ test_file }}"
 
@@ -727,7 +722,7 @@ run-examples-go-table-release test_file="examples/tables/spot/coverage.md":
 run-examples-go-table-repeat-debug test_file="examples/tables/spot/coverage.md" dur="3m":
     just _go-in debug examples/go/spot_table go run . -table $(pwd)/{{ test_file }} -min-duration {{ dur }}
 [windows]
-run-examples-go-table-repeat-debug test_file="examples/tables/spot/coverage.md" dur="3m":
+run-examples-go-table-repeat-debug test_file="examples/tables/spot/coverage.md" dur="3m": (_build-ffi "debug")
     just _go-embed-runtime debug
     {{ python_path }} {{ just_helper }} go-in debug "examples/go/spot_table" go run . -table "%CD%\{{ test_file }}" -min-duration {{ dur }}
 
@@ -736,7 +731,7 @@ run-examples-go-table-repeat-debug test_file="examples/tables/spot/coverage.md" 
 run-examples-go-table-repeat-release test_file="examples/tables/spot/coverage.md" dur="3m":
     just _go-in release examples/go/spot_table go run . -table $(pwd)/{{ test_file }} -min-duration {{ dur }}
 [windows]
-run-examples-go-table-repeat-release test_file="examples/tables/spot/coverage.md" dur="3m":
+run-examples-go-table-repeat-release test_file="examples/tables/spot/coverage.md" dur="3m": (_build-ffi "release")
     just _go-embed-runtime release
     {{ python_path }} {{ just_helper }} go-in release "examples/go/spot_table" go run . -table "%CD%\{{ test_file }}" -min-duration {{ dur }}
 
@@ -750,20 +745,16 @@ test-c-examples: _ensure-python-env
     {{ python_path }} {{ just_helper }} compile-c-readme-examples
 
 # Configure and build the C++ binding against the debug FFI runtime.
-build-cpp-debug:
-    just _build-cpp debug
+build-cpp-debug: (_build-cpp "debug")
 
 # Configure and build the C++ binding against the release FFI runtime.
-build-cpp-release:
-    just _build-cpp release
+build-cpp-release: (_build-cpp "release")
 
 # Configure and build the C++ examples against the debug FFI runtime.
-build-examples-cpp-debug:
-    just _build-examples-cpp debug
+build-examples-cpp-debug: (_build-examples-cpp "debug")
 
 # Configure and build the C++ examples against the release FFI runtime.
-build-examples-cpp-release:
-    just _build-examples-cpp release
+build-examples-cpp-release: (_build-examples-cpp "release")
 
 # Run the C++ binding tests via ctest (debug).
 [unix]
@@ -1061,7 +1052,10 @@ check-third-party-licenses: (gen-third-party-licenses "target/THIRD-PARTY-LICENS
       exit 1
     fi
 
-# Build FFI in the requested mode.
+# Build FFI in the requested mode. The build replaces the runtime library, so a
+# recipe that links, loads or copies it takes this one as a prior dependency:
+# one just invocation then builds each mode once, before every such recipe.
+# A nested `just _build-ffi` replaces the library under a concurrent reader.
 [unix]
 _build-ffi mode:
     #!/usr/bin/env bash
@@ -1086,7 +1080,7 @@ _build-ffi mode: _ensure-python-env
 
 # Configure and build the C++ binding in the requested mode.
 [unix]
-_build-cpp mode:
+_build-cpp mode: (_build-ffi mode)
     #!/usr/bin/env bash
     set -euo pipefail
     profile="{{ mode }}"
@@ -1095,7 +1089,6 @@ _build-cpp mode:
       release) config=Release ;;
       *) echo "unsupported build mode: $profile" >&2; exit 1 ;;
     esac
-    just _build-ffi "$profile"
     case "$(uname -s)" in
       Darwin) lib="$(pwd)/target/${profile}/libopenpit_ffi.dylib" ;;
       Linux)  lib="$(pwd)/target/${profile}/libopenpit_ffi.so" ;;
@@ -1118,13 +1111,12 @@ _build-cpp mode:
     cmake -S bindings/cpp -B "bindings/cpp/build-${profile}" "${cmake_args[@]}"
     cmake --build "bindings/cpp/build-${profile}" --config "$config"
 [windows]
-_build-cpp mode:
-    just _build-ffi {{ mode }}
+_build-cpp mode: (_build-ffi mode)
     {{ python_path }} {{ just_helper }} build-cpp binding {{ mode }}
 
 # Configure and build the C++ examples in the requested mode.
 [unix]
-_build-examples-cpp mode:
+_build-examples-cpp mode: (_build-ffi mode)
     #!/usr/bin/env bash
     set -euo pipefail
     profile="{{ mode }}"
@@ -1133,7 +1125,6 @@ _build-examples-cpp mode:
       release) config=Release ;;
       *) echo "unsupported build mode: $profile" >&2; exit 1 ;;
     esac
-    just _build-ffi "$profile"
     case "$(uname -s)" in
       Darwin) lib="$(pwd)/target/${profile}/libopenpit_ffi.dylib" ;;
       Linux)  lib="$(pwd)/target/${profile}/libopenpit_ffi.so" ;;
@@ -1150,8 +1141,7 @@ _build-examples-cpp mode:
     cmake -S examples/cpp -B "examples/cpp/build-${profile}" "${cmake_args[@]}"
     cmake --build "examples/cpp/build-${profile}" --config "$config"
 [windows]
-_build-examples-cpp mode:
-    just _build-ffi {{ mode }}
+_build-examples-cpp mode: (_build-ffi mode)
     {{ python_path }} {{ just_helper }} build-cpp examples {{ mode }}
 
 # Run a Go command in the bindings/go module with FFI runtime path configured.
@@ -1160,12 +1150,12 @@ _go mode +args:
 
 # Run a Go command in every examples/go module, with the FFI runtime configured.
 [unix]
-_go-examples mode +args:
+_go-examples mode +args: (_build-ffi mode)
     #!/usr/bin/env bash
     set -euo pipefail
     profile="{{ mode }}"
     case "$profile" in debug|release) ;; *) echo "unsupported build mode: $profile" >&2; exit 1 ;; esac
-    just _go-embed-runtime "$profile"
+    just _go-embed-runtime {{ mode }}
     case "$(uname -s)" in
       Darwin) lib="$(pwd)/target/${profile}/libopenpit_ffi.dylib" ;;
       Linux)  lib="$(pwd)/target/${profile}/libopenpit_ffi.so" ;;
@@ -1178,18 +1168,19 @@ _go-examples mode +args:
       ( cd "$d" && {{ args }} )
     done
 [windows]
-_go-examples mode +args: _ensure-python-env
+_go-examples mode +args: (_build-ffi mode) _ensure-python-env
     just _go-embed-runtime {{ mode }}
     {{ python_path }} {{ just_helper }} go-examples {{ mode }} {{ args }}
 
-# Place the freshly built FFI runtime into the Go embed tree.
+# Copy the FFI runtime its caller had built into the Go embed tree. Callers run
+# this in the body, right before their Go command: just runs a dependency once
+# per mode, so debug, release, debug would leave release for the last one.
 [unix]
 _go-embed-runtime mode:
     #!/usr/bin/env bash
     set -euo pipefail
     profile="{{ mode }}"
     case "$profile" in debug|release) ;; *) echo "unsupported build mode: $profile" >&2; exit 1 ;; esac
-    just _build-ffi "$profile"
     os="$(uname -s)"; arch="$(uname -m)"
     case "$arch" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; esac
     case "$os" in
@@ -1200,17 +1191,16 @@ _go-embed-runtime mode:
     cp "target/${profile}/$lib" "bindings/go/internal/runtime/$plat/$lib"
 [windows]
 _go-embed-runtime mode: _ensure-python-env
-    just _build-ffi {{ mode }}
     {{ python_path }} {{ just_helper }} go-embed-runtime {{ mode }}
 
 # Run a Go command in a workspace-level subdirectory with FFI runtime path configured.
 [unix]
-_go-in mode dir +args:
+_go-in mode dir +args: (_build-ffi mode)
     #!/usr/bin/env bash
     set -euo pipefail
     profile="{{ mode }}"
     case "$profile" in debug|release) ;; *) echo "unsupported build mode: $profile" >&2; exit 1 ;; esac
-    just _go-embed-runtime "$profile"
+    just _go-embed-runtime {{ mode }}
     case "$(uname -s)" in
       Darwin) lib="$(pwd)/target/${profile}/libopenpit_ffi.dylib" ;;
       Linux)  lib="$(pwd)/target/${profile}/libopenpit_ffi.so" ;;
@@ -1218,6 +1208,6 @@ _go-in mode dir +args:
     esac
     ( cd "{{ dir }}" && OPENPIT_RUNTIME_LIBRARY_PATH="$lib" {{ args }} )
 [windows]
-_go-in mode dir +args: _ensure-python-env
+_go-in mode dir +args: (_build-ffi mode) _ensure-python-env
     just _go-embed-runtime {{ mode }}
     {{ python_path }} {{ just_helper }} go-in {{ mode }} "{{ dir }}" {{ args }}

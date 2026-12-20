@@ -210,7 +210,8 @@ compatibility policy from `1.0` onward.
 - [doxygen](https://www.doxygen.nl/download.html) and
   [Graphviz](https://graphviz.org/download/) if you generate the C++ reference
   docs
-- Optional: [Just](https://just.systems/) if you use recipe shortcuts
+- Optional: [Just 1.56.0 or newer](https://just.systems/) if you use recipe
+  shortcuts
 
 ```bash
 python3 -m venv .venv
@@ -433,7 +434,8 @@ npm test
 - [Doxygen](https://www.doxygen.nl/download.html) and
   [Graphviz](https://graphviz.org/download/) if you generate the C++ reference
   docs
-- Optional: [Just](https://just.systems/) if you use recipe shortcuts
+- Optional: [Just 1.56.0 or newer](https://just.systems/) if you use recipe
+  shortcuts
 
 Set up the Rust target:
 
