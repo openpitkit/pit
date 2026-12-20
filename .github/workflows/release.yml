@@ -190,13 +190,11 @@ jobs:
             cargo publish -p openpit --locked --token "${CRATES_IO_TOKEN}"
           fi
 
-  publish-wheels:
-    name: Publish wheels (${{ matrix.name }})
+  build-wheels:
+    name: Build wheels (${{ matrix.name }})
     needs:
+      - verify
       - verify-tag
-      # Keep publication serialized until the managed vcpkg deployment is
-      # proven in production; then make this dependency parallel again.
-      - publish-vcpkg-registry
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -344,21 +342,62 @@ jobs:
         run: just --justfile "$JUSTFILE" check-wheel "$WHEEL_PATH"
 
       - name: Upload wheel artifact
-        if: ${{ needs.verify-tag.outputs.release_mode == 'dry-run' }}
         uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.name }}
           path: ${{ env.WHEEL_PATH }}
           if-no-files-found: error
-          retention-days: 1
 
-      - name: Publish wheel
+  publish-wheels:
+    name: Publish wheels
+    needs:
+      - build-wheels
+      - verify-tag
+      # Keep publication serialized until the managed vcpkg deployment is
+      # proven in production; then make this dependency parallel again.
+      - publish-vcpkg-registry
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Load CI versions
+        uses: ./.github/actions/load-ci-versions
+        with:
+          required: CI_PYTHON
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.CI_PYTHON }}
+
+      - name: Install twine
+        shell: bash
+        run: python -m pip install twine
+
+      - name: Download wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish wheels
         shell: bash
         env:
           PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
           RELEASE_MODE: ${{ needs.verify-tag.outputs.release_mode }}
         run: |
           set -euo pipefail
+          # One wheel per build-wheels matrix entry. The download passes with
+          # whatever artifacts are left, so a missing one is caught here.
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if (( ${#wheels[@]} != 6 )); then
+            echo "::error::Expected 6 wheels, found ${#wheels[@]}: ${wheels[*]}"
+            exit 1
+          fi
+          twine check "${wheels[@]}"
           if [[ "${RELEASE_MODE}" == "dry-run" ]]; then
             echo "Skipping TestPyPI wheel upload in dry-run mode"
           else
@@ -367,7 +406,7 @@ jobs:
               exit 1
             fi
             TWINE_USERNAME=__token__ TWINE_PASSWORD="${PYPI_TOKEN}" \
-              twine upload --skip-existing --non-interactive "${WHEEL_PATH}"
+              twine upload --skip-existing --non-interactive "${wheels[@]}"
           fi
 
   publish-sdist:
@@ -795,6 +834,11 @@ jobs:
     name: Publish OpenPit vcpkg registry port
     needs:
       - build-runtime-artifacts
+      # The first package goes out here. Every macOS build ends before it, so
+      # a release that gets no macOS runner stops before any package is out.
+      # Once publication is parallel again, each publisher needs these builds
+      # itself.
+      - build-wheels
       - verify
       - verify-tag
     runs-on: ubuntu-22.04
