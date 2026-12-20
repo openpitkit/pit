@@ -1,0 +1,119 @@
+# Copyright The Pit Project Owners. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Please see https://openpit.dev and the OWNERS file for details.
+
+# Upper bounds on measured wall-clock time in tests.
+#
+# Wall time includes every pause the scheduler gives the process, so on a loaded
+# machine the bound fails while the code under test is correct. Lower bounds and
+# deadline loops do not have this problem and are not reported. Neither is a
+# literal span taken from the clock: `now() - 1s` is a time point in the past.
+# Symbolic propagation resolves a variable to the clock difference it holds.
+rules:
+  - id: wall-clock-upper-bound-python
+    message: >-
+      A test must not put an upper bound on measured wall-clock time: a loaded
+      machine breaks it. Bound the CPU time of the work (time.thread_time), or
+      wait for the event and let the test timeout report a hang.
+    severity: ERROR
+    languages: [python]
+    options:
+      symbolic_propagation: true
+    paths:
+      include:
+        - "**/test/**"
+        - "**/tests/**"
+        - "test_*.py"
+        - "*_test.py"
+      exclude: [/checks/semgrep/tests/**]
+    patterns:
+      - pattern-either:
+          - pattern-inside: assert $CONDITION
+          - pattern-inside: assert $CONDITION, $MESSAGE
+      # A negated upper bound is a lower bound.
+      - pattern-not-inside: not $NEGATED
+      - pattern-either:
+          - pattern: time.$CLOCK() - $START < $BOUND
+          - pattern: time.$CLOCK() - $START <= $BOUND
+          - pattern: $BOUND > time.$CLOCK() - $START
+          - pattern: $BOUND >= time.$CLOCK() - $START
+          # A chained comparison is a syntax node of its own.
+          - pattern: $LOW < time.$CLOCK() - $START < $BOUND
+          - pattern: $LOW < time.$CLOCK() - $START <= $BOUND
+          - pattern: $LOW <= time.$CLOCK() - $START < $BOUND
+          - pattern: $LOW <= time.$CLOCK() - $START <= $BOUND
+          - pattern: $BOUND > time.$CLOCK() - $START > $LOW
+          - pattern: $BOUND > time.$CLOCK() - $START >= $LOW
+          - pattern: $BOUND >= time.$CLOCK() - $START > $LOW
+          - pattern: $BOUND >= time.$CLOCK() - $START >= $LOW
+      - metavariable-regex:
+          metavariable: $CLOCK
+          regex: ^(monotonic|perf_counter|time)(_ns)?$
+      # Arithmetic over numbers alone, such as 24 * 60 * 60, is a literal span.
+      - metavariable-regex:
+          metavariable: $START
+          regex: ^(?!\.?\d[\d\s._e*+/()-]*$)
+
+  - id: wall-clock-upper-bound-cpp
+    message: >-
+      A test must not put an upper bound on measured wall-clock time: a loaded
+      machine breaks it. Wait for the event and let the ctest TIMEOUT report a
+      hang.
+    severity: ERROR
+    # Use the regex engine: the pinned C++ parser rejects a whole file over a
+    # range-for with a structured binding, and a cpp rule reports nothing in it.
+    languages: [regex]
+    paths:
+      include:
+        - "**/test/**/*.[ch]pp"
+        - "**/tests/**/*.[ch]pp"
+        - "*_test.cpp"
+      exclude: [/checks/semgrep/tests/**]
+    # The variable form stays in the block of the assignment and ends at the
+    # next assignment. It reports the first bound on each measured value. Tokens
+    # and loops are atomic: a comment that gave characters back would be read as
+    # code, and past its backtracking limit the engine drops the whole file.
+    pattern-regex: |
+      (?x)
+      (?(DEFINE)
+        (?<inert>(?>
+          //[^\r\n]*+ | /\*(?s:.*?)\*/
+          | "(?:\\.|[^"\\])*+" | '(?:\\.[^']*+|[^'\\])'
+        ))
+        (?<code>(?>(?&inert) | \w++ | [^{}"/] | /(?![/*])))
+        (?<block>\{(?:(?!(?&end))(?&code) | (?&block))*+\})
+        (?<parens>\((?:[^()]|(?&parens))*+\))
+        (?<limit>(?:[^(),;]|(?&parens))++)
+        (?<span>
+          \.?\d[\w.']*+
+          | (?:\w+::)*+(?:(?:nano|micro|milli)?seconds|minutes|hours|days|weeks
+            |duration(?:\s*<[^;(){}]*>)?)\s*(?:(?&parens)|\{[^{}]*\})
+        )
+        (?<difference>[\w:]+::now\(\)(?:\s*-\s*(?&span))*+\s*-)
+        (?<bound>
+          \b(?:EXPECT|ASSERT)_
+          (?:L[TE]\([\s(]*\k<name>[\s)]*, | G[TE]\((?&limit),[\s(]*\k<name>\s*\))
+        )
+        (?<end>\b(?<![.>:])\k<name>\s*(?:=(?!=)|\{) | (?&bound))
+      )
+      (?&inert)(*SKIP)(*F)
+      |
+      \b(?:EXPECT|ASSERT)_
+      (?:L[TE]\([\s(]*(?&difference) | G[TE]\((?&limit),[\s(]*(?&difference))
+      |
+      \b(?<![.>:])(?<name>\w+)\s*[={][\s(]*(?&difference)[^;]*+;
+      (?:(?!(?&end))(?&code) | (?&block) | \{)*+
+      \K(?&bound)

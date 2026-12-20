@@ -1,6 +1,6 @@
 import operator
 from decimal import Decimal, localcontext
-from time import monotonic
+from time import thread_time
 
 import openpit
 import pytest
@@ -275,7 +275,7 @@ def test_param_decimal_exponents_are_exact(
 ) -> None:
     constructor = getattr(openpit.param, type_name)
     decimal = Decimal(value)
-    started = monotonic()
+    started = thread_time()
     if entry_point == "constructor":
         result = constructor(decimal)
     elif entry_point == "from_decimal":
@@ -284,7 +284,7 @@ def test_param_decimal_exponents_are_exact(
         result = constructor.from_decimal_rounded(decimal, 7, "down")
     assert str(result) == expected
     if value in ("0E+1000000000", "0E+999999999999999999"):
-        assert monotonic() - started < 1
+        assert thread_time() - started < 1
 
 
 @pytest.mark.unit
@@ -353,7 +353,7 @@ def test_param_decimal_subclass_cannot_hide_wider_scale(entry_point: str) -> Non
 def test_param_decimal_inputs_reject_invalid_representation(value: str) -> None:
     decimal = Decimal(value)
     quantity = openpit.param.Quantity
-    started = monotonic()
+    started = thread_time()
     for construct in (
         quantity,
         quantity.from_decimal,
@@ -364,7 +364,7 @@ def test_param_decimal_inputs_reject_invalid_representation(value: str) -> None:
         assert error.value.code == openpit.param.ParamErrorCode.INVALID_FORMAT
         assert str(decimal) in str(error.value)
     if value == "1E+1000000000":
-        assert monotonic() - started < 1
+        assert thread_time() - started < 1
 
 
 @pytest.mark.unit
@@ -425,12 +425,12 @@ def test_implicit_numeric_input_never_uses_an_arbitrary_float_hook() -> None:
 )
 def test_param_huge_decimal_rejection_is_bounded(value: str) -> None:
     decimal = Decimal(value)
-    started = monotonic()
+    started = thread_time()
     with pytest.raises(openpit.param.ParamError, match="invalid format") as error:
         openpit.param.Quantity(decimal)
     assert len(str(error.value)) < 200
     assert value[:64] + "..." in str(error.value)
-    assert monotonic() - started < 1
+    assert thread_time() - started < 1
 
 
 @pytest.mark.unit

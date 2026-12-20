@@ -411,6 +411,8 @@ check-semgrep: _ensure-python-env
     {{ semgrep_path }} --test --config checks/semgrep/text-style.yml --metrics=off --disable-version-check checks/semgrep/tests/comment-width.ts
 
 # Lint JS (type-check, eslint, prettier --check).
+    {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.py
+    {{ semgrep_path }} --test --config checks/semgrep/wall-clock-bounds.yml --metrics=off --disable-version-check checks/semgrep/tests/wall-clock-bounds.cpp
 lint-js: build-js
     cd bindings/js && npm run typecheck
     cd bindings/js && npm run lint

@@ -137,6 +137,20 @@ void SetWorkEventTimes(gen::Stream &stream,
   }
 }
 
+// Runs a stream that holds one order with a negative price and quantity, and
+// checks that this order failed the run: any other submitter failure has the
+// same prefix.
+void ExpectNegativeOrderFailsRun(const gen::Stream &stream,
+                                 const driver::Config &cfg) {
+  try {
+    (void)driver::Run(stream, cfg);
+    FAIL() << "expected submitter worker failure";
+  } catch (const std::runtime_error &error) {
+    EXPECT_STREQ(error.what(), "driver: submitter worker: value must be "
+                               "non-negative for Quantity");
+  }
+}
+
 // The Phase-3 / Phase-4 integration gate: a moderate stream through the REAL
 // asyncengine, asserting the per-op oracle agrees, submission is open-loop, the
 // windows are populated, inner metrics fire, the overhead probe ran, and the
@@ -352,13 +366,7 @@ TEST(Driver, SubmitterWorkerFailurePropagatesCleanly) {
   dcfg.finalizers = 4;
   dcfg.overheadProbes = 0;
 
-  try {
-    (void)driver::Run(*stream, dcfg);
-    FAIL() << "expected submitter worker failure";
-  } catch (const std::runtime_error &error) {
-    EXPECT_NE(std::string(error.what()).find("driver: submitter worker:"),
-              std::string::npos);
-  }
+  ExpectNegativeOrderFailsRun(*stream, dcfg);
 }
 
 TEST(Driver, WorkerFailureDoesNotLoseSleepingSubmitterWakeup) {
@@ -394,7 +402,9 @@ TEST(Driver, WorkerFailureDoesNotLoseSleepingSubmitterWakeup) {
     gen::Event sleeper = *work;
     sleeper.seq = static_cast<std::uint64_t>(100 + index);
     sleeper.account = accounts[static_cast<std::size_t>(index)];
-    sleeper.virtualT0 = std::chrono::seconds(1);
+    // Far beyond the test's ctest TIMEOUT: only the failure can wake a sleeper
+    // in time, so a TIMEOUT of this test reads as a lost wakeup.
+    sleeper.virtualT0 = std::chrono::hours(1);
     events.push_back(std::move(sleeper));
   }
 
@@ -414,10 +424,7 @@ TEST(Driver, WorkerFailureDoesNotLoseSleepingSubmitterWakeup) {
 
   for (int iteration = 0; iteration < kIterations; ++iteration) {
     SCOPED_TRACE(iteration);
-    const auto started = std::chrono::steady_clock::now();
-    EXPECT_THROW((void)driver::Run(*stream, dcfg), std::runtime_error);
-    const auto elapsed = std::chrono::steady_clock::now() - started;
-    EXPECT_LT(elapsed, std::chrono::milliseconds(500));
+    ExpectNegativeOrderFailsRun(*stream, dcfg);
   }
 }
 

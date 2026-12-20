@@ -160,15 +160,35 @@ a test is the message a user sees.
   the same receiver expression. Known limits include aliases, calls across
   functions, check order, and whether the allowlist matches the set of keys
   read.
+- `semgrep/wall-clock-bounds.yml` - no upper bound on measured wall-clock time
+  in a Python or C++ test: a loaded machine breaks it while the code is correct.
+  The measured time is `<clock>() - x`, compared directly or through a variable,
+  in a Python `assert` or in the GoogleTest `LT`/`LE`/`GT`/`GE` macros. A
+  literal number or chrono duration as `x` makes a past time point, which is not
+  reported. Python clocks are `monotonic`, `perf_counter`, `time` and their
+  `_ns` forms. In C++ any qualified `now()` counts, so clock aliases are covered
+  and a CPU-time clock with a `now()` would be reported too. The C++ rule is a
+  regex, because the pinned C++ parser rejects a whole file over a range-for
+  with a structured binding; it reports the first bound on each measured
+  variable. Known limits: a converted duration (`duration_cast`, `* 1000`), a
+  value measured in another function, a variable assigned in several branches, a
+  C++ variable initialized in parentheses (`elapsed(now() - x)`) or captured
+  under its own name before the bound (`[elapsed = elapsed]`), a negated
+  comparison, `EXPECT_TRUE` and `unittest` assertions need review. So does every
+  test in a C++ file where one test body has several thousand lines: past its
+  backtracking limit the engine drops the whole file, reports nothing in it and
+  does not fail. A past time point taken with a named constant
+  (`now() - kGrace`) is reported although it is correct.
 - `semgrep/tests/` - regression fixtures for `ci-versions.yml`,
   `financial-types-rust.yml` (Rust and Python generator sources),
   `financial-types-go.yml` (Go), `financial-types-cpp.yml` (C++),
   `financial-types-python.yml` (Rust and Python stubs, including quoted wrapper
   annotations), `js-binding-arguments.yml`, `fallbacks-rust.yml`,
-  `async-exceptions-cpp.yml`, `resolve-once-rust.yml`, `naming.yml` and
-  `unknown-keys-js.yml`, plus comment-width fixtures for `text-style.yml`.
-  `errors-go.yml` has no fixture. `just check-semgrep` runs `semgrep --test`
-  over them after the repository scan; they hold deliberate violations.
+  `async-exceptions-cpp.yml`, `resolve-once-rust.yml`, `naming.yml`,
+  `unknown-keys-js.yml` and `wall-clock-bounds.yml` (Python and C++), plus
+  comment-width fixtures for `text-style.yml`. `errors-go.yml` has no fixture.
+  `just check-semgrep` runs `semgrep --test` over them after the repository
+  scan; they hold deliberate violations.
 
 ## The agreement markers
 

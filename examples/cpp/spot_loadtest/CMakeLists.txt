@@ -198,7 +198,16 @@ endif()
   set_tests_properties(spot_loadtest_cli_rejects_missing_config_path PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+  # spot_loadtest_add_test(<name> <source> [TIMEOUT <seconds>])
+  #
+  # TIMEOUT is the ctest limit of each discovered test; without it the ctest
+  # default applies.
   function(spot_loadtest_add_test name source)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "TIMEOUT" "")
+    set(test_properties)
+    if(DEFINED arg_TIMEOUT)
+      set(test_properties PROPERTIES TIMEOUT "${arg_TIMEOUT}")
+    endif()
     add_executable(${name} "${source}")
     target_link_libraries(${name}
       PRIVATE spot_loadtest_core GTest::gmock_main
@@ -217,7 +226,8 @@ endif()
       "SPOT_LOADTEST_BASELINE_INI=\"${CMAKE_CURRENT_SOURCE_DIR}/configs/baseline.ini\"")
     gtest_discover_tests(${name}
       DISCOVERY_MODE PRE_TEST
-      DISCOVERY_TIMEOUT 60)
+      DISCOVERY_TIMEOUT 60
+      ${test_properties})
   endfunction()
 
   spot_loadtest_add_test(spot_loadtest_measurement_tests test/measurement_test.cpp)
@@ -225,6 +235,9 @@ endif()
   spot_loadtest_add_test(spot_loadtest_config_tests test/config_test.cpp)
   spot_loadtest_add_test(spot_loadtest_decimal_tests test/decimal_test.cpp)
   spot_loadtest_add_test(spot_loadtest_generator_tests test/generator_test.cpp)
-  spot_loadtest_add_test(spot_loadtest_driver_tests test/driver_test.cpp)
+  # A lost wakeup in the driver hangs its test, and the limit turns the hang into
+  # a failure: 10x the driver's 30 s shutdown and submit-lag limits.
+  spot_loadtest_add_test(spot_loadtest_driver_tests test/driver_test.cpp
+    TIMEOUT 300)
   spot_loadtest_add_test(spot_loadtest_reporter_tests test/reporter_test.cpp)
 endif()
