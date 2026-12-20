@@ -788,7 +788,12 @@ def build_pnl_bounds_killswitch() -> PnlBoundsKillswitchBuilder:
 
 @enum.unique
 class SpotFundsPricingSource(_enum.StrEnum):
-    """Market-data quote field used for market-order pricing."""
+    """Market-data quote field used as the base for market-order pricing.
+
+    A buy sized by quantity reserves at no less than the same quote's ask,
+    when present. The configured base must still exist and be positive.
+    Buys by volume and sells use the slippage-adjusted base price as-is.
+    """
 
     MARK = "Mark"
     BOOK_TOP = "BookTop"

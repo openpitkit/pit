@@ -176,11 +176,13 @@ pub(super) enum SpotFundsPriceError {
 
 /// Source the policy uses to derive the base price for a market order
 /// before slippage is applied.
+/// A buy sized by quantity reserves at no less than the same quote's ask,
+/// when present. The configured base price is still required and must be
+/// positive. Buys by volume and sells use the slippage-adjusted price as-is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SpotFundsPricingSource {
-    /// Use the stored `mark` price. The order would notionally be priced at
-    /// `mark * (1 + slippage)` for buys and `mark * (1 - slippage)` for
-    /// sells.
+    /// Use the stored `mark` as the base price: `mark * (1 + slippage)`
+    /// for buys and `mark * (1 - slippage)` for sells.
     ///
     /// Returns `SpotFundsPriceError::QuoteUnavailable` if the stored quote
     /// has no `mark` field.

@@ -1573,6 +1573,503 @@ fn buy_volume_without_price_or_mark_rejects_as_unsupported() {
 
 // ── Buy market + mark ─────────────────────────────────────────────────────
 
+fn policy_with_quote(
+    configured: SpotFundsSettings,
+    quote: Quote,
+) -> (
+    TestPolicy,
+    Arc<crate::marketdata::MarketDataService<FullSync>>,
+    crate::marketdata::InstrumentId,
+) {
+    let svc = MarketDataBuilder::<FullSync>::new(QuoteTtl::Infinite).build();
+    let id = svc.register(instr("AAPL", "USD")).unwrap();
+    svc.push(id, quote, Duration::ZERO).unwrap();
+    let policy =
+        build_policy_from_settings(configured, Some(SpotFundsMarketData::new(Arc::clone(&svc))));
+    (policy, svc, id)
+}
+
+fn market_buy(amount: TradeAmount) -> TestOrder {
+    make_order(account(1), instr("AAPL", "USD"), Side::Buy, amount, None)
+}
+
+fn wide_quote(ask: &str) -> Quote {
+    Quote::new()
+        .with_mark(px("100"))
+        .with_bid(px("50"))
+        .with_ask(px(ask))
+}
+
+#[test]
+fn market_quantity_buy_ask_floor_table() {
+    let mut failures = Vec::new();
+    for (mark, ask, slip, override_bps, source, price, held) in [
+        (
+            "100",
+            Some("130"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "130",
+            "1300",
+        ),
+        (
+            "100",
+            Some("120"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "120",
+            "1200",
+        ),
+        (
+            "100",
+            Some("115"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "115",
+            "1150",
+        ),
+        (
+            "100",
+            Some("110"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "115",
+            "1150",
+        ),
+        (
+            "100",
+            None,
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "115",
+            "1150",
+        ),
+        (
+            "100",
+            Some("0"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "115",
+            "1150",
+        ),
+        (
+            "100",
+            Some("-1"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "115",
+            "1150",
+        ),
+        (
+            "1047.60",
+            Some("1296"),
+            1500,
+            None,
+            SpotFundsPricingSource::Mark,
+            "1296",
+            "12960",
+        ),
+        (
+            "100",
+            Some("101"),
+            0,
+            None,
+            SpotFundsPricingSource::Mark,
+            "101",
+            "1010",
+        ),
+        (
+            "100",
+            Some("120"),
+            1500,
+            Some(2500),
+            SpotFundsPricingSource::Mark,
+            "125",
+            "1250",
+        ),
+        (
+            "100",
+            Some("120"),
+            1500,
+            Some(500),
+            SpotFundsPricingSource::Mark,
+            "120",
+            "1200",
+        ),
+        (
+            "100",
+            Some("130"),
+            1500,
+            None,
+            SpotFundsPricingSource::BookTop,
+            "149.5",
+            "1495",
+        ),
+    ] {
+        let mut quote = Quote::new().with_mark(px(mark)).with_bid(px("50"));
+        quote.ask = ask.map(px);
+        let configured = SpotFundsSettings::new(slip, source, []).unwrap();
+        let (policy, _, id) = policy_with_quote(configured, quote);
+        if let Some(bps) = override_bps {
+            policy
+                .settings_cell()
+                .update(|s| {
+                    s.set_override(
+                        SpotFundsOverrideTarget::Instrument(id),
+                        SpotFundsOverride {
+                            slippage_bps: Some(bps),
+                        },
+                    )
+                })
+                .unwrap();
+        }
+        seed(&policy, account(1), asset("USD"), "100000");
+        let order = market_buy(TradeAmount::Quantity(qty("10")));
+        let mut mutations = Mutations::new();
+        let outcome = pre_trade_full(&policy, &order, &mut mutations).unwrap();
+        assert!(!mutations.commit_all().failed());
+        let actual_held = holdings_of(&policy, account(1), &asset("USD"))
+            .unwrap()
+            .held();
+        if outcome.lock_prices.as_slice() != [px(price)] || actual_held != ps(held) {
+            failures.push(format!(
+                "mark={mark}, ask={ask:?}, slip={slip}, override={override_bps:?}, source={source:?}: lock={:?}, held={actual_held}; expected {price}, {held}",
+                outcome.lock_prices,
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn market_quantity_buy_ask_does_not_replace_base() {
+    for (source, mark, ask, expected) in [
+        (
+            SpotFundsPricingSource::Mark,
+            None,
+            Some("130"),
+            RejectCode::MarkPriceUnavailable,
+        ),
+        (
+            SpotFundsPricingSource::Mark,
+            Some("0"),
+            Some("130"),
+            RejectCode::OrderValueCalculationFailed,
+        ),
+        (
+            SpotFundsPricingSource::Mark,
+            Some("-1"),
+            Some("130"),
+            RejectCode::OrderValueCalculationFailed,
+        ),
+        (
+            SpotFundsPricingSource::BookTop,
+            Some("100"),
+            None,
+            RejectCode::MarkPriceUnavailable,
+        ),
+    ] {
+        let mut quote = Quote::new().with_bid(px("50"));
+        quote.mark = mark.map(px);
+        quote.ask = ask.map(px);
+        let (policy, _, _) =
+            policy_with_quote(SpotFundsSettings::new(1500, source, []).unwrap(), quote);
+        seed(&policy, account(1), asset("USD"), "10000");
+        let order = market_buy(TradeAmount::Quantity(qty("10")));
+        let before = snapshot(&policy, &order);
+        assert_eq!(
+            dry_run_check(&policy, &order).unwrap_err()[0].code,
+            expected
+        );
+        let mut mutations = Mutations::new();
+        assert_eq!(
+            pre_trade_check(&policy, &order, &mut mutations).unwrap_err()[0].code,
+            expected
+        );
+        assert!(mutations.is_empty());
+        assert_eq!(snapshot(&policy, &order), before);
+    }
+}
+
+#[test]
+fn market_quantity_buy_ask_lock_reconciles_fill_and_cancel() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("130"));
+    seed(&policy, account(1), asset("USD"), "10000");
+    let order = market_buy(TradeAmount::Quantity(qty("10")));
+    let lock = reserve_volume(&policy, &order, px("130"));
+    assert_balance(&policy, account(1), "USD", "8700", "1300");
+    let fill = make_report(
+        account(1),
+        order.instrument.clone(),
+        Side::Buy,
+        Some(Trade {
+            price: px("120"),
+            quantity: qty("4"),
+        }),
+        order.trade_amount,
+        false,
+        Some(lock.clone()),
+    );
+    assert!(report_blocks(&policy, &fill).is_empty());
+    // Release 4*130, spend 4*120: 40 returns to available; 6*130 stays held.
+    assert_balance(&policy, account(1), "USD", "8740", "780");
+    let cancel = make_report(
+        account(1),
+        order.instrument,
+        Side::Buy,
+        None,
+        TradeAmount::Quantity(qty("6")),
+        true,
+        Some(lock),
+    );
+    assert!(report_blocks(&policy, &cancel).is_empty());
+    assert_balance(&policy, account(1), "USD", "9520", "0");
+}
+
+#[test]
+fn market_quantity_buy_ask_rejects_live_and_dry_run() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("130"));
+    seed(&policy, account(1), asset("USD"), "1200");
+    let order = market_buy(TradeAmount::Quantity(qty("10")));
+    let dry = dry_run_check(&policy, &order).unwrap_err();
+    let mut mutations = Mutations::new();
+    let live = pre_trade_check(&policy, &order, &mut mutations).unwrap_err();
+    assert_eq!(dry, live);
+    assert_eq!(live[0].code, RejectCode::InsufficientFunds);
+    assert!(mutations.is_empty());
+    assert_balance(&policy, account(1), "USD", "1200", "0");
+}
+
+#[test]
+fn market_volume_buy_ignores_ask_floor() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("130"));
+    seed(&policy, account(1), asset("USD"), "1300");
+    let order = market_buy(TradeAmount::Volume(vol("1300")));
+    reserve_volume(&policy, &order, px("115"));
+    assert_balance(&policy, account(1), "USD", "0", "1300");
+    // 1300/115 = 260/23, rounded by decimal division.
+    assert_eq!(
+        holdings_of(&policy, account(1), &asset("AAPL"))
+            .unwrap()
+            .incoming(),
+        ps("11.304347826086956521739130435")
+    );
+}
+
+#[test]
+fn market_volume_buy_high_ask_does_not_loosen_position_limit() {
+    let mut configured = settings(1500);
+    configured.set_position_limit(account(1), asset("AAPL"), RuleMode::Reject, Some(qty("10")));
+    let (policy, _, _) = policy_with_quote(configured, wide_quote("199999.99"));
+    seed(&policy, account(1), asset("USD"), "5000");
+    let order = market_buy(TradeAmount::Volume(vol("5000")));
+    assert_eq!(
+        dry_run_check(&policy, &order).unwrap_err()[0].code,
+        RejectCode::PositionLimitExceeded
+    );
+}
+
+#[test]
+fn market_volume_buy_high_ask_does_not_expand_short_cover() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("100000"));
+    seed(&policy, account(1), asset("USD"), "0");
+    seed(&policy, account(1), asset("AAPL"), "-1");
+    let order = market_buy(TradeAmount::Volume(vol("5000")));
+    assert_eq!(
+        dry_run_check(&policy, &order).unwrap_err()[0].code,
+        RejectCode::InsufficientFunds
+    );
+}
+
+#[test]
+fn market_sell_ignores_ask_floor() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("130"));
+    seed(&policy, account(1), asset("AAPL"), "10");
+    let mut order = market_buy(TradeAmount::Quantity(qty("10")));
+    order.side = Side::Sell;
+    reserve_volume(&policy, &order, px("85"));
+    assert_balance(&policy, account(1), "AAPL", "0", "10");
+    assert_eq!(
+        holdings_of(&policy, account(1), &asset("USD"))
+            .unwrap()
+            .incoming(),
+        ps("850")
+    );
+}
+
+#[test]
+fn market_quantity_buy_ask_checks_only_quantity_beyond_short() {
+    for (free, accepted) in [("780", true), ("779", false)] {
+        let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("130"));
+        seed(&policy, account(1), asset("USD"), free);
+        seed(&policy, account(1), asset("AAPL"), "-4");
+        let order = market_buy(TradeAmount::Quantity(qty("10")));
+        // Only (10-4)*130 = 780 is gated, but all 10*130 is held.
+        if accepted {
+            reserve_volume(&policy, &order, px("130"));
+            assert_balance(&policy, account(1), "USD", "-520", "1300");
+        } else {
+            let mut mutations = Mutations::new();
+            assert_eq!(
+                pre_trade_check(&policy, &order, &mut mutations).unwrap_err()[0].code,
+                RejectCode::InsufficientFunds
+            );
+            assert!(mutations.is_empty());
+            assert_balance(&policy, account(1), "USD", "779", "0");
+        }
+    }
+}
+
+#[test]
+fn market_quantity_cover_ask_still_obeys_settlement_position_limit() {
+    for limited in [false, true] {
+        let mut configured = settings(1500);
+        if limited {
+            configured.set_position_limit(
+                account(1),
+                asset("USD"),
+                RuleMode::Reject,
+                Some(qty("120")),
+            );
+        }
+        let (policy, _, _) = policy_with_quote(configured, wide_quote("130"));
+        seed(&policy, account(1), asset("USD"), "0");
+        seed(&policy, account(1), asset("AAPL"), "-1");
+        let order = market_buy(TradeAmount::Quantity(qty("1")));
+        if limited {
+            let before = snapshot(&policy, &order);
+            let mut mutations = Mutations::new();
+            assert_eq!(
+                pre_trade_check(&policy, &order, &mut mutations).unwrap_err()[0].code,
+                RejectCode::PositionLimitExceeded
+            );
+            assert!(mutations.is_empty());
+            assert_eq!(snapshot(&policy, &order), before);
+        } else {
+            reserve_volume(&policy, &order, px("130"));
+            assert_balance(&policy, account(1), "USD", "-130", "130");
+        }
+    }
+}
+
+#[test]
+fn market_quantity_cover_stub_ask_holds_whole_cost_until_cancel() {
+    let (policy, _, _) = policy_with_quote(settings(1500), wide_quote("199999.99"));
+    seed(&policy, account(1), asset("USD"), "50000");
+    seed(&policy, account(1), asset("AAPL"), "-10");
+    let order = market_buy(TradeAmount::Quantity(qty("10")));
+    let lock = reserve_volume(&policy, &order, px("199999.99"));
+    // 10*199999.99 = 1999999.90; 50000 - 1999999.90 = -1949999.90.
+    assert_balance(&policy, account(1), "USD", "-1949999.90", "1999999.90");
+    let ordinary = make_order(
+        account(1),
+        instr("MSFT", "USD"),
+        Side::Buy,
+        TradeAmount::Quantity(qty("1")),
+        Some(px("1")),
+    );
+    assert_eq!(
+        dry_run_check(&policy, &ordinary).unwrap_err()[0].code,
+        RejectCode::InsufficientFunds
+    );
+    let cancel = make_report(
+        account(1),
+        order.instrument,
+        Side::Buy,
+        None,
+        order.trade_amount,
+        true,
+        Some(lock),
+    );
+    assert!(report_blocks(&policy, &cancel).is_empty());
+    assert_balance(&policy, account(1), "USD", "50000", "0");
+}
+
+#[test]
+fn market_quantity_buy_ask_in_review_and_kill_switch_modes() {
+    for mode in [
+        SpotFundsLimitMode::ReviewWithHold,
+        SpotFundsLimitMode::ReviewWithoutHold,
+        SpotFundsLimitMode::TrackOnly,
+    ] {
+        let builder = crate::Engine::builder::<TestOrder, TestReport, TestAdjustment>()
+            .with_order_review()
+            .full_sync();
+        let svc = builder.market_data(QuoteTtl::Infinite).build();
+        let id = svc.register(instr("AAPL", "USD")).unwrap();
+        svc.push(id, wide_quote("130"), Duration::ZERO).unwrap();
+        let bundle = Some(SpotFundsMarketData::new(svc));
+        let policy = if mode == SpotFundsLimitMode::TrackOnly {
+            TestPolicy::pnl_bounds_kill_switch(
+                [SpotFundsPnlBoundsBarrier {
+                    currency: asset("USD"),
+                    lower_bound: Some(pnl_value("-100000")),
+                    upper_bound: None,
+                    mode: RuleMode::Reject,
+                }],
+                [],
+                [],
+                bundle,
+                builder.storage_builder(),
+            )
+            .unwrap()
+        } else {
+            let mut configured = settings(1500);
+            configured.set_global_limit_mode(mode);
+            TestPolicy::new(configured, bundle, builder.storage_builder())
+        };
+        let engine = builder.pre_trade(policy).build().unwrap();
+        seed_balance_via_engine(&engine, account(1), asset("USD"), ps("1200"));
+        let order = market_buy(TradeAmount::Quantity(qty("10")));
+        let dry = engine.execute_pre_trade_dry_run(order.clone());
+        let live = engine.execute_pre_trade(order).unwrap();
+        assert!(dry.is_pass());
+        assert_eq!(live.reviews(), dry.reviews());
+        if mode == SpotFundsLimitMode::TrackOnly {
+            assert!(live.reviews().is_empty());
+        } else {
+            assert_eq!(live.reviews().len(), 1);
+            assert_eq!(live.reviews()[0].code, RejectCode::InsufficientFunds);
+            assert_eq!(
+                live.reviews()[0].mode,
+                if mode == SpotFundsLimitMode::ReviewWithHold {
+                    RuleMode::ReviewWithHold
+                } else {
+                    RuleMode::ReviewWithoutHold
+                }
+            );
+        }
+        if mode == SpotFundsLimitMode::ReviewWithoutHold {
+            assert!(live.lock().is_empty());
+            assert!(live.account_adjustments().is_empty());
+        } else {
+            let usd = &live.account_adjustments()[0].entry;
+            assert_eq!(usd.held.unwrap().absolute, ps("1300"));
+            assert_eq!(usd.balance.unwrap().absolute, ps("-100"));
+            assert_eq!(
+                dry.account_adjustments()[0].entry.held.unwrap().absolute,
+                ps("1300")
+            );
+            assert_eq!(
+                dry.account_adjustments()[0].entry.balance.unwrap().absolute,
+                ps("-100")
+            );
+            assert_eq!(dry.lock(), live.lock());
+            assert_eq!(
+                live.lock(),
+                &PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, px("130"))])
+            );
+        }
+    }
+}
+
 fn reserve_volume(policy: &TestPolicy, order: &TestOrder, price: Price) -> PreTradeLock {
     let mut mutations = Mutations::with_capacity(2);
     let result = pre_trade_full(policy, order, &mut mutations).expect("funded order");

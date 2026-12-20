@@ -524,6 +524,9 @@ fn import_pricing_source(value: u8, out_error: OpenPitOutError) -> Option<SpotFu
 ///   global slippage in basis points (1 bps = 0.01%). Range validation is
 ///   performed by the core engine.
 /// - `pricing_source` selects the base price: `0` = Mark, `1` = BookTop.
+///   A market buy sized by quantity reserves at no less than the same quote's
+///   ask, when present; the configured base must still exist and be positive.
+///   Buys by volume and sells use the slippage-adjusted base price as-is.
 /// - `instrument_overrides` / `overrides_len` describe a contiguous array of
 ///   slippage overrides; pass null + 0 for none. Each entry uses an explicit
 ///   tagged target matching `Instrument`, `InstrumentAccount`, or
@@ -692,6 +695,8 @@ pub unsafe extern "C" fn openpit_engine_builder_add_builtin_spot_funds_policy(
 /// It seeds the funds-limit axis as `TrackOnly` and market pricing as
 /// `Mark` / 0 bps / no overrides; tune those regular spot-funds knobs after
 /// build with `openpit_engine_configure_spot_funds`.
+/// A market buy sized by quantity still reserves at no less than the quote's
+/// ask, when present.
 ///
 /// Contract:
 /// - `builder` must be a valid engine builder pointer.
@@ -884,6 +889,9 @@ pub unsafe extern "C" fn openpit_engine_builder_add_builtin_spot_funds_pnl_bound
 ///   `global_slippage_bps`.
 /// - When `has_pricing_source` is `true`, the pricing source is set from
 ///   `pricing_source` (`0` = Mark, `1` = BookTop).
+///   A market buy sized by quantity reserves at no less than the same quote's
+///   ask, when present; the configured base must still exist and be positive.
+///   Buys by volume and sells use the slippage-adjusted base price as-is.
 /// - When `has_overrides` is `true`, each of the `overrides_len` entries at
 ///   `instrument_overrides` is applied via insert-or-clear: an entry with
 ///   `has_slippage_bps == false` clears any override at its explicit tagged

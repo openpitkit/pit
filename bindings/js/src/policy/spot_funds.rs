@@ -414,6 +414,9 @@ impl JsSpotFundsBuilder {
     /// selects the base price (`"Mark"` default or `"BookTop"`); `overrides`
     /// is an array of `SpotFundsOverride`. Without this call the policy is
     /// limit-only (market orders rejected `UnsupportedOrderType`).
+    /// A buy sized by quantity reserves at no less than the same quote's ask,
+    /// when present; the configured base must still exist and be positive.
+    /// Buys by volume and sells use the slippage-adjusted base price as-is.
     ///
     /// # Errors
     ///
@@ -501,6 +504,8 @@ impl JsSpotFundsBuilder {
 /// even before `marketData` is ever called. Only the P&L-bounds axis
 /// configured through this builder is enforced. Retune the funds-limit axis
 /// afterward through `Configurator.spotFunds` if enforcement is needed.
+/// A market buy sized by quantity still reserves at no less than the quote's
+/// ask, when present.
 #[wasm_bindgen(js_name = SpotFundsPnlBoundsKillswitchBuilder)]
 #[derive(Clone, Default)]
 pub struct JsSpotFundsPnlBoundsKillswitchBuilder {
@@ -588,6 +593,8 @@ impl JsSpotFundsPnlBoundsKillswitchBuilder {
     ///
     /// The P&L-bounds axis prices market orders with the mark price and no
     /// slippage; it remains in track-only limit mode.
+    /// A buy sized by quantity still reserves at no less than the quote's ask,
+    /// when present.
     #[wasm_bindgen(js_name = marketData)]
     pub fn market_data(
         &self,

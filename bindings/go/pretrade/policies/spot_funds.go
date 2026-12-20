@@ -32,6 +32,9 @@ import (
 
 // SpotFundsPricingSource selects the base price the spot funds policy uses to
 // size market-order reservations.
+// A market buy sized by quantity reserves at no less than the same quote's ask,
+// when present. The configured base must still exist and be positive.
+// Buys by volume and sells use the slippage-adjusted base price as-is.
 type SpotFundsPricingSource uint8
 
 const (
@@ -199,7 +202,8 @@ type SpotFundsReadyBuilder struct {
 // This preset configures the funds-limit axis as TrackOnly: insufficient funds
 // do not reject reservations, and available funds may become negative while
 // the policy continues tracking balances. Arithmetic overflow is still an
-// error. Market orders use mark pricing with zero slippage.
+// error. Market orders use mark pricing with zero slippage; a buy sized by
+// quantity still reserves at no less than the quote's ask, when present.
 type SpotFundsPnlBoundsKillSwitchBuilder struct {
 	builder *SpotFundsPnlBoundsKillSwitchReadyBuilder
 }
@@ -383,9 +387,13 @@ func (b *SpotFundsPnlBoundsKillSwitchReadyBuilder) AccountBarriers(
 //
 // `slippageBps` is the worst-case slippage applied to a market-order
 // reservation, expressed in basis points (1 bps = 0.01%):
-//   - `0` - no slippage; the reservation uses the base price as-is.
+//   - `0` - no slippage cushion on the base price.
 //   - `1500` - 15% (the typical conservative default).
-//   - `10000` - 100% (reserve up to double the base price).
+//   - `10000` - 100% (double the base price for a buy before the ask floor).
+//
+// A buy sized by quantity reserves at no less than the same quote's ask,
+// when present, even at zero slippage. Buys by volume and sells use the
+// slippage-adjusted base price as-is.
 //
 // Without calling this method, market orders are rejected with
 // UnsupportedOrderType (limit-only mode).

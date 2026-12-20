@@ -861,8 +861,8 @@ fn spot_funds_book_top_uses_ask_for_market_buy() {
     let builder = Engine::builder::<OrderOperation, SfTestReport, SfTestAdjustment>().full_sync();
     let svc = builder.market_data(QuoteTtl::Infinite).build();
     let id = svc.register(aapl.clone()).expect("register must succeed");
-    // mark=100, ask=200: with source=Mark a 1-unit buy would charge 100;
-    // with source=BookTop it charges 200.
+    // At 1000 bps, Mark prices a 1-unit buy at max(110, 200) = 200;
+    // BookTop prices it at 200*1.1 = 220.
     svc.push(
         id,
         Quote::new()
@@ -872,8 +872,9 @@ fn spot_funds_book_top_uses_ask_for_market_buy() {
         Duration::ZERO,
     )
     .expect("push must succeed");
-    let settings = SpotFundsSettings::new(0, SpotFundsPricingSource::BookTop, std::iter::empty())
-        .expect("settings must build");
+    let settings =
+        SpotFundsSettings::new(1000, SpotFundsPricingSource::BookTop, std::iter::empty())
+            .expect("settings must build");
     let bundle = SpotFundsMarketData::new(Arc::clone(&svc));
     let policy = SpotFundsPolicy::<FullSync, FullSync>::new(
         settings,
@@ -885,8 +886,8 @@ fn spot_funds_book_top_uses_ask_for_market_buy() {
         .build()
         .expect("engine must build");
 
-    // Balance of 150 USD covers mark (100) but not ask (200).
-    sf_seed_balance(&engine, "USD", "150");
+    // 210 USD covers Mark's 200, but not BookTop's 220.
+    sf_seed_balance(&engine, "USD", "210");
     let order = OrderOperation {
         instrument: aapl,
         account_id: AccountId::from_u64(12345),
@@ -896,7 +897,7 @@ fn spot_funds_book_top_uses_ask_for_market_buy() {
     };
     let result = engine.execute_pre_trade(order);
     let Err(rejects) = result else {
-        panic!("BookTop must price the buy at the ask, exceeding the 150 USD balance")
+        panic!("BookTop must price the buy at 220, exceeding the 210 USD balance")
     };
     assert!(
         rejects

@@ -1697,7 +1697,7 @@ describe("runtime configurator", () => {
       underlyingAsset: "AAPL",
       settlementAsset: "USD",
     }).value;
-    marketData.push(instrumentId, { mark: "100", bid: "90", ask: "110" }, 0);
+    marketData.push(instrumentId, { mark: "100", bid: "90", ask: "102" }, 0);
     const engine = builder
       .builtin(buildSpotFunds().marketData(marketData, 0, "Mark", undefined))
       .build();
@@ -1721,11 +1721,14 @@ describe("runtime configurator", () => {
     const configure = engine.configure();
     const name = SpotFundsBuilder.NAME;
 
-    expect(engine.executePreTradeDryRun(order).isPass).toBe(true);
+    // Prices: 102, 110, max(104, 102) = 104, then 102*1.04 = 106.08.
+    const first = engine.executePreTradeDryRun(order);
+    expect(first.isPass).toBe(true);
+    expect(first.lock().pricesOf(0).map(String)).toEqual(["102"]);
     configure.spotFunds(name, { globalSlippageBps: 1_000 });
     expect(engine.executePreTradeDryRun(order).isPass).toBe(false);
     configure.spotFunds(name, {
-      overrides: [new SpotFundsOverride(instrumentId, null, null, 0)],
+      overrides: [new SpotFundsOverride(instrumentId, null, null, 400)],
     });
     expect(engine.executePreTradeDryRun(order).isPass).toBe(true);
     configure.spotFunds(name, { pricingSource: "BookTop" });

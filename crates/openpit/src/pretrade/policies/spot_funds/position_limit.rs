@@ -20,7 +20,8 @@
 //! The owned position is `available + held`. Long projections add the open
 //! `incoming`; short projections subtract the open `held`. Fills and releases
 //! never take either below zero, so a negative value on the order's side comes
-//! from an account adjustment: that side's projection is undefined and every
+//! from an account adjustment or a rerun giving back more of this order's hold
+//! than the slot still holds. That side's projection is undefined and every
 //! configured limit reports `PositionLimitExceeded` in its own mode.
 
 use crate::param::{AccountId, Asset, PositionSize, Quantity};
@@ -140,10 +141,11 @@ pub(super) fn verify(
         ("short", "held", held_before_order)
     };
     // Fills and releases never take `held` or `incoming` below zero, so a
-    // negative value on the order's side was written by an account adjustment.
-    // It cannot be split into open orders and the operator's residual, so the
-    // projection of that side is undefined and every configured limit is
-    // breached in its own mode.
+    // negative value on the order's side comes from an account adjustment or
+    // a rerun giving back more of this order's hold than the slot still holds.
+    // The policy cannot tell how much belongs to open orders, so that side's
+    // projection is undefined and every configured limit is breached in its
+    // own mode.
     if open < PositionSize::ZERO {
         return report_breaches(limits, marks, |limit| {
             Reject::new(

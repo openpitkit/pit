@@ -151,6 +151,7 @@ where
     /// market-data service handle, then the slippage cascade is applied from
     /// the scope's settings snapshot - allocation-free and
     /// without acquiring a per-order lock.
+    /// A quantity buy's price is then raised to the same quote's ask if higher.
     ///
     /// `account_id` and `account_info` select the per-account / per-group /
     /// default quote and the TTL cascade tier (widest [`QuoteResolution`]).
@@ -160,6 +161,7 @@ where
         &self,
         settings: &SpotFundsSettings,
         instrument: &Instrument,
+        trade_amount: TradeAmount,
         account_id: AccountId,
         account_info: &impl AccountInfo,
     ) -> Result<Price, Reject> {
@@ -173,9 +175,15 @@ where
         let quote = bundle
             .quote(instrument_id, account_id, account_info)
             .ok_or_else(|| Self::reject_from_price_err(SpotFundsPriceError::QuoteUnavailable))?;
-        settings
+        let price = settings
             .effective_buy_price(&quote, instrument_id, account_id, account_info)
-            .map_err(Self::reject_from_price_err)
+            .map_err(Self::reject_from_price_err)?;
+        if matches!(trade_amount, TradeAmount::Quantity(_)) {
+            if let Some(ask) = quote.ask {
+                return Ok(price.max(ask));
+            }
+        }
+        Ok(price)
     }
 
     /// Resolves the effective sell price for a market order.
@@ -290,6 +298,7 @@ where
                 Side::Buy => self.compute_buy_with_md(
                     settings,
                     request.instrument,
+                    request.trade_amount,
                     request.account_id,
                     account_info,
                 )?,

@@ -93,6 +93,121 @@ fn rerun(policy: &TestPolicy, order: &WithOrderReview<TestOrder>) -> Result<(), 
 }
 
 #[test]
+fn market_quantity_buy_ask_rerun_table_preserves_first_hold() {
+    let mut failures = Vec::new();
+    for (free, short, other_hold, first_ask, next_ask, available, held, expected) in [
+        ("1200", "0", false, "110", "110", "50", "1150", None),
+        (
+            "1200",
+            "0",
+            false,
+            "110",
+            "130",
+            "50",
+            "1150",
+            Some(RejectCode::InsufficientFunds),
+        ),
+        ("1700", "0", true, "110", "130", "50", "1650", None),
+        ("780", "-4", false, "110", "130", "-370", "1150", None),
+        (
+            "779",
+            "-4",
+            false,
+            "110",
+            "130",
+            "-371",
+            "1150",
+            Some(RejectCode::InsufficientFunds),
+        ),
+        (
+            "780",
+            "-4",
+            false,
+            "130",
+            "110",
+            "-520",
+            "1300",
+            Some(RejectCode::InsufficientFunds),
+        ),
+        ("780", "-4", false, "110", "110", "-370", "1150", None),
+        ("780", "-4", false, "130", "130", "-520", "1300", None),
+    ] {
+        let (policy, svc, id) = policy_with_quote(settings(1500), wide_quote(first_ask));
+        seed(&policy, account(1), asset("USD"), free);
+        seed(&policy, account(1), asset("AAPL"), short);
+        if other_hold {
+            let other = make_order(
+                account(1),
+                instr("MSFT", "USD"),
+                Side::Buy,
+                TradeAmount::Quantity(qty("1")),
+                Some(px("500")),
+            );
+            commit_hold(&policy, &other);
+        }
+        let order = market_buy(TradeAmount::Quantity(qty("10")));
+        let first = commit_hold(&policy, &order);
+        svc.push(id, wide_quote(next_ask), Duration::ZERO).unwrap();
+        let result = rerun(&policy, &reviewed(order.clone(), true));
+        let actual = result.as_ref().err().map(|rejects| rejects[0].code);
+        if actual != expected {
+            failures.push(format!(
+                "free={free}, short={short}, other={other_hold}, ask={first_ask}->{next_ask}: {actual:?}, expected {expected:?}"
+            ));
+        }
+        let usd = holdings_of(&policy, account(1), &asset("USD")).unwrap();
+        if usd.available() != ps(available) || usd.held() != ps(held) {
+            failures.push(format!(
+                "ask={first_ask}->{next_ask}: available={}, held={}; expected {available}, {held}",
+                usd.available(),
+                usd.held(),
+            ));
+        }
+        if other_hold && result.is_ok() {
+            let lock =
+                PreTradeLock::from_entries([(DEFAULT_POLICY_GROUP_ID, first.lock_prices[0])]);
+            let fill = make_report(
+                account(1),
+                order.instrument,
+                Side::Buy,
+                Some(Trade {
+                    price: px("130"),
+                    quantity: qty("10"),
+                }),
+                order.trade_amount,
+                true,
+                Some(lock),
+            );
+            assert!(report_blocks(&policy, &fill).is_empty());
+            // First hold 1150 + other hold 500; fill costs 1300, shortfall 150.
+            assert_balance(&policy, account(1), "USD", "-100", "500");
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn market_quantity_buy_ask_rerun_settlement_projection_is_undefined() {
+    let mut configured = settings(1500);
+    configured.set_position_limit(
+        account(1),
+        asset("USD"),
+        RuleMode::Reject,
+        Some(qty("1000000")),
+    );
+    let (policy, svc, id) = policy_with_quote(configured, wide_quote("110"));
+    seed(&policy, account(1), asset("USD"), "10000");
+    let order = market_buy(TradeAmount::Quantity(qty("10")));
+    commit_hold(&policy, &order);
+    svc.push(id, wide_quote("130"), Duration::ZERO).unwrap();
+    let rejects = rerun(&policy, &reviewed(order, true)).unwrap_err();
+    assert_eq!(rejects.len(), 1);
+    assert_eq!(rejects[0].code, RejectCode::PositionLimitExceeded);
+    assert_eq!(rejects[0].reason, "position projection undefined");
+    assert_balance(&policy, account(1), "USD", "8850", "1150");
+}
+
+#[test]
 fn reruns_preserve_every_holding_field() {
     let policy = build_policy_from_settings(settings(0), None);
     let order = buy();

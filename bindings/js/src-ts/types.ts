@@ -170,6 +170,9 @@ export type RuleMode = (typeof RuleMode)[keyof typeof RuleMode];
 /**
  * Quote field a spot-funds policy uses to price market orders. These are the
  * stable wire values accepted by the JavaScript policy builder.
+ * A market buy sized by quantity reserves at no less than the same quote's ask,
+ * when present. The configured base must still exist and be positive.
+ * Buys by volume and sells use the slippage-adjusted base price as-is.
  */
 export const SpotFundsPricingSource = {
   /** Use the mark price. */

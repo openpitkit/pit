@@ -618,7 +618,9 @@ where
     ///
     /// The preset keeps the policy boundary intact while centralizing the
     /// configuration shared by language bindings. It uses mark pricing with
-    /// zero slippage and no overrides, and sets the funds limit mode to
+    /// zero slippage and no overrides; a market buy sized by quantity still
+    /// reserves at no less than the quote's ask, when present. It sets the
+    /// funds limit mode to
     /// [`SpotFundsLimitMode::TrackOnly`]. Track-only mode disables
     /// insufficient-funds rejects while the policy continues to reconcile
     /// holdings and account P&L.

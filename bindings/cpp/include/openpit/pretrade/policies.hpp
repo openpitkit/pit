@@ -50,6 +50,9 @@
 namespace openpit::pretrade::policies {
 
 // Base price the spot-funds policy uses to size market-order reservations.
+// A market buy sized by quantity reserves at no less than the same quote's ask,
+// when present. The configured base must still exist and be positive.
+// Buys by volume and sells use the slippage-adjusted base price as-is.
 enum class SpotFundsPricingSource : std::uint8_t {
   Mark = 0,
   BookTop = 1,
@@ -1049,7 +1052,8 @@ struct SpotFundsPnlBoundsAccountBarrier {
 /// reconciled fills instead of trusting an externally supplied P&L figure.
 /// Its SpotFunds limit mode is `TrackOnly`: holdings and P&L are updated, but
 /// insufficient-funds gating is disabled. Mark pricing is used for market
-/// orders.
+/// orders with zero slippage; a buy sized by quantity still reserves at no
+/// less than the quote's ask, when present.
 class SpotFundsPnlBoundsKillSwitchPolicy {
  public:
   /// Assigns the policy to a pricing group.
@@ -1155,6 +1159,9 @@ class SpotFundsPolicy {
   ///
   /// `marketData` must outlive registration; `slippageBps` is the worst-case
   /// global slippage (1 bps = 0.01%).
+  /// A buy sized by quantity reserves at no less than the same quote's ask,
+  /// when present, even at zero slippage. Buys by volume and sells use the
+  /// slippage-adjusted base price as-is.
   SpotFundsPolicy& WithMarketOrders(
       const ::openpit::marketdata::Service& marketData,
       std::uint16_t slippageBps) {
