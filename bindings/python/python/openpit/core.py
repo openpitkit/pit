@@ -589,7 +589,7 @@ class ExecutionReportFillDetails(_ExecutionReportFillDetails):
         """Pass the order's unconsumed reservation before every report. Use
         TradeAmount.quantity for max(0, ordered units minus earlier fill
         quantities) and TradeAmount.volume for max(0, budget minus the sum of
-        |price * quantity| over earlier fills). Match the order's kind and
+        ``|price * quantity|`` over earlier fills). Match the order's kind and
         exclude this fill. On a cancel, reject or fee-only report without a
         fill, pass the whole open remainder. The engine trusts this value.
         Overstating it on a final report can release another order's funds in
