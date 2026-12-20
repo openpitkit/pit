@@ -673,7 +673,7 @@ impl Model {
         let before = self.slot(&shorted);
         let distinct = underlying != settlement;
         // A sale holds the proceeds of the part below a flat position.
-        let held_proceeds = if distinct && order.side == Side::Sell {
+        let mut held_proceeds = if distinct && order.side == Side::Sell {
             let owned = before.available.checked_add(before.held).expect("owned");
             let long = owned.max(PositionSize::ZERO).min(filled);
             let short = filled.checked_sub(long).expect("short part");
@@ -690,7 +690,9 @@ impl Model {
         if !held_proceeds.is_zero() {
             let held = self.proceeds.entry(shorted.clone()).or_default();
             let amount = held.entry(settlement.clone()).or_insert(PositionSize::ZERO);
-            *amount = amount.checked_add(held_proceeds).expect("held proceeds");
+            let before = *amount;
+            *amount = before.checked_add(held_proceeds).expect("held proceeds");
+            held_proceeds = amount.checked_sub(before).expect("actual increase");
         }
         if self.proceeds.get(&shorted).is_some_and(BTreeMap::is_empty) {
             self.proceeds.remove(&shorted);
@@ -2068,6 +2070,55 @@ fn partial_short_cover_reservation_preserves_decimal_rounding() {
                 commit: true,
             },
         ],
+        exclusions: &[Exclusion::InexactQuantities],
+    };
+    sequences_match_the_model(&case).unwrap();
+}
+
+// The bucket keeps the last digits of a released share, so the next sale's
+// proceeds are rounded as they join it, and free cash takes the rest.
+#[test]
+fn sale_joining_a_rounded_bucket_preserves_decimal_rounding() {
+    use proptest::strategy::ValueTree;
+
+    let mut slots = [(PositionSize::ZERO, None); 6];
+    slots[2].0 = ps("744.16");
+    let ops = [
+        (Side::Sell, "30.70", "15.99"),
+        (Side::Sell, "0.04", "0.00"),
+        (Side::Buy, "0.13", "0.01"),
+        (Side::Sell, "23.43", "17.28"),
+    ]
+    .into_iter()
+    .flat_map(|(side, quantity, price)| {
+        // One order is open at a time, so any index names it.
+        let order = any::<Index>()
+            .new_tree(&mut proptest::test_runner::TestRunner::deterministic())
+            .unwrap()
+            .current();
+        [
+            Op::Order {
+                account_id: account(ACCOUNTS[0]),
+                instrument: instr("MSFT", "USD"),
+                side,
+                amount: TradeAmount::Quantity(qty(quantity)),
+                price: px(price),
+                commit: true,
+            },
+            Op::Fill {
+                order,
+                quantity: FillQuantity::Full,
+                price: TradePrice::AtLock,
+                fee: None,
+                is_final: true,
+            },
+        ]
+    })
+    .collect();
+    let case = Case {
+        mode: SpotFundsLimitMode::TrackOnly,
+        slots,
+        ops,
         exclusions: &[Exclusion::InexactQuantities],
     };
     sequences_match_the_model(&case).unwrap();
