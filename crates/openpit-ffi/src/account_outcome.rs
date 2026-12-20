@@ -123,6 +123,18 @@ pub const OPENPIT_PNL_STATE_VALUE: OpenPitPnlStateKind = 0;
 pub const OPENPIT_PNL_STATE_HALTED: OpenPitPnlStateKind = 1;
 
 /// Explicit realized-PnL accumulator state.
+///
+/// For a non-zero balance without an average, a halted adjustment with
+/// `OPENPIT_PNL_HALT_REASON_MISSING_COST_BASIS` means movements book no
+/// realized PnL. The halted position still counts on the unrealized and total
+/// PnL axes.
+/// Any other reason marks a lost position basis; reducing it halts account PnL.
+/// A lost basis keeps the position halted on the unrealized and total
+/// PnL axes until an average is supplied or the position closes;
+/// numeric PnL alone does not remove it.
+/// An account-currency balance without an average is cash for movements.
+/// On the unrealized and total PnL axes it is cash unless its position
+/// PnL is halted.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct OpenPitPnlState {
@@ -144,12 +156,11 @@ define_optional!(
 /// When `halt_reason` is `OPENPIT_PNL_HALT_REASON_NONE`, `amount` is
 /// authoritative. Otherwise `halt_reason` explains why `amount` is not
 /// authoritative; do not interpret it as zero or read any stored PnL value as
-/// current. Position accumulators are independent. SpotFunds engages the
-/// account line only for a realizing fill or a nonzero fee. Opening,
-/// same-direction, and zero-quantity fills without a nonzero fee, plus zero
-/// fees alone, emit no outcome and require no account currency or FX for this
-/// line. A nonzero fee engages both position and account rows regardless of
-/// fill quantity. SpotFunds emits a halted account outcome only for the
+/// current. Position accumulators are independent. SpotFunds sums own trades,
+/// fees and net asset movements into at most one account outcome. An opening
+/// trade can emit one when its payment reduces a settlement-asset position.
+/// Without a contribution or halt, the account line is omitted.
+/// SpotFunds emits a halted account outcome only for the
 /// operation that transitions the accumulator to halted; later
 /// operations omit the unchanged halt.
 #[repr(C)]
@@ -202,7 +213,7 @@ pub struct OpenPitAccountOutcomeEntry {
     /// Incoming (pending inflow) amount outcome.
     pub incoming: OpenPitOutcomeAmountOptional,
     /// Optional position realized-PnL result in the account currency.
-    /// It is absent for reservations, cancels, settlement legs, opening,
+    /// It is absent for reservations, cancels, opening,
     /// same-direction, and zero-quantity fills without a non-zero fee, and for
     /// non-PnL adjustments. A realizing fill reports an authoritative amount
     /// even when its exact contribution is zero. A non-zero fee reports the
@@ -211,11 +222,17 @@ pub struct OpenPitAccountOutcomeEntry {
     /// field until an asset-scoped balance adjustment force-sets a new realized
     /// PnL. Position and account PnL halt independently; this field never
     /// drives the account kill switch.
+    /// Settlement, fee and released-proceeds entries can also carry their
+    /// asset's realized PnL and final average entry price.
     pub realized_pnl: OpenPitPnlOutcomeOptional,
     /// Current account-currency average entry price (absolute) for the
     /// `(account, asset)` holdings slot. The underlying asset identifies one
     /// slot even when it is traded against multiple quote currencies. Unset
     /// means the average was not tracked or not emitted.
+    /// Also published for settlement, fee and released-proceeds movements.
+    /// A trade or movement of this asset also publishes an average retained
+    /// after a halt.
+    /// A fee expense alone publishes no average.
     pub average_entry_price: OpenPitParamPriceOptional,
     /// Change of the short-sale proceeds held for this asset's open short in
     /// one currency; unset when the operation neither set nor changed them.

@@ -2610,12 +2610,11 @@ impl PyPnlOutcome {
 
 /// Account-level realized-PnL outcome.
 ///
-/// Exactly one of `pnl` and `halt_reason` is present. SpotFunds engages the
-/// account line only for a realizing fill or a nonzero fee. Opening,
-/// same-direction, and zero-quantity fills without a nonzero fee, plus zero
-/// fees alone, emit no account outcome and require no account currency or FX
-/// for this line. A nonzero fee engages both position and account rows
-/// regardless of fill quantity.
+/// Exactly one of `pnl` and `halt_reason` is present.
+/// SpotFunds sums own trades, fees and net asset movements
+/// into at most one account outcome. An opening trade can emit one when
+/// its payment reduces a position in the settlement asset. Without a
+/// contribution or halt, the account line is omitted.
 ///
 /// SpotFunds emits a halted outcome only for the report that transitions the
 /// account accumulator to halted; later reports omit the unchanged halt.
@@ -9534,14 +9533,13 @@ impl PyPostTradeResult {
     ///
     /// A computed outcome with a nonzero delta changed the ledger; a zero delta
     /// recomputed it without changing it. A halt reason means no authoritative
-    /// PnL value is available and it must not be interpreted as zero. SpotFunds
-    /// engages the account line only for a realizing fill or a nonzero fee.
-    /// Opening, same-direction, and zero-quantity fills without a nonzero fee,
-    /// plus zero fees alone, emit no account outcome and require no account
-    /// currency or FX for this line. A nonzero fee engages both position and
-    /// account rows regardless of fill quantity. SpotFunds emits a halt reason
-    /// only when the current report transitions the account accumulator to
-    /// halted; later reports omit the unchanged halt.
+    /// PnL value is available and it must not be interpreted as zero.
+    /// SpotFunds sums own trades, fees and net asset movements
+    /// into at most one account outcome. An opening trade can emit one when
+    /// its payment reduces a position in the settlement asset. Without a
+    /// contribution or halt, the account line is omitted.
+    /// SpotFunds emits a halt reason only when this report transitions the
+    /// account accumulator to halted; later reports omit the unchanged halt.
     #[getter]
     fn account_pnls(&self) -> Vec<PyAccountPnlOutcome> {
         self.inner

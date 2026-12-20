@@ -62,15 +62,25 @@ pub enum PnlState {
     Value(Pnl),
     /// Calculation is stopped until an explicit numeric correction re-arms it.
     /// A halted correction keeps it halted and replaces the stored reason.
+    /// For a non-zero balance without an average, `MissingCostBasis` in an
+    /// adjustment means movements book no realized PnL. The halted position
+    /// still counts on the unrealized and total PnL axes. Any other reason
+    /// marks a lost position basis; reducing it halts account PnL.
+    /// A lost basis keeps the position halted on the unrealized and total
+    /// PnL axes until an average is supplied or the position closes;
+    /// numeric PnL alone does not remove it.
+    /// An account-currency balance without an average is cash for movements.
+    /// On the unrealized and total PnL axes it is cash unless its position
+    /// PnL is halted.
     Halted(PnlHaltReason),
 }
 
 /// Account-level realized PnL outcome for one account ledger.
 ///
-/// SpotFunds emits an outcome only when a fill reduces, closes, or reverses a
-/// position, or when a non-zero fee contributes to the ledger. Opening,
-/// same-direction, and zero-quantity fills without a non-zero fee omit the
-/// account line. A zero fee alone also omits it.
+/// SpotFunds sums the report's own trade, fee and net asset movements into
+/// at most one account outcome. An opening trade can emit one when its payment
+/// reduces a position in the settlement asset. Without a contribution or halt,
+/// the account line is omitted.
 ///
 /// SpotFunds emits a halted outcome only for the operation that transitions
 /// the ledger to halted. Later operations omit the unchanged halt until an
@@ -141,24 +151,31 @@ pub struct AccountOutcomeEntry {
     /// supplied account-currency value. `Err` reports
     /// the halt reason for the operation that first failed; later operations
     /// omit the value entirely while the position remains halted. It is `None`
-    /// for reservations, cancels, settlement legs, opening, same-direction,
+    /// for reservations, cancels, opening, same-direction,
     /// and zero-quantity fills without a non-zero fee, and non-PnL adjustments.
     /// A realizing fill with an exact-zero contribution still reports an
     /// authoritative zero. A non-zero fee is an economic contribution to this
     /// line regardless of the reported quantity, so it produces an entry for
     /// the report's underlying asset even when the account never held it. An
     /// asset-scoped balance adjustment is required to re-arm a halted slot.
+    /// Settlement, fee and released-proceeds entries also publish their asset's
+    /// realized PnL when its net movement realizes a position.
     pub realized_pnl: Option<PnlOutcome>,
     /// Absolute account-currency average entry price of the current net
     /// position for this `(account, asset)` holdings slot, or `None` when the
     /// position is flat, average tracking is absent, or the
-    /// operation does not carry an average (e.g. settlement legs, reservations,
+    /// operation does not carry an average (e.g. reservations,
     /// cancels, or adjustments without a balance change or an explicit average
     /// force-set). The underlying asset identifies one holdings slot even when
     /// it is traded against multiple quote currencies. A missing input that
     /// prevents only position-PnL calculation is reported through
     /// [`Self::realized_pnl`] and does not halt account PnL; later operations
     /// omit the unchanged position halt until an explicit force-set re-arms it.
+    /// Settlement, fee and released-proceeds entries carry the slot's final
+    /// average when their movement touches position accounting.
+    /// A trade or movement of this asset also publishes an average retained
+    /// after a halt.
+    /// A fee expense alone publishes no average.
     pub average_entry_price: Option<Price>,
     /// Change of the short-sale proceeds held for this asset's open short in
     /// one currency, or `None` when the operation neither set nor changed them.

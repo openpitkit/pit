@@ -48,7 +48,9 @@ struct AccountPnlApplication {
 use super::pre_trade::ReservationLegs;
 use super::rejects::arithmetic_overflow_account_block;
 use super::short_proceeds::{ShortProceedsChange, ShortProceedsFill};
-use super::views::{ExecutionRequestView, FillCancelDeltas, LegDelta, LegKind};
+use super::views::{
+    ExecutionRequestView, FillCancelDeltas, LegDelta, LegKind, MovementAccumulation,
+};
 use super::{HoldingsKey, SpotFundsPolicy};
 
 impl<Sync, MarketDataSyncMode> SpotFundsPolicy<Sync, MarketDataSyncMode>
@@ -251,6 +253,363 @@ where
         }
     }
 
+    fn preferred_pnl_halt_reason(left: PnlHaltReason, right: PnlHaltReason) -> PnlHaltReason {
+        if Self::pnl_halt_reason_priority(left) <= Self::pnl_halt_reason_priority(right) {
+            left
+        } else {
+            right
+        }
+    }
+
+    fn sum_contributions(
+        left: Result<Option<Pnl>, PnlHaltReason>,
+        right: Result<Option<Pnl>, PnlHaltReason>,
+    ) -> Result<Option<Pnl>, PnlHaltReason> {
+        match (left, right) {
+            (Err(left), Err(right)) => Err(Self::preferred_pnl_halt_reason(left, right)),
+            (Err(reason), Ok(_)) | (Ok(_), Err(reason)) => Err(reason),
+            (Ok(None), value) | (value, Ok(None)) => value,
+            (Ok(Some(left)), Ok(Some(right))) => left
+                .checked_add(right)
+                .map(Some)
+                .map_err(|_| PnlHaltReason::ArithmeticOverflow),
+        }
+    }
+
+    fn finalize_report_pnl(
+        &self,
+        account_id: AccountId,
+        settings: &super::SpotFundsSettings,
+        deltas: &FillCancelDeltas,
+        recheck_stored_halt: bool,
+    ) -> AccountPnlApplication
+    where
+        <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
+    {
+        let barriers = settings
+            .pnl_barriers()
+            .barriers_for(
+                account_id,
+                deltas.account_group,
+                deltas.account_currency.as_ref(),
+            )
+            .map(|(mode, barrier)| (mode, barrier.clone()))
+            .collect::<Vec<_>>();
+        let mismatch = barriers.iter().find_map(|(_, barrier)| {
+            super::rejects::account_pnl_barrier_currency_mismatch_block(
+                deltas.account_currency.as_ref(),
+                barrier,
+            )
+        });
+        let mut contribution = Ok(None);
+        for leg in [&deltas.underlying, &deltas.settlement]
+            .into_iter()
+            .chain(deltas.other.values())
+        {
+            contribution = Self::sum_contributions(contribution, leg.account_pnl);
+            if let Some(accumulation) = leg.movement {
+                contribution = Self::sum_contributions(contribution, accumulation.contribution);
+            }
+        }
+        let (result, block) = match contribution {
+            Ok(Some(delta)) => self.apply_account_pnl_delta(
+                account_id,
+                deltas.account_currency.as_ref(),
+                &barriers,
+                delta,
+            ),
+            Err(reason) => {
+                let (reason, changed, provenance) = self.halt_account_pnl(account_id, reason);
+                let block = super::rejects::account_pnl_block_for_barriers(
+                    barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
+                    deltas.account_currency.as_ref(),
+                    crate::PnlState::Halted(reason),
+                    provenance,
+                );
+                (changed.then_some(Err(reason)), block)
+            }
+            Ok(None) => {
+                let block = self
+                    .pnl
+                    .with(&account_id, |entry| match entry.state {
+                        crate::PnlState::Halted(_) if recheck_stored_halt => {
+                            super::rejects::account_pnl_block_for_barriers(
+                                barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
+                                deltas.account_currency.as_ref(),
+                                entry.state,
+                                entry.assertion_token,
+                            )
+                        }
+                        crate::PnlState::Value(_) | crate::PnlState::Halted(_) => None,
+                    })
+                    .flatten();
+                (None, block)
+            }
+        };
+        AccountPnlApplication {
+            account_pnl: result.map(|result| AccountPnlOutcome {
+                account_id,
+                policy_group_id: self.group_id(),
+                result,
+            }),
+            account_block: mismatch.or(block),
+        }
+    }
+
+    pub(super) fn same_position(left: Holdings, right: Holdings) -> bool {
+        (match (Self::owned_quantity(left), Self::owned_quantity(right)) {
+            (Ok(left), Ok(right)) => left == right,
+            (Err(_), Err(_)) => match (
+                left.available().checked_sub(right.available()),
+                right.held().checked_sub(left.held()),
+            ) {
+                (Ok(available), Ok(held)) => available == held,
+                (Err(_), _) | (_, Err(_)) => false,
+            },
+            (Ok(_), Err(_)) | (Err(_), Ok(_)) => false,
+        }) && left.avg_entry_price() == right.avg_entry_price()
+            && left.realized_pnl_outcome() == right.realized_pnl_outcome()
+            && left.lost_cost_basis() == right.lost_cost_basis()
+    }
+
+    fn report_owns_position_halt(leg: &LegDelta, current: Holdings) -> bool {
+        matches!(leg.pnl_outcome, Some(Err(_)))
+            && leg
+                .position_left
+                .is_some_and(|left| Self::same_position(left, current))
+    }
+
+    /// Re-evaluates the report's net movement while preserving bucket writes.
+    #[allow(clippy::too_many_arguments)]
+    fn movement_accounting(
+        &self,
+        account_id: AccountId,
+        asset: &Asset,
+        before: Holdings,
+        after: Holdings,
+        leg: LegDelta,
+        deltas: &FillCancelDeltas,
+        open_account_currency: bool,
+    ) -> (Holdings, LegDelta) {
+        if before.available() == after.available() && before.held() == after.held() {
+            return (after.with_position_accounting(before), leg);
+        }
+        if matches!((Self::owned_quantity(before), Self::owned_quantity(after)),
+            (Ok(left), Ok(right)) if left == right)
+        {
+            return (after.with_position_accounting(before), leg);
+        }
+        let mut updated = leg;
+        let mut accumulation = if let Some(accumulation) = leg
+            .movement
+            .filter(|entry| Self::same_position(before, entry.left))
+        {
+            accumulation
+        } else {
+            if let Some(accumulation) = leg.movement {
+                updated.account_pnl =
+                    Self::sum_contributions(updated.account_pnl, accumulation.contribution);
+            }
+            MovementAccumulation {
+                before,
+                left: before,
+                open_account_currency,
+                prior_outcome: leg.pnl_outcome,
+                contribution: Ok(None),
+            }
+        };
+        accumulation.open_account_currency |= open_account_currency;
+        let base = accumulation.before;
+        let evaluation = (|| -> Result<_, AdjustmentOverflowError> {
+            let owned = Self::owned_quantity(base)
+                .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+            let end = Self::owned_quantity(after)
+                .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+            let quantity = end
+                .checked_sub(owned)
+                .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
+            if end == owned {
+                return Ok((base, Ok(None), None));
+            }
+            let account_asset = deltas.account_currency.as_ref() == Some(asset);
+            let tracked = base.avg_entry_price().is_some() || base.lost_cost_basis();
+            let crosses = !owned.is_zero()
+                && !end.is_zero()
+                && (owned > PositionSize::ZERO) != (end > PositionSize::ZERO);
+            let quantity_only = (account_asset
+                && base.avg_entry_price().is_none()
+                && !(accumulation.open_account_currency && owned.is_zero()))
+                || (!tracked && !owned.is_zero() && !crosses)
+                || (deltas.account_currency.is_none() && !tracked);
+            if quantity_only {
+                Ok((base, Ok(None), None))
+            } else {
+                let rate = match deltas.account_currency.as_ref() {
+                    Some(currency) => self
+                        .account_currency_factor(account_id, deltas.account_group, asset, currency)
+                        .map(Price::new)
+                        .ok_or(PnlHaltReason::MissingFx),
+                    None => Err(PnlHaltReason::MissingAccountCurrency),
+                };
+                let realizes = tracked
+                    && !owned.is_zero()
+                    && (owned > PositionSize::ZERO) != (quantity > PositionSize::ZERO);
+                let contribution = if realizes {
+                    match rate {
+                        Ok(price) => {
+                            Self::account_position_pnl_contribution(base, quantity, Some(price))
+                        }
+                        Err(reason) => Err(reason),
+                    }
+                } else {
+                    Ok(None)
+                };
+                // Only the part beyond an untracked or lost basis opens.
+                let opening_without_basis =
+                    base.avg_entry_price().is_none() && (owned.is_zero() || crosses);
+                let formula_base = if opening_without_basis {
+                    Holdings::zero().with_position_accounting(base)
+                } else {
+                    base
+                };
+                let formula_quantity = if opening_without_basis { end } else { quantity };
+                let mut failure = rate.err();
+                let operation = match rate {
+                    Ok(price) => {
+                        match formula_base.realize_position_fill(formula_quantity, price) {
+                            Ok(operation) => operation,
+                            Err(_) => {
+                                failure = Some(PnlHaltReason::ArithmeticOverflow);
+                                formula_base.halt_realized_pnl_for_unpriced_fill(
+                                    formula_quantity,
+                                    PnlHaltReason::ArithmeticOverflow,
+                                )?
+                            }
+                        }
+                    }
+                    Err(reason) => formula_base
+                        .halt_realized_pnl_for_unpriced_fill(formula_quantity, reason)?,
+                };
+                let mut accounted = operation.holdings();
+                // The written remainder can survive a rounded formula close.
+                if crosses || (realizes && !end.is_zero()) {
+                    accounted = accounted.with_avg_entry_price(if crosses {
+                        match rate {
+                            Ok(price) if failure != Some(PnlHaltReason::ArithmeticOverflow) => {
+                                Some(price)
+                            }
+                            Ok(_) | Err(_) => None,
+                        }
+                    } else {
+                        base.avg_entry_price()
+                    });
+                }
+                if realizes && base.avg_entry_price().is_none() {
+                    let reason = match rate {
+                        Ok(_) => PnlHaltReason::MissingCostBasis,
+                        Err(reason) => reason,
+                    };
+                    Self::select_pnl_halt_reason(&mut failure, reason);
+                    accounted = accounted
+                        .halt_realized_pnl_preserving_average(reason)
+                        .holdings();
+                }
+                if Self::report_owns_position_halt(&leg, before) {
+                    if let (Some(Err(previous)), Some(candidate)) = (leg.pnl_outcome, failure) {
+                        let reason = Self::preferred_pnl_halt_reason(previous, candidate);
+                        accounted = accounted
+                            .with_realized_pnl_state(None)
+                            .halt_realized_pnl_preserving_average(reason)
+                            .holdings();
+                    }
+                }
+                let outcome = match (
+                    base.realized_pnl_halt_reason(),
+                    accounted.realized_pnl_halt_reason(),
+                ) {
+                    (None, Some(reason)) => Some(Err(reason)),
+                    (Some(_), Some(reason)) => {
+                        Self::report_owns_position_halt(&leg, before).then_some(Err(reason))
+                    }
+                    (None, None) | (Some(_), None) => operation.outcome(),
+                };
+                let accounted = after
+                    .with_position_accounting(accounted)
+                    .after_position_change(base);
+                Ok((accounted, contribution, outcome))
+            }
+        })();
+        let (accounted, contribution, outcome) = match evaluation {
+            Ok(value) => value,
+            Err(AdjustmentOverflowError::ArithmeticOverflow) => {
+                let operation = Self::position_halt_for_report(
+                    base,
+                    accumulation.prior_outcome,
+                    PnlHaltReason::ArithmeticOverflow,
+                );
+                (
+                    after
+                        .with_position_accounting(operation.holdings())
+                        .with_avg_entry_price(None)
+                        .after_position_change(base),
+                    Err(PnlHaltReason::ArithmeticOverflow),
+                    operation.outcome(),
+                )
+            }
+        };
+        let mut result = after.with_position_accounting(accounted);
+        updated.pnl_outcome = accumulation.prior_outcome;
+        let overflowed = Self::merge_position_outcome(&mut updated, outcome);
+        if after.available() == -after.held() {
+            result = result.with_avg_entry_price(None);
+        }
+        result = Self::finish_position_outcome(result, overflowed);
+        updated.position_touched = true;
+        updated.position_left =
+            if before.realized_pnl_is_halted() && !Self::report_owns_position_halt(&leg, before) {
+                None
+            } else {
+                Some(result)
+            };
+        accumulation.left = result;
+        accumulation.contribution = contribution;
+        updated.movement = Some(accumulation);
+        (result, updated)
+    }
+
+    fn finish_position_outcome(holdings: Holdings, overflowed: bool) -> Holdings {
+        if overflowed {
+            return holdings
+                .halt_realized_pnl_preserving_average(PnlHaltReason::ArithmeticOverflow)
+                .holdings();
+        }
+        holdings
+    }
+
+    fn merge_position_outcome(leg: &mut LegDelta, outcome: Option<crate::PnlOutcome>) -> bool {
+        let numeric_pair = matches!((leg.pnl_outcome, outcome), (Some(Ok(_)), Some(Ok(_))));
+        leg.pnl_outcome = match (leg.pnl_outcome, outcome) {
+            (current, None) => current,
+            (Some(Err(left)), Some(Err(right))) => {
+                let reason = Self::preferred_pnl_halt_reason(left, right);
+                Some(Err(reason))
+            }
+            (Some(Err(reason)), Some(Ok(_))) | (_, Some(Err(reason))) => Some(Err(reason)),
+            (None, Some(Ok(amount))) => Some(Ok(amount)),
+            (Some(Ok(previous)), Some(Ok(amount))) => Some(
+                previous
+                    .delta
+                    .checked_add(amount.delta)
+                    .map(|delta| PnlOutcomeAmount {
+                        delta,
+                        absolute: amount.absolute,
+                    })
+                    .map_err(|_| PnlHaltReason::ArithmeticOverflow),
+            ),
+        };
+        numeric_pair && leg.pnl_outcome == Some(Err(PnlHaltReason::ArithmeticOverflow))
+    }
+
     // Account PnL derives the event contribution from quantity and cost basis,
     // never from the position ledger's sticky state or emitted delta.
     pub(super) fn account_position_pnl_contribution(
@@ -283,11 +642,9 @@ where
     }
 
     fn record_position_pnl_operation(
-        deltas: &mut FillCancelDeltas,
+        leg: &mut LegDelta,
         operation: PositionPnlOperation,
-    ) -> bool {
-        // A silent nonzero economic delta is valid only while the position
-        // ledger is halted; account PnL computes its delta independently.
+    ) -> Holdings {
         debug_assert!(
             operation.outcome().is_some()
                 || operation.holdings().realized_pnl_is_halted()
@@ -295,28 +652,12 @@ where
                     .realized_delta()
                     .is_none_or(|delta| delta.is_zero())
         );
-        let leg = &mut deltas.underlying;
-        let mut overflowed = false;
-        leg.pnl_outcome = match (leg.pnl_outcome, operation.outcome()) {
-            (current, None) => current,
-            (_, Some(Err(reason))) => Some(Err(reason)),
-            (None, Some(Ok(amount))) => Some(Ok(amount)),
-            (Some(Ok(current)), Some(Ok(next))) => match current.delta.checked_add(next.delta) {
-                Ok(delta) => Some(Ok(PnlOutcomeAmount {
-                    delta,
-                    absolute: next.absolute,
-                })),
-                Err(_) => {
-                    overflowed = true;
-                    Some(Err(PnlHaltReason::ArithmeticOverflow))
-                }
-            },
-            (Some(Err(reason)), Some(Ok(_))) => Some(Err(reason)),
-        };
-        if let Some(average_entry_price) = operation.average_entry_price() {
-            leg.average_entry_price = Some(average_entry_price);
+        let overflowed = Self::merge_position_outcome(leg, operation.outcome());
+        let holdings = Self::finish_position_outcome(operation.holdings(), overflowed);
+        if operation.outcome().is_some() {
+            leg.position_left = Some(holdings);
         }
-        overflowed
+        holdings
     }
 
     fn fold_fee_into_realized_pnl(
@@ -339,22 +680,55 @@ where
             Holdings::zero,
             |slot, _is_new| {
                 let operation = slot.add_realized_pnl_contribution(fee_delta);
-                *slot = operation.holdings();
+                if let Some(mut accumulation) = deltas.underlying.movement {
+                    if Self::same_position(*slot, accumulation.left) {
+                        let base_operation =
+                            accumulation.before.add_realized_pnl_contribution(fee_delta);
+                        accumulation.before = base_operation.holdings();
+                        accumulation.left = operation.holdings();
+                        let mut prior = deltas.underlying;
+                        prior.pnl_outcome = accumulation.prior_outcome;
+                        accumulation.before =
+                            Self::record_position_pnl_operation(&mut prior, base_operation);
+                        accumulation.prior_outcome = prior.pnl_outcome;
+                        deltas.underlying.movement = Some(accumulation);
+                    } else {
+                        deltas.underlying.account_pnl = Self::sum_contributions(
+                            deltas.underlying.account_pnl,
+                            accumulation.contribution,
+                        );
+                        deltas.underlying.movement = None;
+                    }
+                }
+                *slot = Self::record_position_pnl_operation(&mut deltas.underlying, operation);
+                if let Some(accumulation) = &mut deltas.underlying.movement {
+                    if Self::same_position(operation.holdings(), accumulation.left) {
+                        accumulation.left = *slot;
+                    }
+                }
                 (*slot, operation)
             },
         );
-        let aggregation_overflowed = Self::record_position_pnl_operation(deltas, operation);
-        if aggregation_overflowed {
-            self.halt_position_pnl(
-                account_id,
-                underlying_asset,
-                PnlHaltReason::ArithmeticOverflow,
-                deltas,
-            );
-            return;
-        }
         if operation.outcome().is_some() {
             deltas.underlying.final_holdings = Some(holdings);
+        }
+    }
+
+    fn position_halt_for_report(
+        holdings: Holdings,
+        prior_outcome: Option<crate::PnlOutcome>,
+        reason: PnlHaltReason,
+    ) -> PositionPnlOperation {
+        match (holdings.realized_pnl_halt_reason(), prior_outcome) {
+            (Some(previous), Some(Err(_))) => {
+                let selected = Self::preferred_pnl_halt_reason(previous, reason);
+                holdings
+                    .with_realized_pnl_state(None)
+                    .halt_realized_pnl_preserving_average(selected)
+            }
+            (None, _) | (Some(_), None | Some(Ok(_))) => {
+                holdings.halt_realized_pnl_preserving_average(reason)
+            }
         }
     }
 
@@ -372,12 +746,39 @@ where
             (account_id, underlying_asset.clone()),
             Holdings::zero,
             |slot, _is_new| {
-                let operation = slot.halt_realized_pnl_preserving_average(halt_reason);
+                let prior_outcome = if Self::report_owns_position_halt(&deltas.underlying, *slot) {
+                    deltas.underlying.pnl_outcome
+                } else {
+                    None
+                };
+                let operation = Self::position_halt_for_report(*slot, prior_outcome, halt_reason);
+                if let Some(mut accumulation) = deltas.underlying.movement {
+                    if Self::same_position(*slot, accumulation.left) {
+                        let base_operation = Self::position_halt_for_report(
+                            accumulation.before,
+                            accumulation.prior_outcome,
+                            halt_reason,
+                        );
+                        accumulation.before = base_operation.holdings();
+                        accumulation.left = operation.holdings();
+                        let mut prior = deltas.underlying;
+                        prior.pnl_outcome = accumulation.prior_outcome;
+                        Self::merge_position_outcome(&mut prior, base_operation.outcome());
+                        accumulation.prior_outcome = prior.pnl_outcome;
+                        deltas.underlying.movement = Some(accumulation);
+                    } else {
+                        deltas.underlying.account_pnl = Self::sum_contributions(
+                            deltas.underlying.account_pnl,
+                            accumulation.contribution,
+                        );
+                        deltas.underlying.movement = None;
+                    }
+                }
                 *slot = operation.holdings();
                 (*slot, operation)
             },
         );
-        let _ = Self::record_position_pnl_operation(deltas, operation);
+        let _ = Self::record_position_pnl_operation(&mut deltas.underlying, operation);
         if operation.outcome().is_some() {
             deltas.underlying.final_holdings = Some(holdings);
         }
@@ -413,9 +814,21 @@ where
                 ),
             )
         })?;
+        let mut movement_update = None;
         let new_h = self
             .mutate_slot((account_id, fee.currency.clone()), |h| {
                 let after = h.apply_fill_inflow(amount)?;
+                let leg = *deltas.asset_leg_mut(&fee.currency, underlying_asset, settlement_asset);
+                let (after, updated) = self.movement_accounting(
+                    account_id,
+                    &fee.currency,
+                    h,
+                    after,
+                    leg,
+                    deltas,
+                    false,
+                );
+                movement_update = Some(updated);
                 self.fill_short_proceeds(
                     (account_id, fee.currency.clone()),
                     &h,
@@ -436,6 +849,9 @@ where
                 )
             })?;
         let leg = deltas.asset_leg_mut(&fee.currency, underlying_asset, settlement_asset);
+        if let Some(updated) = movement_update {
+            *leg = updated;
+        }
         leg.balance_delta = balance_delta;
         leg.final_holdings = Some(new_h);
         Ok(())
@@ -449,156 +865,48 @@ where
         &self,
         account_group: Option<AccountGroupId>,
         account_currency: &Option<Asset>,
-        settings: &super::SpotFundsSettings,
         account_id: AccountId,
         underlying_asset: &Asset,
         settlement_asset: &Asset,
         fee: &MonetaryAmount,
         deltas: &mut FillCancelDeltas,
-    ) -> Result<AccountPnlApplication, AccountBlock>
+    ) -> Result<(), AccountBlock>
     where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
         if fee.amount.is_zero() {
-            return Ok(AccountPnlApplication {
-                account_pnl: None,
-                account_block: None,
-            });
+            return Ok(());
         }
 
-        let (account_pnl_halt_reason_before, account_pnl_provenance_before) = match self
-            .pnl
-            .with(&account_id, |entry| (entry.state, entry.assertion_token))
-        {
-            None | Some((crate::PnlState::Value(_), _)) => (None, None),
-            Some((crate::PnlState::Halted(reason), provenance)) => (Some(reason), provenance),
-        };
-        let position_pnl_was_halted = self
-            .holdings
-            .with(&(account_id, underlying_asset.clone()), |holdings| {
-                holdings.realized_pnl_is_halted()
-            })
-            .unwrap_or(false);
-        let mut position_pnl_halt = false;
-        let mut position_pnl_halt_reason = None;
-        let pnl_barriers = settings
-            .pnl_barriers()
-            .barriers_for(account_id, account_group, account_currency.as_ref())
-            .map(|(mode, barrier)| (mode, barrier.clone()))
-            .collect::<Vec<_>>();
-        // A barrier currency mismatch is a static configuration fault rather
-        // than a consequence of this report, so surfacing it must not depend on
-        // the report engaging the account P&L line.
-        let barrier_currency_mismatch_block = pnl_barriers.iter().find_map(|(_, barrier)| {
-            super::rejects::account_pnl_barrier_currency_mismatch_block(
-                account_currency.as_ref(),
-                barrier,
-            )
-        });
-        let mut account_pnl_halt_reason = None;
+        let mut pnl_halt_reason = None;
         let fee_pnl_delta = match account_currency.as_ref() {
             Some(account_currency) => {
                 match self.fee_account_pnl_delta(account_id, account_group, fee, account_currency) {
                     Ok(delta) => Some(delta),
                     Err(reason) => {
-                        position_pnl_halt = true;
-                        if !position_pnl_was_halted {
-                            Self::select_pnl_halt_reason(&mut position_pnl_halt_reason, reason);
-                        }
-                        if account_pnl_halt_reason_before.is_none() {
-                            Self::select_pnl_halt_reason(&mut account_pnl_halt_reason, reason);
-                        }
+                        pnl_halt_reason = Some(reason);
                         None
                     }
                 }
             }
             None => {
-                position_pnl_halt = true;
-                if !position_pnl_was_halted {
-                    Self::select_pnl_halt_reason(
-                        &mut position_pnl_halt_reason,
-                        PnlHaltReason::MissingAccountCurrency,
-                    );
-                }
-                if account_pnl_halt_reason_before.is_none() {
-                    Self::select_pnl_halt_reason(
-                        &mut account_pnl_halt_reason,
-                        PnlHaltReason::MissingAccountCurrency,
-                    );
-                }
+                pnl_halt_reason = Some(PnlHaltReason::MissingAccountCurrency);
                 None
             }
         };
 
         self.apply_fee_debit(account_id, underlying_asset, settlement_asset, fee, deltas)?;
-        if let Some(reason) = position_pnl_halt_reason {
+        if let Some(reason) = pnl_halt_reason {
             self.halt_position_pnl(account_id, underlying_asset, reason, deltas);
         }
-        self.fold_fee_into_realized_pnl(
-            account_id,
-            underlying_asset,
-            if position_pnl_halt {
-                None
-            } else {
-                fee_pnl_delta
-            },
-            deltas,
-        );
-        let stored_halt_block = account_pnl_halt_reason_before.and_then(|reason| {
-            super::rejects::account_pnl_block_for_barriers(
-                pnl_barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
-                account_currency.as_ref(),
-                crate::PnlState::Halted(reason),
-                account_pnl_provenance_before,
-            )
-        });
-        // Every remaining pair of Options means the same thing here: no account
-        // P&L outcome and no new halt block for this report. Enumerating them
-        // buys no variant protection either, because the scrutinee is a pair of
-        // Options rather than the reason enum itself.
-        // fallback(approved): the remaining pairs all mean "nothing to report"
-        let (account_pnl, new_halt_block) = match (account_pnl_halt_reason, fee_pnl_delta) {
-            (None, Some(delta)) if account_pnl_halt_reason_before.is_none() => {
-                let (result, block) = self.apply_account_pnl_delta(
-                    account_id,
-                    account_currency.as_ref(),
-                    &pnl_barriers,
-                    delta,
-                );
-                (
-                    result.map(|result| AccountPnlOutcome {
-                        result,
-                        account_id,
-                        policy_group_id: self.group_id(),
-                    }),
-                    block,
-                )
-            }
-            (Some(reason), _) if account_pnl_halt_reason_before.is_none() => {
-                let (reason, transitioned) = self.halt_account_pnl(account_id, reason);
-                let block = super::rejects::account_pnl_block_for_barriers(
-                    pnl_barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
-                    account_currency.as_ref(),
-                    crate::PnlState::Halted(reason),
-                    None,
-                );
-                (
-                    transitioned.then_some(AccountPnlOutcome {
-                        result: Err(reason),
-                        account_id,
-                        policy_group_id: self.group_id(),
-                    }),
-                    block,
-                )
-            }
-            _ => (None, None),
+        self.fold_fee_into_realized_pnl(account_id, underlying_asset, fee_pnl_delta, deltas);
+        let contribution = match pnl_halt_reason {
+            Some(reason) => Err(reason),
+            None => Ok(fee_pnl_delta),
         };
-        Ok(AccountPnlApplication {
-            account_pnl,
-            account_block: barrier_currency_mismatch_block
-                .or(stored_halt_block)
-                .or(new_halt_block),
-        })
+        deltas.underlying.account_pnl =
+            Self::sum_contributions(deltas.underlying.account_pnl, contribution);
+        Ok(())
     }
 
     pub(super) fn update_account_pnl(
@@ -689,7 +997,7 @@ where
         &self,
         account_id: AccountId,
         reason: PnlHaltReason,
-    ) -> (PnlHaltReason, bool) {
+    ) -> (PnlHaltReason, bool, Option<u64>) {
         let owner_id = crate::core::mutation::next_mutation_owner_id();
         let _lease = self.acquire_account_pnl_lease(account_id, owner_id);
         self.pnl.with_mut(
@@ -701,9 +1009,9 @@ where
                         state: crate::PnlState::Halted(reason),
                         assertion_token: None,
                     };
-                    (reason, true)
+                    (reason, true, None)
                 }
-                crate::PnlState::Halted(existing) => (existing, false),
+                crate::PnlState::Halted(existing) => (existing, false, entry.assertion_token),
             },
         )
     }
@@ -826,7 +1134,6 @@ where
         &self,
         account_group: Option<AccountGroupId>,
         account_currency: &Option<Asset>,
-        settings: &super::SpotFundsSettings,
         account_id: AccountId,
         underlying_asset: &Asset,
         settlement_asset: &Asset,
@@ -837,7 +1144,7 @@ where
         fee: Option<&MonetaryAmount>,
         lock: &PreTradeLock,
         deltas: &mut FillCancelDeltas,
-    ) -> Result<AccountPnlApplication, AccountBlock>
+    ) -> Result<(), AccountBlock>
     where
         <<Sync as SyncMode>::StorageLockingPolicyFactory as crate::storage::LockingPolicyFactory>::Policy: 'static,
     {
@@ -864,58 +1171,20 @@ where
             Side::Sell => neg(qty_pos),
         };
         let touches_position_accounting = !underlying_flow.is_zero();
-        // Stored halts must be observed by any later position or fee event so
-        // a premature operator unblock is corrected. Numerical account PnL is
-        // narrower: it is rechecked only when this call establishes a new
-        // realized contribution.
-        let observes_account_pnl = touches_position_accounting || nonzero_fee.is_some();
-        let account_pnl_entry_before = self
-            .pnl
-            .with(&account_id, |entry| (entry.state, entry.assertion_token));
-        let (account_pnl_halt_reason_before, account_pnl_provenance_before) =
-            match account_pnl_entry_before {
-                None | Some((crate::PnlState::Value(_), _)) => (None, None),
-                Some((crate::PnlState::Halted(reason), provenance)) => (Some(reason), provenance),
-            };
-        let position_pnl_halt_reason_before = self
-            .holdings
-            .with(&(account_id, underlying_asset.clone()), |h| {
-                h.realized_pnl_halt_reason()
-            })
-            .flatten();
-        let position_pnl_was_halted = position_pnl_halt_reason_before.is_some();
-        let pnl_barriers = settings
-            .pnl_barriers()
-            .barriers_for(account_id, account_group, account_currency.as_ref())
-            .map(|(mode, barrier)| (mode, barrier.clone()))
-            .collect::<Vec<_>>();
-        // A barrier currency mismatch is a static configuration fault rather
-        // than a consequence of this report, so surfacing it must not depend on
-        // the report engaging the account P&L line.
-        let barrier_currency_mismatch_block = pnl_barriers.iter().find_map(|(_, barrier)| {
-            super::rejects::account_pnl_barrier_currency_mismatch_block(
-                account_currency.as_ref(),
-                barrier,
-            )
-        });
-        let mut position_pnl_halt = false;
         let mut position_pnl_halt_reason = None;
-        let mut account_pnl_halt_reason = None;
+        let mut fee_pnl_halt_reason = None;
         let mut account_pnl_fill_halt_reason = None;
         if nonzero_fee.is_some() && account_currency.is_none() {
             Self::select_pnl_halt_reason(
-                &mut account_pnl_halt_reason,
+                &mut fee_pnl_halt_reason,
                 PnlHaltReason::MissingAccountCurrency,
             );
         }
-        if (touches_position_accounting || nonzero_fee.is_some()) && account_currency.is_none() {
-            position_pnl_halt = true;
-            if !position_pnl_was_halted {
-                Self::select_pnl_halt_reason(
-                    &mut position_pnl_halt_reason,
-                    PnlHaltReason::MissingAccountCurrency,
-                );
-            }
+        if touches_position_accounting && account_currency.is_none() {
+            Self::select_pnl_halt_reason(
+                &mut position_pnl_halt_reason,
+                PnlHaltReason::MissingAccountCurrency,
+            );
         }
         let account_currency_price = if touches_position_accounting {
             match account_currency.as_ref() {
@@ -928,13 +1197,10 @@ where
                 ) {
                     Ok(Some(price)) => Some(price),
                     Ok(None) => {
-                        position_pnl_halt = true;
-                        if !position_pnl_was_halted {
-                            Self::select_pnl_halt_reason(
-                                &mut position_pnl_halt_reason,
-                                PnlHaltReason::MissingFx,
-                            );
-                        }
+                        Self::select_pnl_halt_reason(
+                            &mut position_pnl_halt_reason,
+                            PnlHaltReason::MissingFx,
+                        );
                         Self::select_pnl_halt_reason(
                             &mut account_pnl_fill_halt_reason,
                             PnlHaltReason::MissingFx,
@@ -942,10 +1208,7 @@ where
                         None
                     }
                     Err(reason) => {
-                        position_pnl_halt = true;
-                        if !position_pnl_was_halted {
-                            Self::select_pnl_halt_reason(&mut position_pnl_halt_reason, reason);
-                        }
+                        Self::select_pnl_halt_reason(&mut position_pnl_halt_reason, reason);
                         Self::select_pnl_halt_reason(&mut account_pnl_fill_halt_reason, reason);
                         None
                     }
@@ -967,11 +1230,7 @@ where
                 match self.fee_account_pnl_delta(account_id, account_group, fee, account_currency) {
                     Ok(delta) => Some(delta),
                     Err(reason) => {
-                        position_pnl_halt = true;
-                        if !position_pnl_was_halted {
-                            Self::select_pnl_halt_reason(&mut position_pnl_halt_reason, reason);
-                        }
-                        Self::select_pnl_halt_reason(&mut account_pnl_halt_reason, reason);
+                        Self::select_pnl_halt_reason(&mut fee_pnl_halt_reason, reason);
                         None
                     }
                 }
@@ -980,9 +1239,9 @@ where
         };
 
         // Every non-zero fill must either update the account-currency cost
-        // basis or carry the fresh or sticky position halt reason.
+        // basis or carry the trade's halt reason.
         let underlying_pnl_halt_reason = if touches_position_accounting {
-            position_pnl_halt_reason.or(position_pnl_halt_reason_before)
+            position_pnl_halt_reason
         } else {
             None
         };
@@ -1020,7 +1279,6 @@ where
                 quantity: trade.quantity,
             },
         });
-        let mut account_position_pnl_contribution = None;
         for (
             kind,
             asset,
@@ -1071,155 +1329,43 @@ where
                 realize_price,
                 position_pnl_halt_reason,
                 operation,
+                underlying_asset == settlement_asset,
                 deltas,
             )?;
             if kind == LegKind::Underlying {
-                account_position_pnl_contribution = contribution;
-            }
-        }
-        let account_pnl_fill_engaged = matches!(
-            account_position_pnl_contribution,
-            Some(Ok(Some(_))) | Some(Err(_))
-        );
-        let account_pnl_engaged = nonzero_fee.is_some() || account_pnl_fill_engaged;
-        if account_pnl_fill_engaged {
-            if account_currency.is_none() {
-                Self::select_pnl_halt_reason(
-                    &mut account_pnl_halt_reason,
-                    PnlHaltReason::MissingAccountCurrency,
-                );
-            }
-            if let Some(reason) = account_pnl_fill_halt_reason {
-                Self::select_pnl_halt_reason(&mut account_pnl_halt_reason, reason);
-            }
-            if let Some(Err(reason)) = account_position_pnl_contribution {
-                Self::select_pnl_halt_reason(&mut account_pnl_halt_reason, reason);
+                let contribution = match contribution {
+                    Some(Err(PnlHaltReason::ArithmeticOverflow)) => {
+                        Err(PnlHaltReason::ArithmeticOverflow)
+                    }
+                    Some(Ok(None)) | None => Ok(None),
+                    Some(value) => {
+                        if account_currency.is_none() {
+                            Err(PnlHaltReason::MissingAccountCurrency)
+                        } else if let Some(reason) = account_pnl_fill_halt_reason {
+                            Err(reason)
+                        } else {
+                            value
+                        }
+                    }
+                };
+                deltas.underlying.account_pnl =
+                    Self::sum_contributions(deltas.underlying.account_pnl, contribution);
             }
         }
         if let Some(fee) = nonzero_fee {
             self.apply_fee_debit(account_id, underlying_asset, settlement_asset, fee, deltas)?;
-        }
-        if let Some(reason) = position_pnl_halt_reason {
-            if !matches!(deltas.underlying.pnl_outcome, Some(Err(_))) {
+            if let Some(reason) = fee_pnl_halt_reason {
                 self.halt_position_pnl(account_id, underlying_asset, reason, deltas);
             }
+            self.fold_fee_into_realized_pnl(account_id, underlying_asset, fee_pnl_delta, deltas);
+            let contribution = match fee_pnl_halt_reason {
+                Some(reason) => Err(reason),
+                None => Ok(fee_pnl_delta),
+            };
+            deltas.underlying.account_pnl =
+                Self::sum_contributions(deltas.underlying.account_pnl, contribution);
         }
-
-        let account_pnl_delta = match (
-            account_pnl_engaged,
-            account_pnl_halt_reason_before.is_some(),
-            account_pnl_halt_reason,
-        ) {
-            (true, false, None) => {
-                let position_delta = if touches_position_accounting {
-                    match account_position_pnl_contribution {
-                        Some(Ok(Some(delta))) => Some(delta),
-                        Some(Ok(None)) => Some(Pnl::ZERO),
-                        Some(Err(_)) | None => {
-                            Self::select_pnl_halt_reason(
-                                &mut account_pnl_halt_reason,
-                                PnlHaltReason::MissingInitialPnl,
-                            );
-                            None
-                        }
-                    }
-                } else {
-                    Some(Pnl::ZERO)
-                };
-                let fee_delta = if nonzero_fee.is_some() {
-                    fee_pnl_delta
-                } else {
-                    Some(Pnl::ZERO)
-                };
-                match (position_delta, fee_delta) {
-                    (Some(position_delta), Some(fee_delta)) => {
-                        match position_delta.checked_add(fee_delta) {
-                            Ok(delta) => Some(delta),
-                            Err(_) => {
-                                Self::select_pnl_halt_reason(
-                                    &mut account_pnl_halt_reason,
-                                    PnlHaltReason::ArithmeticOverflow,
-                                );
-                                None
-                            }
-                        }
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        self.fold_fee_into_realized_pnl(
-            account_id,
-            underlying_asset,
-            if position_pnl_halt {
-                None
-            } else {
-                fee_pnl_delta
-            },
-            deltas,
-        );
-        let stored_pnl_block = if observes_account_pnl {
-            account_pnl_halt_reason_before.and_then(|reason| {
-                super::rejects::account_pnl_block_for_barriers(
-                    pnl_barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
-                    account_currency.as_ref(),
-                    crate::PnlState::Halted(reason),
-                    account_pnl_provenance_before,
-                )
-            })
-        } else {
-            None
-        };
-        // Every remaining pair of Options means the same thing here: no account
-        // P&L outcome and no new halt block for this report. Enumerating them
-        // buys no variant protection either, because the scrutinee is a pair of
-        // Options rather than the reason enum itself.
-        // fallback(approved): the remaining pairs all mean "nothing to report"
-        let (account_pnl, new_halt_block) = match (account_pnl_halt_reason, account_pnl_delta) {
-            (Some(halt_reason), _)
-                if account_pnl_engaged && account_pnl_halt_reason_before.is_none() =>
-            {
-                let (halt_reason, transitioned) = self.halt_account_pnl(account_id, halt_reason);
-                let block = super::rejects::account_pnl_block_for_barriers(
-                    pnl_barriers.iter().map(|(mode, barrier)| (*mode, barrier)),
-                    account_currency.as_ref(),
-                    crate::PnlState::Halted(halt_reason),
-                    None,
-                );
-                (
-                    transitioned.then_some(AccountPnlOutcome {
-                        result: Err(halt_reason),
-                        account_id,
-                        policy_group_id: self.group_id(),
-                    }),
-                    block,
-                )
-            }
-            (None, Some(delta)) => {
-                let (result, block) = self.apply_account_pnl_delta(
-                    account_id,
-                    account_currency.as_ref(),
-                    &pnl_barriers,
-                    delta,
-                );
-                (
-                    result.map(|result| AccountPnlOutcome {
-                        result,
-                        account_id,
-                        policy_group_id: self.group_id(),
-                    }),
-                    block,
-                )
-            }
-            _ => (None, None),
-        };
-        Ok(AccountPnlApplication {
-            account_pnl,
-            account_block: barrier_currency_mismatch_block
-                .or(stored_pnl_block)
-                .or(new_halt_block),
-        })
+        Ok(())
     }
 
     /// Reconciles one asset leg of a fill: `held -= covered`,
@@ -1253,6 +1399,7 @@ where
         realize_price: Option<Price>,
         position_pnl_halt_reason: Option<PnlHaltReason>,
         short_proceeds: Option<ShortProceedsFill<'_>>,
+        own_asset: bool,
         deltas: &mut FillCancelDeltas,
     ) -> Result<Option<Result<Option<Pnl>, PnlHaltReason>>, AccountBlock>
     where
@@ -1262,7 +1409,9 @@ where
             return Ok(None);
         }
 
+        let mut movement_update = None;
         let mut pnl_operation = None;
+        let mut position_update = None;
         let mut account_pnl_delta = None;
         let mut applied = (PositionSize::ZERO, PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
@@ -1317,11 +1466,18 @@ where
                 // credit; this never adds back to available and never drains
                 // past zero.
                 let drained = covered_part(incoming_consume, after_credit.incoming());
-                let after = if drained.is_zero() {
+                let mut after = if drained.is_zero() {
                     after_credit
                 } else {
                     after_credit.consume_incoming(drained)?
                 };
+                if kind == LegKind::Settlement {
+                    let leg = *deltas.leg_mut(kind);
+                    let (accounted, updated) = self
+                        .movement_accounting(account_id, asset, h, after, leg, deltas, own_asset);
+                    after = accounted;
+                    movement_update = Some(updated);
+                }
                 // Last, so a failure above leaves the proceeds untouched; a
                 // failure here leaves the slot unwritten.
                 let leg = deltas.leg_mut(kind);
@@ -1344,6 +1500,26 @@ where
                     short_proceeds,
                     deltas,
                 )?;
+                if let Some(operation) = pnl_operation {
+                    let mut updated = deltas.underlying;
+                    if let Some(accumulation) = updated.movement.take() {
+                        updated.account_pnl =
+                            Self::sum_contributions(updated.account_pnl, accumulation.contribution);
+                    }
+                    let accounted = Self::record_position_pnl_operation(&mut updated, operation);
+                    after = after
+                        .with_position_accounting(accounted)
+                        .after_position_change(h);
+                    updated.position_touched = true;
+                    updated.position_left = if h.realized_pnl_is_halted()
+                        && !Self::report_owns_position_halt(&deltas.underlying, h)
+                    {
+                        None
+                    } else {
+                        Some(after)
+                    };
+                    position_update = Some(updated);
+                }
                 applied = (balance_total, held_total, incoming_total);
                 Ok(after)
             })
@@ -1358,15 +1534,11 @@ where
             })?;
         let (balance_total, held_total, incoming_total) = applied;
 
-        if let Some(operation) = pnl_operation {
-            if Self::record_position_pnl_operation(deltas, operation) {
-                self.halt_position_pnl(
-                    account_id,
-                    asset,
-                    PnlHaltReason::ArithmeticOverflow,
-                    deltas,
-                );
-            }
+        if let Some(updated) = movement_update {
+            *deltas.leg_mut(kind) = updated;
+        }
+        if let Some(updated) = position_update {
+            deltas.underlying = updated;
         }
 
         let leg = deltas.leg_mut(kind);
@@ -1417,8 +1589,13 @@ where
                     ),
                 )
             };
+            let mut movement_update = None;
             let applied = self.mutate_slot((account_id, currency.clone()), |h| {
                 let after = h.apply_fill_inflow(amount)?;
+                let leg = *deltas.asset_leg_mut(&currency, underlying_asset, settlement_asset);
+                let (after, updated) =
+                    self.movement_accounting(account_id, &currency, h, after, leg, deltas, false);
+                movement_update = Some(updated);
                 let delta = after
                     .available()
                     .checked_sub(h.available())
@@ -1435,6 +1612,13 @@ where
             });
             match applied {
                 Ok(after) => {
+                    if let Some(updated) = movement_update {
+                        let leg =
+                            deltas.asset_leg_mut(&currency, underlying_asset, settlement_asset);
+                        let balance_delta = leg.balance_delta;
+                        *leg = updated;
+                        leg.balance_delta = balance_delta;
+                    }
                     deltas
                         .asset_leg_mut(&currency, underlying_asset, settlement_asset)
                         .final_holdings = Some(after)
@@ -1566,13 +1750,14 @@ where
         if held_release.is_zero() && incoming_release.is_zero() {
             return Ok(());
         }
+        let mut movement_update = None;
         let mut applied = (PositionSize::ZERO, PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
                 let released = covered_part(held_release, h.held());
                 let after_held = h.release(released)?;
                 let drained = covered_part(incoming_release, after_held.incoming());
-                let leg = deltas.leg_mut(kind);
+                let mut leg = *deltas.leg_mut(kind);
                 let balance_total = leg
                     .balance_delta
                     .checked_add(released)
@@ -1586,11 +1771,29 @@ where
                     .checked_sub(drained)
                     .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
                 applied = (balance_total, held_total, incoming_total);
-                if drained.is_zero() {
-                    Ok(after_held)
+                let after = if drained.is_zero() {
+                    after_held
                 } else {
-                    after_held.consume_incoming(drained)
+                    after_held.consume_incoming(drained)?
+                };
+                if let Some(mut accumulation) = leg.movement {
+                    if Self::same_position(h, accumulation.left) {
+                        accumulation.left = after;
+                        leg.movement = Some(accumulation);
+                    } else {
+                        leg.account_pnl =
+                            Self::sum_contributions(leg.account_pnl, accumulation.contribution);
+                        leg.movement = None;
+                    }
                 }
+                if leg
+                    .position_left
+                    .is_some_and(|left| Self::same_position(h, left))
+                {
+                    leg.position_left = Some(after);
+                }
+                movement_update = Some(leg);
+                Ok(after)
             })
             .map_err(|_| {
                 arithmetic_overflow_account_block(
@@ -1603,6 +1806,9 @@ where
             })?;
         let (balance_total, held_total, incoming_total) = applied;
         let leg = deltas.leg_mut(kind);
+        if let Some(updated) = movement_update {
+            *leg = updated;
+        }
         leg.balance_delta = balance_total;
         leg.held_delta = held_total;
         leg.incoming_delta = incoming_total;
@@ -1665,12 +1871,13 @@ where
                 let account_currency = ctx.account_currency();
                 (account_group, account_currency, settings)
             });
-            if let Some((account_group, ref account_currency, settings)) = scope {
+            if let Some((account_group, ref account_currency, _)) = scope {
+                deltas.account_group = account_group;
+                deltas.account_currency = account_currency.clone();
                 if let Some(trade) = request.last_trade {
                     match self.apply_trade_fill(
                         account_group,
                         account_currency,
-                        settings,
                         request.account_id,
                         &underlying_asset,
                         &settlement_asset,
@@ -1682,14 +1889,7 @@ where
                         &request.lock,
                         &mut deltas,
                     ) {
-                        Ok(application) => {
-                            if let Some(account_pnl) = application.account_pnl {
-                                account_pnls.push(account_pnl);
-                            }
-                            if let Some(block) = application.account_block {
-                                account_blocks.push(block);
-                            }
-                        }
+                        Ok(()) => {}
                         Err(block) => account_blocks.push(block),
                     }
                 } else if let Some(fee) = request.fee.as_ref() {
@@ -1700,21 +1900,13 @@ where
                     match self.apply_execution_fee(
                         account_group,
                         account_currency,
-                        settings,
                         request.account_id,
                         &underlying_asset,
                         &settlement_asset,
                         fee,
                         &mut deltas,
                     ) {
-                        Ok(application) => {
-                            if let Some(account_pnl) = application.account_pnl {
-                                account_pnls.push(account_pnl);
-                            }
-                            if let Some(block) = application.account_block {
-                                account_blocks.push(block);
-                            }
-                        }
+                        Ok(()) => {}
                         Err(block) => account_blocks.push(block),
                     }
                 }
@@ -1748,6 +1940,24 @@ where
             );
 
             if let Some((account_group, account_currency, settings)) = scope {
+                let application = self.finalize_report_pnl(
+                    request.account_id,
+                    settings,
+                    &deltas,
+                    request
+                        .last_trade
+                        .is_some_and(|trade| !trade.quantity.is_zero())
+                        || request
+                            .fee
+                            .as_ref()
+                            .is_some_and(|fee| !fee.amount.is_zero()),
+                );
+                if let Some(outcome) = application.account_pnl {
+                    account_pnls.push(outcome);
+                }
+                if let Some(block) = application.account_block {
+                    account_blocks.push(block);
+                }
                 if account_blocks.is_empty() {
                     if let Some(block) = self.pnl_axis_block(
                         settings,
@@ -1781,7 +1991,6 @@ where
             group_id,
             underlying_asset.clone(),
             &deltas.underlying,
-            LegKind::Underlying,
             underlying_changes,
         );
         let settlement_changes = deltas.short_proceeds.remove(&settlement_asset);
@@ -1790,19 +1999,11 @@ where
             group_id,
             settlement_asset,
             &deltas.settlement,
-            LegKind::Settlement,
             settlement_changes,
         );
         for (asset, delta) in deltas.other {
             let changes = deltas.short_proceeds.remove(&asset);
-            push_asset_outcome(
-                &mut adjustments,
-                group_id,
-                asset,
-                &delta,
-                LegKind::Settlement,
-                changes,
-            );
+            push_asset_outcome(&mut adjustments, group_id, asset, &delta, changes);
         }
 
         if account_blocks.is_empty() && account_pnls.is_empty() && adjustments.is_empty() {
@@ -1903,7 +2104,6 @@ fn push_asset_outcome(
     group_id: PolicyGroupId,
     asset: Asset,
     leg: &LegDelta,
-    kind: LegKind,
     changes: Option<Vec<ShortProceedsChange>>,
 ) {
     let mut changes = changes
@@ -1912,7 +2112,7 @@ fn push_asset_outcome(
         .filter(|change| !change.delta.is_zero())
         .map(short_proceeds_outcome);
     let first = changes.next();
-    push_leg_outcome(adjustments, group_id, asset.clone(), leg, kind, first);
+    push_leg_outcome(adjustments, group_id, asset.clone(), leg, first);
     for outcome in changes {
         adjustments.push(AccountAdjustmentOutcome {
             policy_group_id: group_id,
@@ -1932,27 +2132,30 @@ fn push_asset_outcome(
 /// Appends a per-asset outcome entry for a leg, omitting zero-delta fields and
 /// the entry entirely when the leg was never touched.
 ///
-/// Realized PnL and the average entry price are emitted only for the underlying
-/// leg. `realized_pnl` comes directly from that position's operation result:
-/// either the changed PnL or the halt reason from this operation. The
-/// separate settlement accumulator never realizes PnL and carries no average.
-/// An own-asset instrument publishes both legs through the underlying one.
+/// Each asset publishes its own realized PnL and final average, including
+/// settlement, fee and released-proceeds movements.
 fn push_leg_outcome(
     adjustments: &mut Vec<AccountAdjustmentOutcome>,
     group_id: PolicyGroupId,
     asset: Asset,
     leg: &LegDelta,
-    kind: LegKind,
     short_proceeds: Option<ShortProceedsOutcome>,
 ) {
     if let Some(h) = leg.final_holdings {
-        let (realized_pnl, average_entry_price) = match kind {
-            LegKind::Underlying => match leg.pnl_outcome {
-                Some(Err(reason)) => (Some(Err(reason)), None),
-                Some(Ok(amount)) => (Some(Ok(amount)), leg.average_entry_price),
-                None => (None, leg.average_entry_price),
-            },
-            LegKind::Settlement => (None, None),
+        let average_entry_price = if leg.position_touched {
+            h.avg_entry_price()
+        } else {
+            None
+        };
+        let realized_pnl = match leg.pnl_outcome {
+            Some(Err(reason)) => Some(Err(reason)),
+            Some(Ok(mut amount)) => {
+                if let Some(absolute) = h.realized_pnl() {
+                    amount.absolute = absolute;
+                }
+                Some(Ok(amount))
+            }
+            None => None,
         };
         let balance = nonzero_outcome(leg.balance_delta, h.available());
         let held = nonzero_outcome(leg.held_delta, h.held());
@@ -1997,3 +2200,7 @@ fn nonzero_outcome(delta: PositionSize, absolute: PositionSize) -> Option<Outcom
         Some(OutcomeAmount { delta, absolute })
     }
 }
+
+#[cfg(test)]
+#[path = "tests/movement_accounting.rs"]
+mod movement_accounting_tests;

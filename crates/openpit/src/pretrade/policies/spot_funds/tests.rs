@@ -18,6 +18,7 @@
 //! Unit tests for [`SpotFundsPolicy`].
 
 mod already_held;
+pub(super) mod movement_cost_basis;
 mod position_limit;
 mod properties;
 mod review_funds;
@@ -7317,7 +7318,7 @@ fn buy_fill_zero_price_nonzero_qty_consumes_held_by_lock_price() {
     assert!(result.account_blocks.is_empty());
 
     // Opening AAPL from flat at a zero fill price seeds the average at 0 and
-    // realizes nothing; the settlement (USD) leg never carries either.
+    // realizes nothing; a zero settlement movement does not engage PnL.
     let aapl_entry = result
         .account_adjustments
         .iter()
@@ -7759,7 +7760,7 @@ fn buy_fill_emits_average_entry_price_and_no_pnl() {
     assert_eq!(aapl_entry.entry.average_entry_price, Some(px("200")));
     assert!(aapl_entry.entry.realized_pnl.is_none());
 
-    // Settlement (USD) leg never carries average or PnL.
+    // Account currency without an average stays an untracked payment.
     let usd_entry = result
         .account_adjustments
         .iter()
@@ -11116,7 +11117,7 @@ fn concurrent_calculation_halt_waits_for_rejected_assertion_then_survives() {
 
     assert_eq!(
         halt.join().expect("calculation halt thread must finish"),
-        (crate::PnlHaltReason::MissingFx, true)
+        (crate::PnlHaltReason::MissingFx, true, None)
     );
     assert_eq!(
         account_pnl_state_of(&policy, acc),
@@ -14462,17 +14463,13 @@ fn same_asset_buy_classifies_pnl_from_the_sequential_underlying_state() {
 
     let result = run_report_with_currency(&policy, &report, usd.clone());
 
-    assert_eq!(result.account_blocks.len(), 1);
-    assert_eq!(
-        result.account_blocks[0].code,
-        RejectCode::PnlKillSwitchTriggered
-    );
+    assert!(result.account_blocks.is_empty());
     assert_eq!(result.account_pnls.len(), 1);
     assert_eq!(
         result.account_pnls[0].result,
         Ok(crate::PnlOutcomeAmount {
-            delta: pnl_value("8"),
-            absolute: pnl_value("8"),
+            delta: pnl_value("-10"),
+            absolute: pnl_value("-10"),
         })
     );
     let position_pnls: Vec<_> = result
@@ -14483,8 +14480,8 @@ fn same_asset_buy_classifies_pnl_from_the_sequential_underlying_state() {
     assert_eq!(
         position_pnls,
         vec![Ok(crate::PnlOutcomeAmount {
-            delta: pnl_value("8"),
-            absolute: pnl_value("8"),
+            delta: pnl_value("-10"),
+            absolute: pnl_value("-10"),
         })]
     );
     let final_slot = holdings_of(&policy, acc, &usd).expect("USD slot must remain");
@@ -14492,7 +14489,7 @@ fn same_asset_buy_classifies_pnl_from_the_sequential_underlying_state() {
     assert_eq!(final_slot.held(), PositionSize::ZERO);
     assert_eq!(final_slot.incoming(), PositionSize::ZERO);
     assert_eq!(final_slot.avg_entry_price(), None);
-    assert_eq!(final_slot.realized_pnl(), Some(pnl_value("8")));
+    assert_eq!(final_slot.realized_pnl(), Some(pnl_value("-10")));
 }
 
 #[test]

@@ -19,10 +19,10 @@
 //! so the per-stage helpers do not have to thread trait-object accessors.
 
 use crate::core::instrument::Instrument;
-use crate::core::{PnlOutcome, PnlState};
+use crate::core::{PnlHaltReason, PnlOutcome, PnlState};
 use crate::param::{
-    AccountId, AdjustmentAmount, Asset, MonetaryAmount, PositionSize, Price, Side, Trade,
-    TradeAmount,
+    AccountGroupId, AccountId, AdjustmentAmount, Asset, MonetaryAmount, Pnl, PositionSize, Price,
+    Side, Trade, TradeAmount,
 };
 use crate::pretrade::holdings::Holdings;
 use crate::pretrade::PreTradeLock;
@@ -90,20 +90,36 @@ pub(super) struct ExecutionRequestView<'i> {
 /// for a two-leg order, by both legs), so the deltas accumulate additively and
 /// the snapshot tracks the most recent post-mutation `Holdings`.
 /// `final_holdings` is `None` until the asset has been touched at least once.
-/// `pnl_outcome` is the underlying position-PnL result of this report: a
-/// changed PnL amount or the first halt reason, never a reconstruction from
-/// persistent state. `average_entry_price` is set by a fill that performed
-/// position accounting. `incoming_delta` accumulates the projected inflow
-/// consumed on fills or released on cancels for the acquiring leg (negative as
-/// it drains toward zero).
+/// `pnl_outcome` carries this asset's report delta and the slot's PnL after
+/// its last operation, or the report's folded halt reason. Settlement, fee and
+/// proceeds movements also publish position accounting. `position_touched`
+/// records whether a trade or movement engaged the position. `incoming_delta`
+/// accumulates the acquiring leg's projected inflow consumed on fills or
+/// released on cancels (negative as it drains toward zero).
 #[derive(Clone, Copy)]
 pub(super) struct LegDelta {
     pub(super) held_delta: PositionSize,
     pub(super) balance_delta: PositionSize,
     pub(super) incoming_delta: PositionSize,
     pub(super) pnl_outcome: Option<PnlOutcome>,
-    pub(super) average_entry_price: Option<Price>,
+    pub(super) position_touched: bool,
     pub(super) final_holdings: Option<Holdings>,
+    // Last position operation, independent of quantity-only reserve releases.
+    pub(super) position_left: Option<Holdings>,
+    pub(super) movement: Option<MovementAccumulation>,
+    pub(super) account_pnl: Result<Option<Pnl>, PnlHaltReason>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MovementAccumulation {
+    // Net movement's origin, including this report's fee expense.
+    pub(super) before: Holdings,
+    // Last position state written here; detects intervening writes.
+    pub(super) left: Holdings,
+    // Earlier published result, restored before each recomputation.
+    pub(super) prior_outcome: Option<PnlOutcome>,
+    pub(super) contribution: Result<Option<Pnl>, PnlHaltReason>,
+    pub(super) open_account_currency: bool,
 }
 
 impl LegDelta {
@@ -113,8 +129,11 @@ impl LegDelta {
             balance_delta: PositionSize::ZERO,
             incoming_delta: PositionSize::ZERO,
             pnl_outcome: None,
-            average_entry_price: None,
+            position_touched: false,
             final_holdings: None,
+            position_left: None,
+            movement: None,
+            account_pnl: Ok(None),
         }
     }
 }
@@ -139,6 +158,8 @@ pub(super) struct FillCancelDeltas {
     pub(super) short_proceeds:
         std::collections::BTreeMap<Asset, Vec<super::short_proceeds::ShortProceedsChange>>,
     pub(super) pending: std::collections::BTreeMap<Asset, PositionSize>,
+    pub(super) account_currency: Option<Asset>,
+    pub(super) account_group: Option<AccountGroupId>,
     own_asset: bool,
 }
 
@@ -150,6 +171,8 @@ impl FillCancelDeltas {
             other: std::collections::BTreeMap::new(),
             short_proceeds: std::collections::BTreeMap::new(),
             pending: std::collections::BTreeMap::new(),
+            account_currency: None,
+            account_group: None,
             own_asset: instrument.underlying_asset() == instrument.settlement_asset(),
         }
     }

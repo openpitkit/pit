@@ -1124,6 +1124,111 @@ fn each_axis_halts_for_a_halted_slot_without_cost_basis_when_price_exists() {
 }
 
 #[test]
+fn each_axis_keeps_lost_basis_after_numeric_rearm() {
+    enum Repair {
+        None,
+        Average,
+        Close,
+    }
+
+    for axis in SpotFundsPnlBoundsAxis::ALL {
+        for (quote, currency, position_asset, repair, expected) in [
+            (
+                true,
+                Some("USD"),
+                "AAPL",
+                Repair::None,
+                Some(PnlHaltReason::MissingCostBasis),
+            ),
+            (
+                false,
+                Some("USD"),
+                "AAPL",
+                Repair::None,
+                Some(PnlHaltReason::MissingFx),
+            ),
+            (
+                true,
+                None,
+                "AAPL",
+                Repair::None,
+                Some(PnlHaltReason::MissingAccountCurrency),
+            ),
+            (true, Some("USD"), "AAPL", Repair::Average, None),
+            (true, Some("USD"), "AAPL", Repair::Close, None),
+            (true, Some("USD"), "USD", Repair::None, None),
+        ] {
+            let policy = if quote {
+                marked(axis, "100")
+            } else {
+                let policy = build_policy(None, None);
+                configure(&policy, configured(axis, Some("-10"), Some("10")));
+                policy
+            };
+            seed(&policy, account(1), asset(position_asset), "2");
+            for adjustment in [
+                adj_with_pnl_state(
+                    asset(position_asset),
+                    PnlState::Halted(PnlHaltReason::MissingFx),
+                ),
+                adj_with_realized_pnl(asset(position_asset), pnl_value("0")),
+            ] {
+                let mut mutations = Mutations::new();
+                run_adjustment_result(&policy, account(1), &adjustment, &mut mutations).unwrap();
+                assert!(!mutations.commit_all().failed());
+            }
+            assert!(holdings_of(&policy, account(1), &asset(position_asset))
+                .unwrap()
+                .lost_cost_basis());
+            let adjustment = match repair {
+                Repair::None => None,
+                Repair::Average => Some(adj_with_avg(asset(position_asset), None, Some(px("110")))),
+                Repair::Close => Some(adj(
+                    asset(position_asset),
+                    Some(AdjustmentAmount::Absolute(ps("0"))),
+                )),
+            };
+            if let Some(adjustment) = adjustment {
+                let mut mutations = Mutations::new();
+                run_adjustment_result(&policy, account(1), &adjustment, &mut mutations).unwrap();
+                assert!(!mutations.commit_all().failed());
+            }
+            let expected = match repair {
+                Repair::None => expected.and_then(|reason| halt(axis, reason)),
+                Repair::Average => {
+                    assert!(!holdings_of(&policy, account(1), &asset(position_asset))
+                        .unwrap()
+                        .lost_cost_basis());
+                    Some((
+                        "pnl kill switch triggered",
+                        format!(
+                            "lower bound breached: {} -20, lower bound -10, upper bound 10, currency USD{}",
+                            label(axis),
+                            suffix(axis),
+                        ),
+                    ))
+                }
+                Repair::Close => {
+                    assert!(holdings_of(&policy, account(1), &asset(position_asset))
+                        .is_none_or(|holdings| !holdings.lost_cost_basis()));
+                    None
+                }
+            };
+            check(policy, currency, None, expected);
+        }
+    }
+}
+
+#[test]
+fn each_axis_ignores_deposits_without_cost_basis() {
+    for axis in SpotFundsPnlBoundsAxis::ALL {
+        let policy = marked(axis, "100");
+        seed(&policy, account(1), asset("AAPL"), "2");
+        check(policy, Some("USD"), None, None);
+    }
+}
+
+#[test]
 fn each_axis_halts_on_full_close_arithmetic_overflow() {
     for axis in SpotFundsPnlBoundsAxis::ALL {
         let policy = marked(axis, MAX);

@@ -1298,7 +1298,20 @@ class AccountAdjustmentBalanceOperation:
     def average_entry_price(self, value: param.Price | None) -> None: ...
     @property
     def realized_pnl(self) -> param.Pnl | PnlHaltReason | None:
-        """Optional account-currency realized PnL replacement or halt."""
+        """Optional account-currency realized PnL replacement or halt.
+
+        For a non-zero balance without an average, a halt with
+        PnlHaltReason.MISSING_COST_BASIS means movements book no realized PnL.
+        The halted position still counts on the unrealized and total PnL axes.
+        Any other reason marks a lost position basis; reducing it halts
+        account PnL.
+        A lost basis keeps the position halted on the unrealized and total
+        PnL axes until an average is supplied or the position closes;
+        numeric PnL alone does not remove it.
+        An account-currency balance without an average is cash for movements.
+        On the unrealized and total PnL axes it is cash unless its position
+        PnL is halted.
+        """
 
     @realized_pnl.setter
     def realized_pnl(self, value: param.Pnl | PnlHaltReason | None) -> None: ...
@@ -1963,11 +1976,10 @@ class PnlOutcome:
 class AccountPnlOutcome:
     """Account-level realized-PnL outcome reported by one policy.
 
-    SpotFunds engages the account line only for a realizing fill or a nonzero
-    fee. Opening, same-direction, and zero-quantity fills without a nonzero fee,
-    plus zero fees alone, emit no account outcome and require no account
-    currency or FX for this line. A nonzero fee engages both position and
-    account rows regardless of fill quantity.
+    SpotFunds sums own trades, fees and net asset movements
+    into at most one account outcome. An opening trade can emit one when
+    its payment reduces a position in the settlement asset. Without a
+    contribution or halt, the account line is omitted.
 
     SpotFunds emits a halted outcome only for the report that transitions the
     account accumulator to halted. Later reports omit the unchanged halt until
@@ -2050,7 +2062,7 @@ class AccountOutcomeEntry:
     def realized_pnl(self) -> PnlOutcome | None:
         """Account-currency realized PnL outcome.
 
-        Reservations, cancels, settlement legs, opening, same-direction, and
+        Reservations, cancels, opening, same-direction, and
         zero-quantity fills without a non-zero fee omit it, as do non-PnL
         adjustments. A realizing fill reports an authoritative result even
         when its exact contribution is zero. A non-zero fee reports the
@@ -2058,6 +2070,8 @@ class AccountOutcomeEntry:
         calculation reports a halt reason; later operations omit the field
         until an asset-scoped adjustment force-sets this position's PnL.
         Re-arming account PnL or another position does not re-arm it.
+        Settlement, fee and released-proceeds entries can carry their asset's
+        realized PnL and final average entry price.
         """
 
     @property
@@ -2065,7 +2079,10 @@ class AccountOutcomeEntry:
         """Account-currency average entry price outcome.
 
         ``None`` means average entry price was not tracked or not emitted.
-        Missing inputs may prevent the operation from emitting an average.
+        Settlement, fee and released-proceeds movements also publish it.
+        A trade or movement of this asset also publishes an average retained
+        after a halt.
+        A fee expense alone publishes no average.
         """
 
     @property
@@ -2229,14 +2246,13 @@ class PostTradeResult:
 
         A computed outcome with a nonzero delta changed its ledger; a zero delta
         recomputed it unchanged. A halt-reason outcome has no authoritative PnL
-        value and must not be interpreted as zero. SpotFunds engages this line
-        only for a realizing fill or a nonzero fee. Opening, same-direction,
-        and zero-quantity fills without a nonzero fee, plus zero fees alone,
-        emit no outcome and require no account currency or FX for this line. A
-        nonzero fee engages both position and account rows regardless of fill
-        quantity. SpotFunds emits a halt reason only when the current report
-        transitions the account accumulator to halted; later reports omit the
-        unchanged halt. Position force-sets do not re-arm it.
+        value and must not be interpreted as zero.
+        SpotFunds sums own trades, fees and net asset movements
+        into at most one account outcome. An opening trade can emit one when
+        its payment reduces a position in the settlement asset. Without a
+        contribution or halt, the account line is omitted.
+        SpotFunds emits a halt reason when the account becomes halted; later
+        reports omit the unchanged halt. Position force-sets do not re-arm it.
         """
 
     @property

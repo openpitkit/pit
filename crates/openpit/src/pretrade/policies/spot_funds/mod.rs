@@ -432,15 +432,13 @@ fn release_account_pnl_lease<StorageFactory>(
 /// resolved by the engine account registry as calculation context. The account
 /// has one PnL accumulator independent of that currency.
 ///
-/// The account line is engaged only by an event that creates a realized
-/// contribution: a fill that reduces, closes, or reverses the position, or a
-/// non-zero fee. Opening, same-direction, and zero-quantity fills without a
-/// non-zero fee leave it untouched - they neither publish a zero nor require
-/// an account currency, and an unset accumulator stays unset. A realizing fill
-/// whose contribution is an exact zero still publishes that authoritative
-/// zero. Position PnL follows its own rule: every fill with a non-zero
-/// quantity rewrites the cost basis and therefore needs the account currency,
-/// and so does any non-zero fee.
+/// The account line sums the report's own trade, fees and net asset movements
+/// into at most one outcome. Settlement payments, fee debits and released
+/// proceeds can reduce, close or reverse a position in their asset. An opening
+/// trade can therefore carry account PnL through its payment. Without a
+/// contribution or halt the account line stays untouched; an exact-zero
+/// realized contribution still publishes an authoritative zero. Every non-zero
+/// own fill and any non-zero fee needs the account currency for position PnL.
 ///
 /// Any unavailable input needed for the account-line aggregate calculation
 /// halts it until an explicit correction.

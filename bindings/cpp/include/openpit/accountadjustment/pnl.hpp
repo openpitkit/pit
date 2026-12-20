@@ -55,6 +55,16 @@ class PnlStateAccess;
 }  // namespace detail
 
 /// Current state of a realized-PnL accumulator.
+/// For a non-zero balance without an average, a halted adjustment with
+/// PnlHaltReason::MissingCostBasis means movements book no realized PnL.
+/// The halted position still counts on the unrealized and total PnL axes.
+/// Any other reason marks a lost position basis; reducing it halts account PnL.
+/// A lost basis keeps the position halted on the unrealized and total
+/// PnL axes until an average is supplied or the position closes;
+/// numeric PnL alone does not remove it.
+/// An account-currency balance without an average is cash for movements.
+/// On the unrealized and total PnL axes it is cash unless its position
+/// PnL is halted.
 class PnlState {
  public:
   explicit PnlState(param::Pnl value) : m_value(value) {}
@@ -232,11 +242,10 @@ class PnlOutcome {
 };
 
 /// Account-level realized-PnL result: either the amount or a halt reason.
-/// SpotFunds engages this account line only for a realizing fill or a nonzero
-/// fee. Opening, same-direction, and zero-quantity fills without a nonzero fee,
-/// plus zero fees alone, emit no outcome and require no account currency or FX
-/// for this line. A nonzero fee engages both position and account rows
-/// regardless of fill quantity.
+/// SpotFunds sums own trades, fees and net asset movements
+/// into at most one account outcome. An opening trade can emit one when
+/// its payment reduces a position in the settlement asset. Without a
+/// contribution or halt, the account line is omitted.
 ///
 /// A newly halted calculation emits its reason once; later checks can reject
 /// or block on the stored halt without emitting another account outcome. A

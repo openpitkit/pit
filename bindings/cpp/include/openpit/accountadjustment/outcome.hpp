@@ -118,15 +118,21 @@ struct AccountOutcomeEntry {
   std::optional<OutcomeAmount> balance;
   std::optional<OutcomeAmount> held;
   std::optional<OutcomeAmount> incoming;
-  /// Account-currency realized-PnL result. Reservations, cancels, settlement
-  /// legs, opening, same-direction, and zero-quantity fills without a non-zero
+  /// Account-currency realized-PnL result. Reservations, cancels, opening,
+  /// same-direction, and zero-quantity fills without a non-zero
   /// fee omit it, as do non-PnL adjustments. A realizing fill reports an
   /// authoritative result even when its exact contribution is zero. A
   /// non-zero fee reports the underlying asset even if the account never held
   /// it. The first failed calculation reports a halt reason; later operations
   /// omit it until an asset-scoped adjustment force-sets a new PnL.
+  /// Settlement, fee and released-proceeds entries can also carry their
+  /// asset's realized PnL and final average entry price.
   std::optional<PnlOutcome> realizedPnl;
-  /// Account-currency average entry price after the adjustment.
+  /// Account-currency average entry price after the operation.
+  /// Also published for settlement, fee and released-proceeds movements.
+  /// A trade or movement of this asset also publishes an average retained
+  /// after a halt.
+  /// A fee expense alone publishes no average.
   std::optional<param::Price> averageEntryPrice;
   /// Change of the short-sale proceeds held for this asset's open short; empty
   /// when the operation neither set nor changed them. Proceeds in another asset

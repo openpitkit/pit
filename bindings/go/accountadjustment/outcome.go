@@ -175,7 +175,7 @@ type AccountOutcomeEntry struct {
 	// Incoming is the incoming (pending inflow) amount outcome.
 	Incoming optional.Option[OutcomeAmount]
 	// RealizedPnl is the optional account-currency realized-PnL result.
-	// Reservations, cancels, settlement legs, opening, same-direction, and
+	// Reservations, cancels, opening, same-direction, and
 	// zero-quantity fills without a non-zero fee omit it, as do non-PnL
 	// adjustments. A realizing fill reports an authoritative result even when
 	// its exact contribution is zero. A non-zero fee reports the underlying
@@ -183,10 +183,15 @@ type AccountOutcomeEntry struct {
 	// reports a halt reason; later operations omit the field until an
 	// asset-scoped adjustment force-sets this position's PnL. Re-arming account
 	// PnL or another position does not re-arm it.
+	// Settlement, fee and released-proceeds entries can also carry their
+	// asset's realized PnL and final average entry price.
 	RealizedPnl optional.Option[PnlOutcome]
 	// AverageEntryPrice is the absolute current account-currency average entry
-	// price after the operation. None means it was not tracked or not emitted;
-	// missing inputs may also prevent the operation from emitting an average.
+	// price after the operation. None means it was not tracked or not emitted.
+	// Also published for settlement, fee and released-proceeds movements.
+	// A trade or movement of this asset also publishes an average retained
+	// after a halt.
+	// A fee expense alone publishes no average.
 	AverageEntryPrice optional.Option[param.Price]
 	// ShortProceeds is the change of the short-sale proceeds held for this
 	// asset's open short in one currency; None when the operation neither set

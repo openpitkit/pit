@@ -310,6 +310,9 @@ where
                     if clear_avg_on_flat {
                         new = new.with_avg_entry_price(None);
                     }
+                    if !halt_clears_average {
+                        new = new.with_lost_cost_basis(current.lost_cost_basis());
+                    }
                     let restore_avg_on_rollback = request.balance_average_entry_price.is_some()
                         || halt_clears_average
                         || (clear_avg_on_flat && current.avg_entry_price().is_some());
@@ -388,6 +391,10 @@ where
                             held_delta,
                             incoming_delta,
                             asserted: new,
+                            prior_position: (Self::owned_quantity(current) != Self::owned_quantity(new)
+                                || current.avg_entry_price() != new.avg_entry_price()
+                                || current.lost_cost_basis() != new.lost_cost_basis())
+                                .then_some(current),
                             prior_avg: restore_avg_on_rollback.then_some(AvgRestore {
                                 previous: prior_avg,
                             }),

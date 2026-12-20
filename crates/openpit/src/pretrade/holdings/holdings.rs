@@ -73,6 +73,10 @@ pub struct Holdings {
     incoming: PositionSize,
     avg_entry_price: Option<Price>,
     realized_pnl: Option<PositionPnlState>,
+    // Tracks a non-flat position without a basis; a halted adjustment derives
+    // it from its reason, except MissingCostBasis. Flatness or an average
+    // clears it; a sticky halt can describe an older deposit instead.
+    lost_cost_basis: bool,
 }
 
 /// Current realized-PnL state for a position slot.
@@ -97,7 +101,6 @@ pub(crate) struct PositionPnlOperation {
     holdings: Holdings,
     outcome: Option<PnlOperationOutcome>,
     realized_delta: Option<Pnl>,
-    average_entry_price: Option<Price>,
 }
 
 impl PositionPnlOperation {
@@ -106,7 +109,6 @@ impl PositionPnlOperation {
             holdings,
             outcome: None,
             realized_delta: None,
-            average_entry_price: None,
         }
     }
 
@@ -114,13 +116,11 @@ impl PositionPnlOperation {
         holdings: Holdings,
         outcome: Option<PnlOperationOutcome>,
         realized_delta: Option<Pnl>,
-        average_entry_price: Option<Price>,
     ) -> Self {
         Self {
             holdings,
             outcome,
             realized_delta,
-            average_entry_price,
         }
     }
 
@@ -138,11 +138,6 @@ impl PositionPnlOperation {
     /// accumulator's active or halted state.
     pub(crate) fn realized_delta(&self) -> Option<Pnl> {
         self.realized_delta
-    }
-
-    /// Average entry price to surface for a fill that calculated position PnL.
-    pub(crate) fn average_entry_price(&self) -> Option<Price> {
-        self.average_entry_price
     }
 }
 
@@ -173,6 +168,7 @@ impl Holdings {
             held: PositionSize::ZERO,
             incoming: PositionSize::ZERO,
             realized_pnl: None,
+            lost_cost_basis: false,
         }
     }
 
@@ -185,6 +181,7 @@ impl Holdings {
             held,
             incoming: PositionSize::ZERO,
             realized_pnl: None,
+            lost_cost_basis: false,
         }
     }
 
@@ -263,6 +260,15 @@ impl Holdings {
                 PositionPnlState::Halted(_) => None,
             },
             realized_pnl: Some(state),
+            lost_cost_basis: match state {
+                PositionPnlState::Pnl(_) => self.lost_cost_basis,
+                PositionPnlState::Halted(reason) => Self::normalize_lost_cost_basis(
+                    reason != PnlHaltReason::MissingCostBasis,
+                    self.available,
+                    self.held,
+                    None,
+                ),
+            },
             ..*self
         }
     }
@@ -349,7 +355,6 @@ impl Holdings {
             },
             outcome,
             None,
-            avg_entry_price,
         ))
     }
 
@@ -369,7 +374,6 @@ impl Holdings {
             },
             Some(Err(reason)),
             None,
-            None,
         )
     }
 
@@ -378,8 +382,59 @@ impl Holdings {
         Self {
             avg_entry_price: None,
             realized_pnl: None,
+            lost_cost_basis: false,
             ..*self
         }
+    }
+
+    pub(crate) fn lost_cost_basis(&self) -> bool {
+        self.lost_cost_basis
+    }
+
+    fn normalize_lost_cost_basis(
+        lost: bool,
+        available: PositionSize,
+        held: PositionSize,
+        average: Option<Price>,
+    ) -> bool {
+        lost && available != -held && average.is_none()
+    }
+
+    pub(crate) fn with_lost_cost_basis(&self, lost_cost_basis: bool) -> Self {
+        Self {
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                lost_cost_basis,
+                self.available,
+                self.held,
+                self.avg_entry_price,
+            ),
+            ..*self
+        }
+    }
+
+    /// Copies accounting fields without changing any quantity.
+    pub(crate) fn with_position_accounting(&self, source: Self) -> Self {
+        Self {
+            avg_entry_price: source.avg_entry_price,
+            realized_pnl: source.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                source.lost_cost_basis,
+                self.available,
+                self.held,
+                source.avg_entry_price,
+            ),
+            ..*self
+        }
+    }
+
+    /// A quantity-changing execution distinguishes an untracked deposit from
+    /// a position whose entry price could not be established.
+    pub(crate) fn after_position_change(&self, before: Self) -> Self {
+        let prior_flat = before.available == -before.held;
+        let flipped = (self.available > -self.held) != (before.available > -before.held);
+        let lost =
+            prior_flat || before.avg_entry_price.is_some() || before.lost_cost_basis || flipped;
+        self.with_lost_cost_basis(lost)
     }
 
     /// Moves `amount` from `available` to `held`.
@@ -416,11 +471,15 @@ impl Holdings {
             .checked_add(amount)
             .map_err(|_| HoldError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
             available,
             held,
-            incoming: self.incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                available,
+                held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -460,11 +519,15 @@ impl Holdings {
             .checked_add(amount)
             .map_err(|_| HoldError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
             available,
             held,
-            incoming: self.incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                available,
+                held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -490,11 +553,15 @@ impl Holdings {
             .checked_sub(amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
             available,
             held,
-            incoming: self.incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                available,
+                held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -521,11 +588,14 @@ impl Holdings {
             .checked_sub(amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
-            available: self.available,
             held,
-            incoming: self.incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                self.available,
+                held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -547,11 +617,14 @@ impl Holdings {
             .checked_add(amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
             available,
-            held: self.held,
-            incoming: self.incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                available,
+                self.held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -574,13 +647,7 @@ impl Holdings {
             .incoming
             .checked_add(amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
-        Ok(Self {
-            avg_entry_price: self.avg_entry_price,
-            available: self.available,
-            held: self.held,
-            incoming,
-            realized_pnl: self.realized_pnl,
-        })
+        Ok(Self { incoming, ..*self })
     }
 
     /// Subtracts `amount` from `incoming`, draining the projected inflow as a
@@ -602,28 +669,20 @@ impl Holdings {
             .incoming
             .checked_sub(amount)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
-        Ok(Self {
-            avg_entry_price: self.avg_entry_price,
-            available: self.available,
-            held: self.held,
-            incoming,
-            realized_pnl: self.realized_pnl,
-        })
+        Ok(Self { incoming, ..*self })
     }
 
-    /// Applies one underlying-leg fill to the average-entry-price /
+    /// Applies one trade or asset movement to the average-entry-price /
     /// realized-PnL state and returns the updated holdings together with this
     /// fill's position-PnL operation result.
     ///
     /// This is signed weighted-average-cost accounting with full long/short
     /// support including flips. `signed_qty` is the signed base flow of the
     /// fill (`> 0` for a buy/inflow, `< 0` for a sell/outflow) and `price` is
-    /// the fill price converted into the account currency. Only the underlying
-    /// (base) leg of a fill calls this; the settlement leg never touches
-    /// average price or realized PnL. The returned holdings differs from
-    /// `self` only in `avg_entry_price` and `realized_pnl`; the caller applies
-    /// the quantity mutation (`available` / `held`) separately, within the same
-    /// slot update.
+    /// the fill price converted into the account currency. Own trades and net
+    /// settlement, fee and released-proceeds movements share this formula. The
+    /// returned holdings changes only `avg_entry_price` and `realized_pnl`.
+    /// The caller applies quantity mutations within the same slot update.
     ///
     /// Let `owned = available + held` be the net base position *before* this
     /// leg's quantity mutation, `avg` the prior average entry price, `Δ` the
@@ -721,7 +780,6 @@ impl Holdings {
                         },
                         Some(Err(PnlHaltReason::MissingCostBasis)),
                         None,
-                        None,
                     ));
                 }
             }
@@ -764,7 +822,6 @@ impl Holdings {
                         },
                         Some(Err(PnlHaltReason::MissingCostBasis)),
                         None,
-                        None,
                     ));
                 }
             }
@@ -800,14 +857,11 @@ impl Holdings {
         Ok(PositionPnlOperation::updated(
             Self {
                 avg_entry_price: new_avg,
-                available: self.available,
-                held: self.held,
-                incoming: self.incoming,
                 realized_pnl,
+                ..*self
             },
             outcome,
             realizes.then_some(realized_delta),
-            new_avg,
         ))
     }
 
@@ -833,7 +887,6 @@ impl Holdings {
                 },
                 Some(Ok(PnlOutcomeAmount { delta, absolute })),
                 None,
-                None,
             ),
             Err(_) => PositionPnlOperation::updated(
                 Self {
@@ -841,7 +894,6 @@ impl Holdings {
                     ..*self
                 },
                 Some(Err(PnlHaltReason::ArithmeticOverflow)),
-                None,
                 None,
             ),
         }
@@ -883,11 +935,16 @@ impl Holdings {
             .checked_sub(incoming_delta)
             .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?;
         Ok(Self {
-            avg_entry_price: self.avg_entry_price,
             available,
             held,
             incoming,
-            realized_pnl: self.realized_pnl,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                available,
+                held,
+                self.avg_entry_price,
+            ),
+            ..*self
         })
     }
 
@@ -923,7 +980,7 @@ impl Holdings {
                 .checked_add(d)
                 .map_err(|_| AdjustmentOverflowError::ArithmeticOverflow)?,
         };
-        Ok(new)
+        Ok(new.with_lost_cost_basis(new.lost_cost_basis))
     }
 
     /// Sets the average entry price of the current net position.
@@ -934,6 +991,12 @@ impl Holdings {
     pub fn with_avg_entry_price(&self, avg_entry_price: Option<Price>) -> Self {
         Self {
             avg_entry_price,
+            lost_cost_basis: Self::normalize_lost_cost_basis(
+                self.lost_cost_basis,
+                self.available,
+                self.held,
+                avg_entry_price,
+            ),
             ..*self
         }
     }

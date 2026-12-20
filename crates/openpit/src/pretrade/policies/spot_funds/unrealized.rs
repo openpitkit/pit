@@ -90,7 +90,10 @@ where
                 let Some(holdings) = self.holdings.get(&(account_id, asset.clone())) else {
                     continue;
                 };
-                if holdings.avg_entry_price().is_none() && !holdings.realized_pnl_is_halted() {
+                if holdings.avg_entry_price().is_none()
+                    && !holdings.realized_pnl_is_halted()
+                    && (!holdings.lost_cost_basis() || account_currency == Some(&asset))
+                {
                     continue;
                 }
                 let unrealized = Self::owned_quantity(holdings).and_then(|owned| {

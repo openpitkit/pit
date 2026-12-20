@@ -963,14 +963,13 @@ fn hold_with_mode(
         .map_err(|_| HoldError::ArithmeticOverflow)?;
     let gated_hold = |holdings: &Holdings| {
         if ungated.is_zero() {
-            holdings.try_hold(gated)
-        } else if gated.is_zero() {
-            holdings.hold_allow_negative(ungated)
-        } else {
-            holdings
-                .try_hold(gated)
-                .and_then(|held| held.hold_allow_negative(ungated))
+            return holdings.try_hold(amount);
         }
+        if !gated.is_zero() {
+            holdings.try_hold(gated)?;
+        }
+        // Check the gated part, but round the complete hold only once.
+        holdings.hold_allow_negative(amount)
     };
     match limit_mode {
         SpotFundsLimitMode::Enforce => gated_hold(holdings).map(|held| (held, false)),

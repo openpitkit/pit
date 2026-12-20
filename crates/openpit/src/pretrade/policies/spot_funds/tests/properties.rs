@@ -2023,6 +2023,57 @@ fn sequences_match_the_model(case: &Case) -> Result<(), TestCaseError> {
 }
 
 #[test]
+fn partial_short_cover_reservation_preserves_decimal_rounding() {
+    use proptest::strategy::ValueTree;
+
+    let order = any::<Index>()
+        .new_tree(&mut proptest::test_runner::TestRunner::deterministic())
+        .unwrap()
+        .current();
+    let mut slots = [(PositionSize::ZERO, None); 6];
+    slots[5].0 = ps("1201.28");
+    let case = Case {
+        mode: SpotFundsLimitMode::ReviewWithoutHold,
+        slots,
+        ops: vec![
+            Op::Adjustment {
+                account_id: account(11_223_344),
+                asset: asset("AAPL"),
+                currency: asset("AAPL"),
+                balance: ps("-8.46"),
+                proceeds: ps("1.21"),
+                absolute: false,
+            },
+            Op::Order {
+                account_id: account(11_223_344),
+                instrument: instr("AAPL", "USD"),
+                side: Side::Buy,
+                amount: TradeAmount::Quantity(qty("2.26")),
+                price: px("57.03"),
+                commit: true,
+            },
+            Op::Fill {
+                order,
+                quantity: FillQuantity::Full,
+                price: TradePrice::AtLock,
+                fee: None,
+                is_final: false,
+            },
+            Op::Order {
+                account_id: account(11_223_344),
+                instrument: instr("AAPL", "USD"),
+                side: Side::Buy,
+                amount: TradeAmount::Quantity(qty("5.88")),
+                price: px("47.64"),
+                commit: true,
+            },
+        ],
+        exclusions: &[Exclusion::InexactQuantities],
+    };
+    sequences_match_the_model(&case).unwrap();
+}
+
+#[test]
 fn rolled_back_reservations_preserve_the_models_decimal_rounding() {
     for rejected in [false, true] {
         let mut slots = [(PositionSize::ZERO, None); 6];

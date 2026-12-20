@@ -63,6 +63,7 @@ pub(super) struct AdjustmentRollback {
     pub(super) held_delta: PositionSize,
     pub(super) incoming_delta: PositionSize,
     pub(super) asserted: Holdings,
+    pub(super) prior_position: Option<Holdings>,
     pub(super) prior_avg: Option<AvgRestore>,
     pub(super) prior_realized: Option<PnlRestore>,
 }
@@ -392,6 +393,7 @@ where
             held_delta,
             incoming_delta,
             asserted,
+            prior_position,
             prior_avg,
             prior_realized,
         } = rollback;
@@ -422,6 +424,17 @@ where
                                 prior_avg,
                                 prior_realized,
                             );
+                            let restored = match prior_position {
+                                Some(prior) => restored.with_lost_cost_basis(
+                                    restored.after_position_change(prior).lost_cost_basis()
+                                        || (current_before_rollback.lost_cost_basis()
+                                            && !Self::same_position(
+                                                current_before_rollback,
+                                                asserted,
+                                            )),
+                                ),
+                                None => restored,
+                            };
                             *slot = restored;
                             restored.is_zero()
                         }
