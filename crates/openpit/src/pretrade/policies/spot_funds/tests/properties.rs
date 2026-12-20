@@ -2266,6 +2266,61 @@ fn sale_joining_a_rounded_bucket_preserves_decimal_rounding() {
     sequences_match_the_model(&case).unwrap();
 }
 
+// The same rounding after a cover that fills while another account's order is
+// held: the released share leaves the bucket at 26 decimals, so 660.0057 joins
+// it as 660.00569999999999999999999997 and free cash takes the other 3e-26.
+#[test]
+fn sale_after_a_cover_under_a_hold_preserves_decimal_rounding() {
+    use proptest::strategy::ValueTree;
+
+    // Names the only open order, or the later one of two.
+    let latest = any::<Index>()
+        .prop_filter("the later of two", |index| index.index(2) == 1)
+        .new_tree(&mut proptest::test_runner::TestRunner::deterministic())
+        .unwrap()
+        .current();
+    let order = |side, quantity, price| Op::Order {
+        account_id: account(ACCOUNTS[0]),
+        instrument: instr("MSFT", "USD"),
+        side,
+        amount: TradeAmount::Quantity(qty(quantity)),
+        price: px(price),
+        commit: true,
+    };
+    let fill = |price| Op::Fill {
+        order: latest,
+        quantity: FillQuantity::Full,
+        price,
+        fee: None,
+        is_final: false,
+    };
+    let mut slots = [(PositionSize::ZERO, None); 6];
+    slots[1].0 = ps("-86.13");
+    slots[3].0 = ps("32.96");
+    let case = Case {
+        mode: SpotFundsLimitMode::ReviewWithHold,
+        slots,
+        ops: vec![
+            order(Side::Sell, "16.72", "0.00"),
+            fill(TradePrice::Other(px("24.70"))),
+            order(Side::Buy, "10.64", "0.00"),
+            Op::HeldAcrossFill {
+                account_id: account(ACCOUNTS[1]),
+                instrument: instr("AAPL", "MSFT"),
+                side: Side::Sell,
+                amount: TradeAmount::Quantity(qty("0.01")),
+                price: px("0.01"),
+                fill: latest,
+                quantity: FillQuantity::Full,
+            },
+            order(Side::Sell, "9.43", "69.99"),
+            fill(TradePrice::AtLock),
+        ],
+        exclusions: &[Exclusion::InexactQuantities],
+    };
+    every_reservation_is_released(&case).unwrap();
+}
+
 #[test]
 fn rolled_back_reservations_preserve_the_models_decimal_rounding() {
     for rejected in [false, true] {
