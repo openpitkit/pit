@@ -108,7 +108,10 @@ where
                         })
                         .map(Price::new);
                     let mut contribution = Self::account_position_pnl_contribution(
-                        holdings,
+                        super::views::account_currency_basis(
+                            holdings,
+                            account_currency == Some(&asset),
+                        ),
                         PositionSize::new(-owned.to_decimal()),
                         price,
                     );

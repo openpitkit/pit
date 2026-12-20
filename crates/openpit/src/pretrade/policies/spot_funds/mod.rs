@@ -435,9 +435,12 @@ fn release_account_pnl_lease<StorageFactory>(
 /// The account line sums the report's own trade, fees and net asset movements
 /// into at most one outcome. Settlement payments, fee debits and released
 /// proceeds can reduce, close or reverse a position in their asset. An opening
-/// trade can therefore carry account PnL through its payment. Without a
-/// contribution or halt the account line stays untouched; an exact-zero
-/// realized contribution still publishes an authoritative zero. Every non-zero
+/// trade can therefore carry account PnL through its payment.
+/// An own trade of the account currency emits one as well and halts
+/// the account line when its price cannot be quoted.
+/// Without a contribution or halt the account line stays untouched; an
+/// exact-zero realized contribution still publishes an authoritative zero.
+/// Every non-zero
 /// own fill and any non-zero fee needs the account currency for position PnL.
 ///
 /// Any unavailable input needed for the account-line aggregate calculation

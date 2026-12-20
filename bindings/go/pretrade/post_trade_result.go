@@ -44,8 +44,10 @@ type PostTradeResult struct {
 	// HaltReason identifies the failure. SpotFunds sums own trades, fees and
 	// net asset movements
 	// into at most one account outcome. An opening trade can emit one when
-	// its payment reduces a position in the settlement asset. Without a
-	// contribution or halt, the account line is omitted.
+	// its payment reduces a position in the settlement asset.
+	// An own trade of the account currency emits one as well and halts
+	// the account line when its price cannot be quoted.
+	// Without a contribution or halt, the account line is omitted.
 	// SpotFunds emits a halted outcome only for the report that transitions the
 	// accumulator to halted; later reports omit the unchanged halt. Position
 	// force-sets do not re-arm it.

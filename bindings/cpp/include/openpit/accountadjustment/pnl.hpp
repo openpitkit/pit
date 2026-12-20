@@ -62,9 +62,10 @@ class PnlStateAccess;
 /// A lost basis keeps the position halted on the unrealized and total
 /// PnL axes until an average is supplied or the position closes;
 /// numeric PnL alone does not remove it.
-/// An account-currency balance without an average is cash for movements.
-/// On the unrealized and total PnL axes it is cash unless its position
-/// PnL is halted.
+/// An account-currency balance without an average is cash worth one for
+/// its own trades, for movements and on the unrealized axes, including
+/// when its basis was lost. Its halted position PnL halts only the
+/// position total.
 class PnlState {
  public:
   explicit PnlState(param::Pnl value) : m_value(value) {}
@@ -244,8 +245,10 @@ class PnlOutcome {
 /// Account-level realized-PnL result: either the amount or a halt reason.
 /// SpotFunds sums own trades, fees and net asset movements
 /// into at most one account outcome. An opening trade can emit one when
-/// its payment reduces a position in the settlement asset. Without a
-/// contribution or halt, the account line is omitted.
+/// its payment reduces a position in the settlement asset.
+/// An own trade of the account currency emits one as well and halts
+/// the account line when its price cannot be quoted.
+/// Without a contribution or halt, the account line is omitted.
 ///
 /// A newly halted calculation emits its reason once; later checks can reject
 /// or block on the stored halt without emitting another account outcome. A

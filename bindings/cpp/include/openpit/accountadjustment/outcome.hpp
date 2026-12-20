@@ -125,6 +125,8 @@ struct AccountOutcomeEntry {
   /// non-zero fee reports the underlying asset even if the account never held
   /// it. The first failed calculation reports a halt reason; later operations
   /// omit it until an asset-scoped adjustment force-sets a new PnL.
+  /// An own trade of the account currency reports its result at once, also
+  /// when it opens or adds.
   /// Settlement, fee and released-proceeds entries can also carry their
   /// asset's realized PnL and final average entry price.
   std::optional<PnlOutcome> realizedPnl;

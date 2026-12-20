@@ -56,44 +56,13 @@ fn trade(
     run_report_with_currency(policy, &report, asset("USD"))
 }
 
-fn adjustment_context(
-    currency: Option<&str>,
-) -> AccountAdjustmentContext<crate::storage::FullLocking> {
-    use crate::core::{
-        AccountBlockHandle, AccountControl, AccountCurrencies, AccountGroups, AccountGroupsHandle,
-        Accounts, BlockedAccounts, ConfigRegistry,
-    };
-    use crate::storage::{FullLocking, LockingPolicyFactory};
-    let builder = engine_builder();
-    let storage = builder.storage_builder();
-    let groups =
-        AccountGroupsHandle::from_inner(FullLocking::new_shared(AccountGroups::new(storage)));
-    let blocks =
-        AccountBlockHandle::from_inner(FullLocking::new_shared(BlockedAccounts::new(storage)));
-    let accounts = Accounts::new(
-        groups.clone(),
-        blocks.clone(),
-        FullLocking::new_shared(AccountCurrencies::new(storage)),
-        FullLocking::new_shared(ConfigRegistry::empty()),
-    );
-    if let Some(currency) = currency {
-        accounts.set_currency(account(ACCOUNT), asset(currency));
-    }
-    AccountAdjustmentContext::with_accounts(
-        AccountControl::new(blocks, account(ACCOUNT)),
-        accounts,
-        groups,
-        account(ACCOUNT),
-    )
-}
-
 fn assert_held_only_average(
     asset_name: &str,
     initial_average: &str,
     held: &str,
     expected: Option<&str>,
 ) {
-    let ctx = adjustment_context(Some("USD"));
+    let ctx = adjustment_context(account(ACCOUNT), Some("USD"));
     let policy = fixture();
     let target = asset(asset_name);
     seed_with_avg(
@@ -581,7 +550,7 @@ fn lost_basis_halts_all_valuation_axes() {
 #[test]
 fn known_account_currency_reopens_at_one_and_unknown_currency_loses_basis() {
     for known in [false, true] {
-        let ctx = adjustment_context(known.then_some("USD"));
+        let ctx = adjustment_context(account(ACCOUNT), known.then_some("USD"));
         let policy = fixture();
         seed_with_avg(
             &policy,

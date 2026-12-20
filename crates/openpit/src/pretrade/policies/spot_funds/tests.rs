@@ -17,6 +17,7 @@
 
 //! Unit tests for [`SpotFundsPolicy`].
 
+mod account_currency_own_trade;
 mod adjustment_cost_basis;
 mod already_held;
 pub(super) mod movement_cost_basis;
@@ -3875,6 +3876,38 @@ fn run_pre_trade(
     )
     .expect("pre-trade must succeed")
     .expect("spot funds policy must produce a result")
+}
+
+fn adjustment_context(
+    account_id: AccountId,
+    currency: Option<&str>,
+) -> AccountAdjustmentContext<crate::storage::FullLocking> {
+    use crate::core::{
+        AccountBlockHandle, AccountControl, AccountCurrencies, AccountGroups, AccountGroupsHandle,
+        Accounts, BlockedAccounts, ConfigRegistry,
+    };
+    use crate::storage::{FullLocking, LockingPolicyFactory};
+    let builder = engine_builder();
+    let storage = builder.storage_builder();
+    let groups =
+        AccountGroupsHandle::from_inner(FullLocking::new_shared(AccountGroups::new(storage)));
+    let blocks =
+        AccountBlockHandle::from_inner(FullLocking::new_shared(BlockedAccounts::new(storage)));
+    let accounts = Accounts::new(
+        groups.clone(),
+        blocks.clone(),
+        FullLocking::new_shared(AccountCurrencies::new(storage)),
+        FullLocking::new_shared(ConfigRegistry::empty()),
+    );
+    if let Some(currency) = currency {
+        accounts.set_currency(account_id, asset(currency));
+    }
+    AccountAdjustmentContext::with_accounts(
+        AccountControl::new(blocks, account_id),
+        accounts,
+        groups,
+        account_id,
+    )
 }
 
 fn run_adjustment(

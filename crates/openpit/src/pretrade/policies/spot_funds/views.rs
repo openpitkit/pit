@@ -27,6 +27,15 @@ use crate::param::{
 use crate::pretrade::holdings::Holdings;
 use crate::pretrade::PreTradeLock;
 
+/// Money without a stated basis is worth one, including after a lost trade.
+pub(super) fn account_currency_basis(holdings: Holdings, account_currency: bool) -> Holdings {
+    if account_currency && holdings.avg_entry_price().is_none() {
+        holdings.with_avg_entry_price(Some(Price::new(rust_decimal::Decimal::ONE)))
+    } else {
+        holdings
+    }
+}
+
 /// Identifies which side of an instrument an asset leg settles.
 ///
 /// A spot order touches at most two legs: the underlying it delivers or

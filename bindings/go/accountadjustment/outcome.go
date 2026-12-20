@@ -183,6 +183,8 @@ type AccountOutcomeEntry struct {
 	// reports a halt reason; later operations omit the field until an
 	// asset-scoped adjustment force-sets this position's PnL. Re-arming account
 	// PnL or another position does not re-arm it.
+	// An own trade of the account currency reports its result at once, also
+	// when it opens or adds.
 	// Settlement, fee and released-proceeds entries can also carry their
 	// asset's realized PnL and final average entry price.
 	RealizedPnl optional.Option[PnlOutcome]

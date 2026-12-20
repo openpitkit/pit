@@ -2613,8 +2613,10 @@ impl PyPnlOutcome {
 /// Exactly one of `pnl` and `halt_reason` is present.
 /// SpotFunds sums own trades, fees and net asset movements
 /// into at most one account outcome. An opening trade can emit one when
-/// its payment reduces a position in the settlement asset. Without a
-/// contribution or halt, the account line is omitted.
+/// its payment reduces a position in the settlement asset.
+/// An own trade of the account currency emits one as well and halts
+/// the account line when its price cannot be quoted.
+/// Without a contribution or halt, the account line is omitted.
 ///
 /// SpotFunds emits a halted outcome only for the report that transitions the
 /// account accumulator to halted; later reports omit the unchanged halt.
@@ -9536,8 +9538,10 @@ impl PyPostTradeResult {
     /// PnL value is available and it must not be interpreted as zero.
     /// SpotFunds sums own trades, fees and net asset movements
     /// into at most one account outcome. An opening trade can emit one when
-    /// its payment reduces a position in the settlement asset. Without a
-    /// contribution or halt, the account line is omitted.
+    /// its payment reduces a position in the settlement asset.
+    /// An own trade of the account currency emits one as well and halts
+    /// the account line when its price cannot be quoted.
+    /// Without a contribution or halt, the account line is omitted.
     /// SpotFunds emits a halt reason only when this report transitions the
     /// account accumulator to halted; later reports omit the unchanged halt.
     #[getter]

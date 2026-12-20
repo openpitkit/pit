@@ -1411,23 +1411,28 @@ where
 
         let mut movement_update = None;
         let mut pnl_operation = None;
+        let mut trade_contribution = None;
         let mut position_update = None;
         let mut account_pnl_delta = None;
         let mut applied = (PositionSize::ZERO, PositionSize::ZERO, PositionSize::ZERO);
         let new_h = self
             .mutate_slot((account_id, asset.clone()), |h| {
-                if kind == LegKind::Underlying {
-                    account_pnl_delta = Some(Self::account_position_pnl_contribution(
-                        h,
-                        flow_received,
-                        realize_price,
-                    ));
-                }
-                let realized = match (kind, realize_price, position_pnl_halt_reason) {
+                let account_currency_trade = kind == LegKind::Underlying
+                    && deltas.account_currency.as_ref() == Some(asset)
+                    && !flow_received.is_zero();
+                let basis = super::views::account_currency_basis(h, account_currency_trade);
+                let basis_price = if account_currency_trade {
+                    Some(Price::new(Decimal::ONE))
+                } else {
+                    realize_price
+                };
+                let realized = match (kind, basis_price, position_pnl_halt_reason) {
                     (LegKind::Underlying, Some(price), _) => {
-                        let updated = match h.realize_position_fill(flow_received, price) {
+                        let updated = match basis.realize_position_fill(flow_received, price) {
                             Ok(updated) => updated,
-                            Err(_) => h.halt_realized_pnl(PnlHaltReason::ArithmeticOverflow),
+                            Err(AdjustmentOverflowError::ArithmeticOverflow) => {
+                                basis.halt_realized_pnl(PnlHaltReason::ArithmeticOverflow)
+                            }
                         };
                         pnl_operation = Some(updated);
                         updated.holdings()
@@ -1436,7 +1441,9 @@ where
                         let updated =
                             match h.halt_realized_pnl_for_unpriced_fill(flow_received, reason) {
                                 Ok(updated) => updated,
-                                Err(_) => h.halt_realized_pnl(PnlHaltReason::ArithmeticOverflow),
+                                Err(AdjustmentOverflowError::ArithmeticOverflow) => {
+                                    h.halt_realized_pnl(PnlHaltReason::ArithmeticOverflow)
+                                }
                             };
                         pnl_operation = Some(updated);
                         updated.holdings()
@@ -1444,6 +1451,29 @@ where
                     (LegKind::Underlying, None, None) => h.with_avg_entry_price(None),
                     (LegKind::Settlement, _, _) => h,
                 };
+                if account_currency_trade {
+                    // Money moves at one; recognize the exchange result now.
+                    let contribution = match (realize_price, position_pnl_halt_reason) {
+                        (Some(price), _) => Decimal::ONE
+                            .checked_sub(price.to_decimal())
+                            .and_then(|difference| {
+                                flow_received.to_decimal().checked_mul(difference)
+                            })
+                            .map(Pnl::new)
+                            .ok_or(PnlHaltReason::ArithmeticOverflow),
+                        (None, Some(reason)) => Err(reason),
+                        (None, None) => Err(PnlHaltReason::MissingFx),
+                    };
+                    trade_contribution = Some(contribution);
+                }
+                if kind == LegKind::Underlying {
+                    let contribution =
+                        Self::account_position_pnl_contribution(basis, flow_received, basis_price);
+                    account_pnl_delta = Some(match trade_contribution {
+                        Some(trade) => Self::sum_contributions(contribution, trade.map(Some)),
+                        None => contribution,
+                    });
+                }
                 // Only the positive part of `held` is this slot's open
                 // reservation; the rest of the outflow is taken from
                 // `available` below, so the fill never leaves `held` negative.
@@ -1506,7 +1536,15 @@ where
                         updated.account_pnl =
                             Self::sum_contributions(updated.account_pnl, accumulation.contribution);
                     }
-                    let accounted = Self::record_position_pnl_operation(&mut updated, operation);
+                    let mut accounted =
+                        Self::record_position_pnl_operation(&mut updated, operation);
+                    if let Some(contribution) = trade_contribution {
+                        let operation = match contribution {
+                            Ok(delta) => accounted.add_realized_pnl_contribution(delta),
+                            Err(reason) => accounted.halt_realized_pnl_preserving_average(reason),
+                        };
+                        accounted = Self::record_position_pnl_operation(&mut updated, operation);
+                    }
                     after = after
                         .with_position_accounting(accounted)
                         .after_position_change(h);

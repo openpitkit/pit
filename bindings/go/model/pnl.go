@@ -113,9 +113,10 @@ func NewPnlState(value param.Pnl) PnlState {
 // A lost basis keeps the position halted on the unrealized and total
 // PnL axes until an average is supplied or the position closes;
 // numeric PnL alone does not remove it.
-// An account-currency balance without an average is cash for movements.
-// On the unrealized and total PnL axes it is cash unless its position
-// PnL is halted.
+// An account-currency balance without an average is cash worth one for
+// its own trades, for movements and on the unrealized axes, including
+// when its basis was lost. Its halted position PnL halts only the
+// position total.
 func NewPnlHaltedState(reason PnlHaltReason) (PnlState, error) {
 	if !reason.Valid() {
 		return PnlState{}, fmt.Errorf("%w: %d", ErrInvalidPnlHaltReason, reason)

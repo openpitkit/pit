@@ -192,9 +192,10 @@ impl JsPnlOutcomeAmount {
 /// A lost basis keeps the position halted on the unrealized and total
 /// PnL axes until an average is supplied or the position closes;
 /// numeric PnL alone does not remove it.
-/// An account-currency balance without an average is cash for movements.
-/// On the unrealized and total PnL axes it is cash unless its position
-/// PnL is halted.
+/// An account-currency balance without an average is cash worth one for
+/// its own trades, for movements and on the unrealized axes, including
+/// when its basis was lost. Its halted position PnL halts only the
+/// position total.
 #[wasm_bindgen(js_name = PnlHaltReason)]
 #[derive(Clone, Copy)]
 pub struct JsPnlHaltReason {
@@ -457,8 +458,10 @@ impl JsPnlOutcome {
 ///
 /// SpotFunds sums own trades, fees and net asset movements
 /// into at most one account outcome. An opening trade can emit one when
-/// its payment reduces a position in the settlement asset. Without a
-/// contribution or halt, the account line is omitted.
+/// its payment reduces a position in the settlement asset.
+/// An own trade of the account currency emits one as well and halts
+/// the account line when its price cannot be quoted.
+/// Without a contribution or halt, the account line is omitted.
 ///
 /// SpotFunds emits a halted outcome only for the report that transitions the
 /// account accumulator to halted. Later reports omit the unchanged halt until
@@ -740,6 +743,8 @@ impl JsAccountOutcomeEntry {
     /// asset even if the account never held it. The operation that first fails
     /// reports a halt reason; later operations omit the field until an
     /// asset-scoped adjustment force-sets PnL.
+    /// An own trade of the account currency reports its result at once, also
+    /// when it opens or adds.
     /// Settlement, fee and released-proceeds entries can also carry their
     /// asset's realized PnL and final average entry price.
     #[wasm_bindgen(getter, js_name = realizedPnl)]
