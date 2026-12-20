@@ -1728,6 +1728,7 @@ impl Runner {
             &self.policy, &post_trade_ctx(report), report
         );
         let mut published = BTreeMap::new();
+        let mut fields_published = std::collections::BTreeSet::new();
         if let Some(result) = &result {
             for outcome in &result.account_adjustments {
                 if let Some(balance) = outcome.entry.balance {
@@ -1742,7 +1743,32 @@ impl Runner {
         for key in universe().filter(|key| key.0 == report.account_id) {
             let delta = published.get(&key.1).copied().unwrap_or(PositionSize::ZERO);
             let old = before[&key].available();
-            let new = self.holdings(&key).available();
+            let stored = self.holdings(&key);
+            let new = stored.available();
+            if let Some(result) = &result {
+                for entry in result
+                    .account_adjustments
+                    .iter()
+                    .map(|outcome| &outcome.entry)
+                    .filter(|entry| entry.asset == key.1)
+                {
+                    for (amount, value) in [
+                        (entry.balance, new),
+                        (entry.held, stored.held()),
+                        (entry.incoming, stored.incoming()),
+                    ] {
+                        if let Some(amount) = amount {
+                            prop_assert_eq!(
+                                amount.absolute,
+                                value,
+                                "published absolute for {:?} at step {}",
+                                key,
+                                step
+                            );
+                        }
+                    }
+                }
+            }
             let expected = old.checked_add(delta).unwrap();
             prop_assert!(
                 expected.checked_sub(new).unwrap().to_decimal().abs() <= tolerance.to_decimal(),
@@ -1763,6 +1789,15 @@ impl Runner {
             return Ok(());
         };
         for outcome in &result.account_adjustments {
+            let entry = &outcome.entry;
+            if entry.balance.is_some() || entry.held.is_some() || entry.incoming.is_some() {
+                prop_assert!(
+                    fields_published.insert(entry.asset.clone()),
+                    "duplicate holdings entry for {} at step {}",
+                    entry.asset,
+                    step
+                );
+            }
             self.record(report.account_id, &outcome.entry, false);
             if let Some(change) = &outcome.entry.short_proceeds {
                 let actual = self

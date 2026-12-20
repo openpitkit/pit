@@ -1169,6 +1169,131 @@ fn an_instrument_settling_in_its_own_asset_holds_no_proceeds() {
     assert_eq!(held_proceeds(&policy, "USD"), None);
 }
 
+fn assert_own_asset_report(
+    side: Side,
+    reserved: Option<&str>,
+    fill: &str,
+    fee: bool,
+    short: bool,
+    available: &str,
+) {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    if short {
+        bucket(&policy, "ETH", "-1", "USD", "100");
+        bucket(&policy, "ETH", "-1", "EUR", "90");
+    } else {
+        seed_with_avg(&policy, acc(), asset("ETH"), "100", px("1"));
+    }
+    if let Some(quantity) = reserved {
+        let open = order(instr("ETH", "ETH"), side, quantity, "1");
+        let mut mutations = Mutations::new();
+        pre_trade_check(&policy, &open, &mut mutations).unwrap();
+        assert!(!mutations.commit_all().failed());
+        let slot = holdings_of(&policy, acc(), &asset("ETH")).unwrap();
+        assert_eq!(slot.available(), ps("90"));
+        assert_eq!(slot.held(), ps(quantity));
+        assert_eq!(slot.incoming(), ps(quantity));
+    }
+    let before = holdings_of(&policy, acc(), &asset("ETH")).unwrap();
+    let mut report = make_report(
+        acc(),
+        instr("ETH", "ETH"),
+        side,
+        Some(Trade {
+            quantity: qty(fill),
+            price: px("0.5"),
+        }),
+        TradeAmount::Quantity(qty(reserved.unwrap_or("0"))),
+        true,
+        Some(PreTradeLock::from_entries([(
+            DEFAULT_POLICY_GROUP_ID,
+            px("1"),
+        )])),
+    );
+    if fee {
+        report.fee = Some(money_fee("1", "ETH"));
+    }
+    let result = run_report(&policy, &report);
+    assert!(
+        result.account_blocks.is_empty(),
+        "{:?}",
+        result.account_blocks
+    );
+    let after = holdings_of(&policy, acc(), &asset("ETH")).unwrap();
+    assert_eq!(after.available(), ps(available));
+    assert_eq!(after.held(), PositionSize::ZERO);
+    assert_eq!(after.incoming(), PositionSize::ZERO);
+    let entries: Vec<_> = result
+        .account_adjustments
+        .iter()
+        .map(|outcome| &outcome.entry)
+        .filter(|entry| entry.asset == asset("ETH"))
+        .collect();
+    assert_eq!(entries.len(), if short { 2 } else { 1 });
+    let entry = entries[0];
+    for (amount, old, stored) in [
+        (entry.balance, before.available(), after.available()),
+        (entry.held, before.held(), after.held()),
+        (entry.incoming, before.incoming(), after.incoming()),
+    ] {
+        let delta = stored.checked_sub(old).unwrap();
+        if let Some(amount) = amount {
+            assert_eq!(amount.delta, delta);
+            assert_eq!(amount.absolute, stored);
+        } else {
+            assert_eq!(delta, PositionSize::ZERO);
+        }
+    }
+    if short {
+        assert_eq!(held_proceeds(&policy, "ETH"), None);
+        assert_eq!(
+            fill_changes(&result),
+            vec![
+                (asset("ETH"), change("EUR", "-90", "0")),
+                (asset("ETH"), change("USD", "-100", "0")),
+            ]
+        );
+        let further = entries[1];
+        assert!(further.balance.is_none());
+        assert!(further.held.is_none());
+        assert!(further.incoming.is_none());
+        assert!(further.realized_pnl.is_none());
+        assert!(further.average_entry_price.is_none());
+    } else {
+        if side == Side::Sell {
+            assert!(entry.realized_pnl.is_some());
+            assert_eq!(after.realized_pnl(), Some(pnl_value("-6")));
+            assert_eq!(after.avg_entry_price(), Some(px("1")));
+        }
+        assert!(entry.average_entry_price.is_some());
+    }
+}
+
+#[test]
+fn own_asset_unreserved_buy_publishes_one_final_balance() {
+    assert_own_asset_report(Side::Buy, None, "10", false, false, "105");
+}
+
+#[test]
+fn own_asset_reserved_buy_at_changed_price_publishes_final_fields() {
+    assert_own_asset_report(Side::Buy, Some("10"), "10", false, false, "105");
+}
+
+#[test]
+fn own_asset_sale_with_fee_publishes_one_net_balance() {
+    assert_own_asset_report(Side::Sell, None, "10", true, false, "94");
+}
+
+#[test]
+fn own_asset_partial_final_fill_merges_released_reservation() {
+    assert_own_asset_report(Side::Buy, Some("10"), "4", false, false, "102");
+}
+
+#[test]
+fn own_asset_short_close_publishes_second_currency_on_proceeds_only_entry() {
+    assert_own_asset_report(Side::Buy, None, "10", false, true, "4");
+}
+
 fn proceeds_change(
     asset_code: &str,
     balance: Option<&str>,
@@ -1497,6 +1622,75 @@ fn blocking_own_asset_report_publishes_all_bucket_changes() {
     assert!(additional.entry.incoming.is_none());
     assert!(additional.entry.realized_pnl.is_none());
     assert!(additional.entry.average_entry_price.is_none());
+}
+
+#[test]
+fn own_asset_report_blocked_between_legs_publishes_one_holdings_entry() {
+    let policy = short_policy(&[], SpotFundsLimitMode::TrackOnly);
+    seed_with_avg(&policy, acc(), asset("ETH"), "100", px("1"));
+    let mut mutations = Mutations::new();
+    pre_trade_check(
+        &policy,
+        &order(instr("ETH", "ETH"), Side::Buy, "6", "1"),
+        &mut mutations,
+    )
+    .unwrap();
+    assert!(!mutations.commit_all().failed());
+
+    // The settlement leg lifts `available` from 94 to one below the maximum,
+    // so the underlying leg overflows and the release of the last unit fits.
+    let result = run_report(
+        &policy,
+        &make_report(
+            acc(),
+            instr("ETH", "ETH"),
+            Side::Buy,
+            Some(Trade {
+                quantity: qty("5"),
+                price: px("-15845632502852867518708790047"),
+            }),
+            TradeAmount::Quantity(qty("6")),
+            true,
+            Some(PreTradeLock::from_entries([(
+                DEFAULT_POLICY_GROUP_ID,
+                px("1"),
+            )])),
+        ),
+    );
+    assert_eq!(result.account_blocks.len(), 1);
+    assert_eq!(
+        result.account_blocks[0].code,
+        RejectCode::ArithmeticOverflow
+    );
+
+    let max = ps("79228162514264337593543950335");
+    let after = holdings_of(&policy, acc(), &asset("ETH")).unwrap();
+    assert_eq!(after.available(), max);
+    assert_eq!(after.held(), PositionSize::ZERO);
+    assert_eq!(after.incoming(), ps("5"));
+    assert_eq!(result.account_adjustments.len(), 1);
+    let entry = &result.account_adjustments[0].entry;
+    assert_eq!(
+        entry.balance,
+        Some(OutcomeAmount {
+            delta: max.checked_sub(ps("94")).unwrap(),
+            absolute: max,
+        })
+    );
+    assert_eq!(
+        entry.held,
+        Some(OutcomeAmount {
+            delta: ps("-6"),
+            absolute: PositionSize::ZERO,
+        })
+    );
+    assert_eq!(
+        entry.incoming,
+        Some(OutcomeAmount {
+            delta: ps("-1"),
+            absolute: ps("5"),
+        })
+    );
 }
 
 fn shortfall_with_existing_cause(case: u8) {

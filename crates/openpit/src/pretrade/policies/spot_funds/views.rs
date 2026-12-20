@@ -121,9 +121,10 @@ impl LegDelta {
 
 /// Accumulator carried across an execution report's two settlement legs.
 ///
-/// Each leg (underlying, settlement) reconciles independently: a fill consumes
+/// Each leg (underlying, settlement) reconciles its flows: a fill consumes
 /// the reserved `held` and credits/debits `balance` in the signed flow
-/// direction; a cancel releases the unfilled reserved remainder. The two
+/// direction; a cancel releases the unfilled reserved remainder. The two legs
+/// share the underlying accumulator when they move the same asset. The
 /// per-asset accumulators feed the final
 /// [`crate::core::AccountAdjustmentOutcome`]
 /// entries. `other` collects the assets outside the instrument that the report
@@ -138,22 +139,25 @@ pub(super) struct FillCancelDeltas {
     pub(super) short_proceeds:
         std::collections::BTreeMap<Asset, Vec<super::short_proceeds::ShortProceedsChange>>,
     pub(super) pending: std::collections::BTreeMap<Asset, PositionSize>,
+    own_asset: bool,
 }
 
 impl FillCancelDeltas {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(instrument: &Instrument) -> Self {
         Self {
             underlying: LegDelta::new(),
             settlement: LegDelta::new(),
             other: std::collections::BTreeMap::new(),
             short_proceeds: std::collections::BTreeMap::new(),
             pending: std::collections::BTreeMap::new(),
+            own_asset: instrument.underlying_asset() == instrument.settlement_asset(),
         }
     }
 
     pub(super) fn leg_mut(&mut self, kind: LegKind) -> &mut LegDelta {
         match kind {
             LegKind::Underlying => &mut self.underlying,
+            LegKind::Settlement if self.own_asset => &mut self.underlying,
             LegKind::Settlement => &mut self.settlement,
         }
     }

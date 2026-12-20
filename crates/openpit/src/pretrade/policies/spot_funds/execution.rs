@@ -1061,7 +1061,7 @@ where
             } else {
                 None
             };
-            let application = self.settle_fill_leg(
+            let contribution = self.settle_fill_leg(
                 account_id,
                 asset,
                 kind,
@@ -1074,7 +1074,7 @@ where
                 deltas,
             )?;
             if kind == LegKind::Underlying {
-                account_position_pnl_contribution = application;
+                account_position_pnl_contribution = contribution;
             }
         }
         let account_pnl_fill_engaged = matches!(
@@ -1235,8 +1235,8 @@ where
     /// `drained = min(incoming_consume, max(incoming, 0))`, so a fill never
     /// drives `held` or `incoming` negative. The uncovered outflow leaves
     /// `available` through `flow_received`, and `available + held` still moves
-    /// by exactly `flow_received`. When all three inputs are zero the leg is
-    /// left untouched and no outcome is emitted.
+    /// by exactly `flow_received`. When all three inputs are zero this leg
+    /// adds no changes to the report's per-asset accumulator.
     ///
     /// `short_proceeds` describes a sale or a proportional cover on either
     /// leg. Every movement checks for a closed short within the slot mutation.
@@ -1647,7 +1647,7 @@ where
 
         let mut account_blocks: Vec<AccountBlock> = Vec::new();
         let mut account_pnls: Vec<AccountPnlOutcome> = Vec::with_capacity(1);
-        let mut deltas = FillCancelDeltas::new();
+        let mut deltas = FillCancelDeltas::new(request.instrument);
 
         let mut apply = |settings: Option<&super::SpotFundsSettings>| {
             let remainder = match Self::reservation_after_report(
@@ -1775,11 +1775,7 @@ where
 
         let group_id = self.group_id();
         let mut adjustments: Vec<AccountAdjustmentOutcome> = Vec::with_capacity(2);
-        let underlying_changes = if deltas.underlying.final_holdings.is_some() {
-            deltas.short_proceeds.remove(&underlying_asset)
-        } else {
-            None
-        };
+        let underlying_changes = deltas.short_proceeds.remove(&underlying_asset);
         push_asset_outcome(
             &mut adjustments,
             group_id,
@@ -1939,7 +1935,8 @@ fn push_asset_outcome(
 /// Realized PnL and the average entry price are emitted only for the underlying
 /// leg. `realized_pnl` comes directly from that position's operation result:
 /// either the changed PnL or the halt reason from this operation. The
-/// settlement leg never realizes PnL and carries no average.
+/// separate settlement accumulator never realizes PnL and carries no average.
+/// An own-asset instrument publishes both legs through the underlying one.
 fn push_leg_outcome(
     adjustments: &mut Vec<AccountAdjustmentOutcome>,
     group_id: PolicyGroupId,
